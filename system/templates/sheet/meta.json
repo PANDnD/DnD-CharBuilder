@@ -1,0 +1,44 @@
+{
+ "name": "Имя персонажа",
+ "subtitle": "Раса · Класс (подкласс) N ур. · Предыстория · Мировоззрение",
+ "campaign": "Кампания «…» · <b>день N — место</b>",
+ "tabs": [
+  {
+   "id": "sheet",
+   "title": "Лист персонажа"
+  },
+  {
+   "id": "actions",
+   "title": "Умения и действия"
+  },
+  {
+   "id": "spells",
+   "title": "Заклинания"
+  },
+  {
+   "id": "traits",
+   "title": "Черты и биография"
+  },
+  {
+   "id": "notes",
+   "title": "Памятка"
+  }
+ ],
+ "theme": {
+  "bg": "#1a1613",
+  "bg2": "#2a2319",
+  "panel": "#241f1a",
+  "panel2": "#2b241d",
+  "border": "#4a3f30",
+  "accent": "#c9a35a",
+  "accent2": "#8a6d3b",
+  "gold": "#c9a35a",
+  "text": "#eee3cf",
+  "dim": "#b7a789",
+  "good": "#7fae6a",
+  "bad": "#b56054",
+  "hp1": "#a13d3d",
+  "hp2": "#c65858",
+  "font": "Georgia,'Times New Roman',serif"
+ }
+}

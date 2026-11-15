@@ -1,0 +1,52 @@
+{
+ "sections": [
+  {
+   "title": "Кто я (легенда)",
+   "type": "entries",
+   "wide": true,
+   "items": []
+  },
+  {
+   "title": "Основные цели",
+   "type": "list",
+   "items": []
+  },
+  {
+   "title": "Люди",
+   "type": "entries",
+   "wide": true,
+   "items": []
+  },
+  {
+   "title": "Места",
+   "type": "entries",
+   "wide": true,
+   "items": []
+  },
+  {
+   "title": "Запланированные события",
+   "type": "list",
+   "items": []
+  },
+  {
+   "title": "Открытые вопросы и зацепки",
+   "type": "list",
+   "items": []
+  },
+  {
+   "title": "История основных событий",
+   "type": "list",
+   "items": []
+  },
+  {
+   "title": "Выполненное и отменённое",
+   "type": "list",
+   "items": []
+  },
+  {
+   "title": "Прочее",
+   "type": "list",
+   "items": []
+  }
+ ]
+}
