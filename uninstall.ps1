@@ -1,7 +1,7 @@
 ﻿# DnD-CharBuilder: удаление конструктора персонажа. Зовёт «Удалить.bat».
 #
 # Удаляет установленную папку и ярлыки на рабочем столе; сохранённых героев не трогает. Что поставил
-# установщик заодно (install-state.json: uv со всем, что он скачал, или только Python 3.14), удаляет
+# установщик заодно (install-state.json: uv со всем, что он скачал, или только скачанные им версии Python), удаляет
 # только после отдельного «да».
 #
 # -Target, -Desktop — для проверки во временной папке; -Force — без вопроса об удалении конструктора;
@@ -52,9 +52,10 @@ $what = $null
 if ($uv -and $state.uv_installed) {
     $what = 'uv'
     $question = "uv поставил установщик конструктора. Удалить uv вместе со всем, что он скачал (Python, библиотеки, кеш)? Если вы пользуетесь uv для другого — ответьте «нет»."
-} elseif ($uv -and $state.python_downloaded) {
+} elseif ($uv -and @($state.python_downloaded | Where-Object { $_ -is [string] }).Count) {
     $what = 'python'
-    $question = 'Python 3.14 скачан для конструктора. Удалить его?'
+    $pythons = @($state.python_downloaded | Where-Object { $_ -is [string] })
+    $question = "Для конструктора скачан Python ($($pythons -join ', ')). Удалить его?"
 }
 if ($what) {
     $remove = switch ($Tools) { 'remove' { $true } 'keep' { $false } default { Ask $question $false } }
@@ -87,8 +88,8 @@ if ($what -eq 'uv') {
     }
     Write-Host 'Удалены uv, скачанный им Python и кеш'
 } elseif ($what -eq 'python') {
-    & $uv python uninstall 3.14
-    Write-Host 'Удалён Python 3.14'
+    & $uv python uninstall @pythons
+    Write-Host "Удалён Python: $($pythons -join ', ')"
 }
 Write-Host 'Готово.' -ForegroundColor Green
 Done
