@@ -18,11 +18,18 @@ $ErrorActionPreference = 'Stop'
 
 $Source = $PSScriptRoot
 $StateFile = Join-Path $Target 'install-state.json'
-$App = Join-Path $Target 'CharEngine'
-# Ярлык на рабочем столе → батник конструктора.
+$App = Join-Path $Target 'game\engines\CharEngine'
+# Установка прежней раскладки (до папки game): конструктор и справочники лежали в корне установки.
+$OldApp = Join-Path $Target 'CharEngine'
+$OldRoots = @('CharEngine', 'system')
+# Папки от корня установки, внутрь которых обновление спускается, а не заменяет их целиком: на пути к $App,
+# где лежит то, что живёт только в установленной папке ($Local).
+$Descend = @('game', 'game\engines', 'game\engines\CharEngine')
+# Ярлык на рабочем столе → батник конструктора в папке батников игрока.
+$Player = Join-Path $Target 'player'
 $Shortcuts = [ordered]@{
-    'Конструктор персонажа' = 'Конструктор персонажа.bat'
-    'Повышение уровня'      = 'Повышение уровня.bat'
+    'Конструктор персонажа' = 'Персонаж - Конструктор.bat'
+    'Повышение уровня'      = 'Персонаж - Повышение уровня.bat'
 }
 # Что живёт только в установленной папке: при обновлении не заменяется, из скачанной папки не копируется.
 $Local = @('.venv', '.last-hero', '.server.pid', 'server.log', 'install-state.json')
@@ -56,16 +63,35 @@ function Install-Uv {
 }
 
 
-function Copy-Over($from, $to) {
-    <# Заменить в $to всё, что есть в $from; что есть только в $to (окружение, настройки) — не трогать. #>
+function Copy-Over($from, $to, $rel = '') {
+    <# Заменить в $to всё, что есть в $from; что есть только в $to (окружение, настройки) — не трогать. В папки
+       $Descend ($rel — путь $from от корня установки) спускается, остальные заменяет целиком. #>
     New-Item -ItemType Directory -Force -Path $to | Out-Null
     foreach ($item in Get-ChildItem -LiteralPath $from -Force) {
         if ($Local -contains $item.Name) { continue }
         $dest = Join-Path $to $item.Name
-        if ($item.PSIsContainer -and $item.Name -eq 'CharEngine') { Copy-Over $item.FullName $dest; continue }
+        $itemRel = if ($rel) { Join-Path $rel $item.Name } else { $item.Name }
+        if ($item.PSIsContainer -and $Descend -contains $itemRel) { Copy-Over $item.FullName $dest $itemRel; continue }
         if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
         Copy-Item -LiteralPath $item.FullName -Destination $dest -Recurse -Force
     }
+}
+
+
+function Move-OldInstall {
+    <# Установка прежней раскладки: последняя папка героя — в новый $App (если там своей нет), старые папки корня
+       ($OldRoots) — прочь вместе со старым окружением: новое собирает uv sync. Зовётся после Copy-Over. Установка —
+       папка с $StateFile: папку разработки с CharEngine в корне не трогает. #>
+    if (-not (Test-Path -LiteralPath $OldApp) -or -not (Test-Path -LiteralPath $StateFile)) { return }
+    $hero = Join-Path $OldApp '.last-hero'
+    if ((Test-Path -LiteralPath $hero) -and -not (Test-Path -LiteralPath (Join-Path $App '.last-hero'))) {
+        Copy-Item -LiteralPath $hero -Destination (Join-Path $App '.last-hero')
+    }
+    foreach ($name in $OldRoots) {
+        $old = Join-Path $Target $name
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+    }
+    Write-Host 'прежняя раскладка установки убрана, последняя папка героя перенесена'
 }
 
 
@@ -83,7 +109,7 @@ function Make-Shortcuts($uv) {
     foreach ($name in $Shortcuts.Keys) {
         $link = $shell.CreateShortcut((Join-Path $Desktop "$name.lnk"))
         $link.TargetPath = $env:ComSpec
-        $link.Arguments = '/c set "PATH=' + $uvDir + ';%PATH%" && "' + (Join-Path $App $Shortcuts[$name]) + '"'
+        $link.Arguments = '/c set "PATH=' + $uvDir + ';%PATH%" && "' + (Join-Path $Player $Shortcuts[$name]) + '"'
         $link.WorkingDirectory = $App
         $link.Description = "DnD-CharBuilder: $name"
         $link.Save()
@@ -110,11 +136,14 @@ $same = (Test-Path -LiteralPath $Target) -and
 if ($same) {
     Write-Host 'запущено из установленной папки — копировать нечего'
 } else {
-    if (Test-Path -LiteralPath (Join-Path $App 'start.py')) {
-        Write-Host 'останавливаю прежнюю версию'
-        & $uv run --no-sync --directory $App start.py --stop
+    foreach ($running in @($App, $OldApp)) {
+        if (Test-Path -LiteralPath (Join-Path $running 'start.py')) {
+            Write-Host 'останавливаю прежнюю версию'
+            & $uv run --no-sync --directory $running start.py --stop
+        }
     }
     Copy-Over $Source $Target
+    Move-OldInstall
 }
 Get-ChildItem -LiteralPath $Target -Recurse -File | Unblock-File
 

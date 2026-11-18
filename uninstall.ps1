@@ -16,7 +16,9 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $StateFile = Join-Path $Target 'install-state.json'
-$App = Join-Path $Target 'CharEngine'
+$App = Join-Path $Target 'game\engines\CharEngine'
+# Установка прежней раскладки (до папки game) — конструктор в корне установки.
+if (-not (Test-Path -LiteralPath (Join-Path $App 'start.py'))) { $App = Join-Path $Target 'CharEngine' }
 $Shortcuts = @('Конструктор персонажа', 'Повышение уровня')
 
 

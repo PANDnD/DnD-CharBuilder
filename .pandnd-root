@@ -1,0 +1,10 @@
+{
+  "system": "game/system",
+  "Basic rules": "game/Basic rules",
+  "adventures": "game/adventures",
+  "engine": "game/engines/engine",
+  "MapEngine": "game/engines/MapEngine",
+  "TableEngine": "game/engines/TableEngine",
+  "CharEngine": "game/engines/CharEngine",
+  "CreateStory": "game/engines/CreateStory"
+}

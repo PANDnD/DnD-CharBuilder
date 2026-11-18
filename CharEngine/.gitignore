@@ -1,8 +1,0 @@
-.venv/
-frontend/node_modules/
-.server.pid
-server.log
-# последняя папка героя, открытая или сохранённая конструктором
-.last-hero
-# замеры прогонов run_tests.py
-test-times.jsonl
