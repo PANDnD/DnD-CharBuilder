@@ -99,6 +99,8 @@ GEAR_BUILD_READ = {
         'improvised': 'sheet_attacks (импровизированное)',
         'ranged': 'sheet_attacks (дальнобойное; ещё gearrow.weapon_kinds — сборка группы параметром)',
         'thrown': 'gearrow.property_flag (флаг свойства «Метательное»)',
+        'reach_bonus': 'engine/dmlib/commands/attackwith.py (прибавка свойства «Досягаемость» к досягаемости атаки — '
+                       'бой: weapon_reach_feet)',
         'hands': 'gearrow (двуручное)',
         'contents': 'slots.kit_contents (набор — вещами в лист; через него — info.item и info.contents, плашки варианта)',
         'slot': 'slots.место (место на теле)',

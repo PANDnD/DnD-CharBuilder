@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 from chargen import Refs, build, build_without_stale, save, update  # noqa: E402
 from chargen import catalog as gear_catalog  # noqa: E402
 from chargen import equip  # noqa: E402
-from chargen.abilities import ХАРАКТЕРИСТИКИ, навыки as все_навыки, подписи_характеристик  # noqa: E402
+from chargen.abilities import ХАРАКТЕРИСТИКИ, ability_titles, навыки as все_навыки, подписи_характеристик  # noqa: E402
 from chargen.common import ключ  # noqa: E402
 from chargen.kinds import (class_feature, class_head, is_background, is_race, is_subrace,  # noqa: E402
                           subclass_feature)
@@ -304,13 +304,16 @@ def catalog(books: str = ""):
             "genders": list(GENDERS),
             "skills": навыки, "spells": _заклинания(r),
             "backgrounds": [_карточка(r, x, подписи, books) for x in в("backgrounds", is_background)],
-            "abilities": [{"id": a, "label": подписи[a]} for a in ХАРАКТЕРИСТИКИ],
+            # `label` — подпись листа («СИЛ»), `title` — название («Сила»): заголовок блока печати
+            "abilities": [{"id": a, "label": подписи[a], "title": ability_titles(r)[a]} for a in ХАРАКТЕРИСТИКИ],
             # тома и руководства (шаг «Характеристики», рецепт `tomes`): что даёт — из `build.asi`
             "tomes": [{"id": x, "text": ", ".join("%s +%d" % (подписи[a], n) for a, n in r.build(x)["asi"].items())}
                       for x, rec in r.records.items()
                       if r.file[x] == "magic-items" and r.build(x).get("asi_max_raise")],
             "books": [{"id": k, "title": v} for k, v in BOOKS.items()],
             "default_books": list(DEFAULT_BOOKS),
+            # блок «Черты и биография» бланка: текст, оставшийся как в бланке, — подсказка, печать его не выводит
+            "blank_traits": r.blank["traits"],
             "generation": r.build("abil.generation"),
             "modifiers": r.build("abil.modifiers")["modifiers"]}
 

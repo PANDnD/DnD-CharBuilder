@@ -35,7 +35,8 @@ def rule_text(rec):
 
 
 def property_flag(properties, key, lookup):
-    """Свойство оружия из `properties` с флагом `build.key` (`thrown`, `heavy`, `dual_wield`) — его id (первое такое),
+    """Свойство оружия из `properties` с флагом `build.key` (`thrown`, `heavy`, `dual_wield`, `reach_bonus` — его бой
+    читает в `attackwith.weapon_reach_feet`) — его id (первое такое),
     нет — None: у флага с числами правила (`heavy.sizes`) их берут у этого свойства."""
     return next((p for p in properties if ((lookup(p) or {}).get('build') or {}).get(key)), None)
 

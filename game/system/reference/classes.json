@@ -16293,7 +16293,7 @@
      ]
     },
     "Боевой стиль: Защита": {
-     "mech": {"cost": {"type": "reaction", "trigger": "ally_attacked", "if": {"wields": ["shield"], "sees": "attacker"}}},
+     "mech": {"cost": {"type": "reaction", "trigger": "ally_attacked", "within": 5, "if": {"wields": ["shield"], "sees": "attacker"}}},
      "title": "Защита",
      "text": "Если существо, которое вы видите, атакует не вас, а другое существо, находящееся в пределах 5 футов от вас, вы можете реакцией создать помеху его броску атаки. Для этого вы должны использовать щит.",
      "source": "PHB",

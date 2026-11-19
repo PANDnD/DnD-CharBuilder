@@ -286,15 +286,27 @@ def pact_table(build):
     return bool((build or {}).get('slots_restore'))
 
 
+def cost_alternatives(costs_):
+    """
+    Затраты, из которых выбирают (`costs` по порядку): реакции подряд — поводы одной реакции («Падение пёрышком»: я
+    падаю, падает другое существо; «Рунический щит»: попадание по союзнику, по мне), одна затрата — первая из них.
+    Одно правило у подписи затрат листа и боя (`cost_words`) и сверки книжного времени накладывания
+    (`check_spell_fields.cost_faults`, через `dmlib.mechanics.chargen_module`).
+    """
+    return [c for i, c in enumerate(costs_)
+            if not (i and c.get('type') == 'reaction' and costs_[i - 1].get('type') == 'reaction')]
+
+
 def cost_words(costs_, label, if_words=None, sep=' или '):
     """
-    Затраты словами — одна сборка у листа и боя: подпись вида (`label(ключ, значение)` — словарь `mech.cost`), у `time`
+    Затраты словами — одна сборка у листа и боя: затраты выбора (`cost_alternatives`: поводы одной реакции — одна
+    «реакция»), подпись вида (`label(ключ, значение)` — словарь `mech.cost`), у `time`
     — сколько («10 минут»), ячейка без заклинания (`slot`) — «и <подпись>» («бонусное действие и ячейка любого
     класса»: «Лечение ячейкой» — не «бонусное или бонусное»), условие (`if`) — в скобках, если дан `if_words`
     («действие (скрутить схваченное существо)»). Через `sep`.
     """
     out = []
-    for c in costs_:
+    for c in cost_alternatives(costs_):
         word = c['time'] if c.get('type') == 'time' and c.get('time') else label('type', c.get('type'))
         if c.get('slot'):
             word += ' и %s' % label('slot', c['slot'])

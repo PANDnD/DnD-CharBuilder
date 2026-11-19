@@ -8490,7 +8490,7 @@
      ]
     },
     "Падение пёрышком": {
-     "mech": {"cost": {"type": "reaction", "trigger": "falling"}, "range": 60, "damage": [{"effect": "none", "if": {"from": ["fall"]}}], "duration": {"amount": 1, "unit": "minute"}, "targets": {"count": 5, "up_to": true, "kind": ["creature"]}},
+     "mech": {"cost": [{"type": "reaction", "trigger": "falling"}, {"type": "reaction", "trigger": "ally_falling", "who": "any"}], "range": 60, "damage": [{"effect": "none", "if": {"from": ["fall"]}}], "duration": {"amount": 1, "unit": "minute"}, "targets": {"count": 5, "up_to": true, "kind": ["creature"]}},
      "english": "Feather fall",
      "spell_level": "1",
      "school": "transmutation",

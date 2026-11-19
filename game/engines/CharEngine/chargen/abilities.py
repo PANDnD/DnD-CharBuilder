@@ -91,6 +91,11 @@ def подписи_характеристик(refs):
     return dict(zip(ХАРАКТЕРИСТИКИ, (x['k'] for x in refs.blank['sheet']['abilities'])))
 
 
+def ability_titles(refs):
+    """{'str': 'Сила', …} — названия характеристик (`values` формы `ФОРМА`): заголовки блоков печатного листа."""
+    return refs.records[ФОРМА]['values']
+
+
 class Характеристики:
     def _значения(self, с_вещами=True):
         """
