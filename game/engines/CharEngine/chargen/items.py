@@ -40,8 +40,8 @@ GEAR_BUILD_READ = {
         'if': 'items._inactive_reason (признак item: ITEM_CHECKED; его зовёт items._действует)',
         'base_item': 'slots.item_base (основа вещи листа)',
         'base_armors': 'itemref (основа вещи: dm char item --of)',
-        'magic_weapon': 'sheet_attacks, sheet_unarmed (правка строки атаки; кости при попадании — пункт «При атаке» sheet_on_hit, их цена '
-                        '— «Кто тратит» и бой через spending.hit_prices)',
+        'magic_weapon': 'sheet_attacks, sheet_unarmed, gearrow.weapon_magic (правка строки атаки; кости при попадании — '
+                        'пункт `on_attack` sheet_on_hit, их цена — «Кто тратит» и бой через spending.hit_prices)',
         'ac': 'items._предметы_в_деле (не доспех и не щит), sheet_gear (доспех и щит)',
         'proficient': 'sheet_gear (владение доспехом)',
         'armor_no_drawbacks': 'sheet_gear (без недостатков доспеха)',

@@ -59,6 +59,7 @@ from .sheet_spells import ЛистЗаклинаний
 from .sheet_gear import Снаряжение
 from .sheet_attacks import Атаки
 from .sheet_weapon_filter import WeaponFilter
+from .sheet_weapon_marks import WeaponMarks
 from .sheet_unarmed import Unarmed
 from .sheet_cantrips import Заговоры
 from .sheet_on_hit import OnHit
@@ -71,8 +72,8 @@ from .ownedline import OwnedLines
 
 # Разделы сборки — примесями, по модулю на раздел; данные у всех одни: накопители `__init__`.
 class Сборка(Дано, Выборы, Источники, Заклинания, Характеристики, Рецепт, Лист, Биография,
-             ЛистЗаклинаний, Снаряжение, Атаки, WeaponFilter, Unarmed, Заговоры, OnHit, ЛистТрат, Предметы, ОкнаЧисел,
-             OwnedLines, SheetResources):
+             ЛистЗаклинаний, Снаряжение, Атаки, WeaponMarks, WeaponFilter, Unarmed, Заговоры, OnHit, ЛистТрат,
+             Предметы, ОкнаЧисел, OwnedLines, SheetResources):
     def __init__(self, recipe, refs, items=None):
         self.r = recipe
         self.refs = refs

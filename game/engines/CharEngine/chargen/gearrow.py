@@ -8,13 +8,14 @@
 Что запись — оружие: `is_weapon`, одно на лист, бой и `dm char item`. Правила свойств оружия — флаги
 `build` записей свойств: читают `property_flag`, `hands_of`. Оружие с правкой магического предмета и
 его вид: `merged_weapon`, `weapon_kinds`, одни на строку листа и бой; действует ли предмет — `magic_works`,
-настройка — `needs_attunement`, `is_attuned`.
+настройка — `needs_attunement`, `is_attuned`; бьёт ли вещь как магическое оружие — `weapon_magic`, магический ли
+она предмет — `magic_item_of`.
 Импортирует только сборку части урона (`chargen.damage`), слово при числе (`chargen.common`) и текст с основой
 (`chargen.refs.record_texts`); записи по id даёт читатель (`lookup`).
 """
 from .common import слово
 from .damage import часть
-from .refs import record_field, record_texts
+from .refs import form_labels, record_field, record_texts
 
 FORM = 'form.gear_row'
 # Пустая ячейка таблицы книги («—»: вес свечи) — так и хранится в записи; в склеенную строку
@@ -44,7 +45,7 @@ def property_flag(properties, key, lookup):
 def heavy_hinders(properties, size, lookup):
     """Помеха тяжёлого оружия: у свойства из `properties` с флагом `heavy` («Тяжёлое») размер `size` среди его
     `build.heavy.sizes` (Маленький, Крошечный) — id этого свойства, иначе None. Одно правило у листа конструктора
-    (`sheet_attacks._броски_оружия`) и боя (`attackwith.heavy_mark`). У свойства с флагом нет `build.heavy.sizes` или
+    (`sheet_weapon_marks._броски_оружия`) и боя (`attackwith.heavy_mark`). У свойства с флагом нет `build.heavy.sizes` или
     список пуст — `RefError` (`refs.record_field`): правило без своих чисел молча не считается."""
     prop = property_flag(properties, 'heavy', lookup) if size else None
     return prop if prop and size in record_field(prop, lookup(prop), 'build.heavy.sizes') else None
@@ -86,6 +87,23 @@ def is_attuned(item):
 def magic_works(rec, item):
     """Действует ли магический предмет `rec`, вещь листа `item`: настроен или настройки не требует. Лист и бой."""
     return is_attuned(item) or not needs_attunement(rec)
+
+
+def weapon_magic(build, rec, item, magic_item):
+    """
+    Правка магического оружия вещи, если она бьёт как магическое оружие: магический предмет (`magic_item`) и действует
+    (`magic_works`: настроен или настройки не требует) — `build.magic_weapon` записи, без поля — {} (магическое
+    без прибавок: «Булава ужаса»); иначе None. Одно правило у листа (`Атаки._магия`) и боя (`attackwith._row_magic`).
+    """
+    return (build.get('magic_weapon') or {}) if magic_item and magic_works(rec, item) else None
+
+
+def magic_item_of(v):
+    """
+    Вещь листа `v` — магический предмет (справочник `magic-items`), действует она или нет
+    (`sheet_weapon_filter.magic_fits`).
+    """
+    return v.get('ref') == 'magic-items'
 
 
 # Почему вещь при себе не действует — код `inactive` способа заклинания вещи (поле карточки `casts`, его пишет
@@ -205,7 +223,9 @@ def _armor(rec, b, form, lookup):
     """КД «14 + модификатор Лов (макс. 2)» (у щита — прибавка), «Сил 13» и «Помеха» доспеха."""
     out = {}
     ac = b.get('ac') or {}
-    ability = lookup('build.ac')['keys']['abilities']['values']
+    # подписи характеристик — ссылкой на форму (`of` + `labels_key`): `lookup` бывает и по сырым записям словаря
+    spec = lookup('build.ac')['keys']['abilities']
+    ability = form_labels(lookup('form.%s' % spec['of']), spec)
     if 'bonus' in ac:
         out['ac'] = str(ac['bonus'])
     elif 'base' in ac:

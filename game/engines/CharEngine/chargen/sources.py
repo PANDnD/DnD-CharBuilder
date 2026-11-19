@@ -34,6 +34,15 @@ def инструменты(refs):
 # предмет «Копии магического предмета» — не умение, а вещь (в стартовом снаряжении).
 ПОМЕТКОЙ = ('magic-items',)
 
+# Поля `build`, которые запись отдаёт в `дано` как есть (`Источники._дать_поля`): значением — если оно есть;
+# списком — каждый элемент (`attack_ability_add`: характеристика атаки оружием под фильтр, «Проклятый воитель»;
+# `magic_attacks`: пометка «Магическое» у атак оружием под фильтр, «Звериная душа»); парами — (ключ, значение) словаря.
+ДАРЫ_ЗНАЧЕНИЕМ = ('initiative', 'unarmed_damage', 'unarmed_damage_empty', 'offhand', 'natural_weapon', 'size')
+ДАРЫ_СПИСКОМ = ('attack_ability_add', 'magic_attacks', 'armor_no_stealth')
+ДАРЫ_ПАРАМИ = ('passive', 'armor_dex_max', 'senses', 'senses_add')
+# числа записи значением — после владений (`_числа_записи`): кость хитов, хиты сверх, порог крита, полмастерства
+ДАРЫ_ЧИСЛАМИ = ('hit_die', 'hp_plus', 'crit', 'half_proficiency')
+
 
 class Источники:
     def источник(self, rid, откуда=None, при='', кроме=()):
@@ -44,11 +53,203 @@ class Источники:
         разновидность (`replaces`; id особенностей расы там же отсекает `_раса`).
         """
         b = self.refs.build(rid)
-        # битый `die_of` (записи нет или у неё нет броска умения `die.dice`) — ошибка сборки; запись, взятая
-        # снова (`levels`), не повторяет ошибку; строку атаки и пометку числом с ним лист не строит
+        broken = self._битый_die_of(rid, b)
+        self._характеристики_записи(rid, b, кроме)
+        self._дары_записи(rid, b, broken)
+        self._владения_записи(rid, b, при)
+        self._числа_записи(rid, b)
+        self._пометки_записи(rid, b)
+        self._заклинания_записи(rid, b, при)
+        self._выборы_записи(rid, b, при)
+
+    def _выборы_записи(self, rid, b, при):
+        """
+        Выборы записи (`choices`) и замены выбранного прежде (`replace`) по уровням: каждый выбор открывается
+        (`_открыть_выбор`), ответ на действующий принимается (`_принять_выбор`).
+        Выбор «вместо» другого (черта вместо увеличения характеристик): действует тот, на который есть ответ; пока нет
+        ни одного, ждут ответа на основной. Замена выбранного прежде (`replace`: приёмы на 7/10/15, воззвание — на
+        каждом уровне с 3-го) — на своём уровне, перед новыми выборами этого уровня; у черты — только после уровня, на
+        котором она взята.
+        """
+        ключи = self._ключи_выбора()
+        выборы = b.get('choices') or []
+        замены = {ch['instead_of']: i for i, ch in enumerate(выборы) if ch.get('instead_of')}
+        события = [(ch.get('level') or 0, 1, i) for i, ch in enumerate(выборы)]
+        увеличения = self._уровни_увеличения() if (b.get('replace') or {}).get('asi') else ()
+        события += [(n, 0, None) for n in уровни_замены(b.get('replace'), self.ур_класса, self.ур, увеличения)]
+        for _n, _k, i in sorted(события):
+            if i is None:
+                self._заменить_выбранное(rid, при, b, _n)
+                continue
+            открыт = self._открыть_выбор(rid, b, при, i, выборы[i], замены)
+            if открыт:
+                self._принять_выбор(rid, b, при, i, ключи, *открыт)
+
+    def _открыть_выбор(self, rid, b, при, i, ch, замены):
+        """
+        Выбор `i` записи в сборку: ступени по уровню, списки от класса другого выбора (`spell_list_from`), «вместо»
+        (`instead_of`, `замены`), условные варианты, повтор уже взятого; открытый выбор — в сверки конца сборки
+        (условия вариантов, требования черт и классов, компетентность, оружие). → (путь, выбор, ответ), если ответ
+        есть и выбор действует; иначе None.
+        """
+        ch = self._ступени(ch)
+        if (ch.get('level') or 0) > self.ур_класса:
+            return None
+        путь = '%s%s#choices/%d' % (rid, при, i)
+        if ch.get('spell_list_from'):
+            # Списки — класс, выбранный другим выбором этой записи; не выбран — выбора нет.
+            класс = self.выборы.get('%s%s#%s' % (rid, при, ch['spell_list_from']))
+            if not класс:
+                return None
+            ch = dict(ch, spell_list=класс)
+        доп, действует = None, True
+        if ch.get('instead_of'):
+            основной = '%s%s#%s' % (rid, при, ch['instead_of'])
+            доп, действует = {'instead_of': основной}, self.выборы.get(путь) is not None
+        elif 'choices/%d' % i in замены:
+            другой = '%s%s#choices/%d' % (rid, при, замены['choices/%d' % i])
+            if self.выборы.get(другой) is not None:
+                действует = False
+                if self.выборы.get(путь) is not None:
+                    self.ошибки.append('%s и %s: выбирается одно из двух' % (путь, другой))
+        основа, ch = ch, self._с_условными(ch)
+        уже = self._уже(rid, i, ch, b)
+        # раскрытый до любых навыков (инструментов) выбор — и варианты, и вид ответа ниже
+        ch = self._другое_при_повторе(ch, уже)
+        значение = self.выбор(путь, ch, уже, открыть=действует, доп=доп)
+        if ch.get('options_if') and self.все and self.все[-1]['path'] == путь:
+            self.условия.append((self.все[-1], rid, ch['options_if'], основа))
+        if 'feats' in ch and self.все and self.все[-1]['path'] == путь:
+            self.требования.append((self.все[-1], self.ур))
+        if 'classes' in ch and self.все and self.все[-1]['path'] == путь:
+            self.требования.append((self.все[-1], ch.get('level') or self.ур))
+        if self._компетентность(ch) and self.все and self.все[-1]['path'] == путь:
+            # Владения могут прийти позже на том же уровне (навыки коллегии знаний):
+            # варианты и ответ сверяются с ними в конце сборки.
+            self.компетентность.append(self.все[-1])
+        if 'weapons' in ch and (self._даёт_владение(ch) or ch.get('known_weapons') == 'only') \
+                and ch.get('known_weapons') != 'show' and self.все and self.все[-1]['path'] == путь:
+            # Класс приходит после расы: оружие, которое он даст, сверяется в конце сборки;
+            # выбор из известного — тоже: владение может прийти позже; выбор и с известным
+            # (`known_weapons: show`: оружие кенсэя) — нет: то, чем герой владеет, в нём остаётся
+            self.оружие_на_выбор.append(self.все[-1])
+        if not значение or not действует:
+            return None
+        return путь, ch, значение
+
+    def _принять_выбор(self, rid, b, при, i, ключи, путь, ch, значение):
+        """
+        Ответ `значение` на действующий выбор `i` записи: взятое повторяемой записью, класс черты, заклинания,
+        характеристики, пометка у умения (`ПОМЕТКОЙ`, значения выбора), компетентность, оружие и владения; выбранное
+        умение, черта, заклинание — новый источник (`взять_умение`).
+        """
+        if b.get('repeatable'):
+            self.взято.setdefault((rid, i), []).extend(значение)
+        if 'spell_class' in ch:
+            self.класс_черты[rid] = значение[0]
+            self._пометить(rid, [значение[0].lower()])
+            return
+        if 'spell_list' in ch or 'spells' in ch or 'spellbook' in ch:
+            for n, x in enumerate(значение):
+                if 'spellbook' not in ch:
+                    self._выучить(x, rid, bool(ch.get('known')))
+                if ch.get('prepared'):
+                    self.всегда[x] = rid
+                # только ритуалом из ритуальной книги; раз в отдых без ячейки — ресурсом с
+                # названием заклинания и источником, у двух — свой каждому
+                res = ch.get('resource')
+                if res:
+                    res = dict(res, id=numbered_ids(res['id'], len(значение))[n])
+                    self.ресурсы.append((rid, dict(res, name=self._имя_ресурса(x, rid), total=1)))
+                self._как_накладывать(x, rid, ritual_only=ch.get('ritual_only'), book=ch.get('ritual_only'),
+                                      resource=res, at_will=ch.get('at_will'), or_slot=ch.get('or_slot'),
+                                      needs_prepared=ch.get('needs_prepared'))
+            return
+        if self._компетентность(ch):
+            return
+        if 'abilities' in ch:
+            for a in значение:
+                self._прибавить(a, ch.get('bonus') or 0, rid)
+                if ch.get('max'):
+                    self._дать('ability_cap', rid, (a, ch['max'], 'min'))
+                if ch.get('save'):
+                    self._дать('saves', rid, a)
+                # характеристика заклинаний черты — та, которую она увеличила (Телепат); на месте: в
+                # `врождённые` — своя копия выдачи (`_врождённые`), её же держит событие позднего заклинания
+                if (b.get('spells') or {}).get('ability_from') == 'choices/%d' % i:
+                    self.врождённые[rid]['ability'] = a
+            return
+        значения = self._значения_выбора()
+        вид = self.виды(ch)[0]
+        if ключи.get(вид) in ПОМЕТКОЙ:
+            # выбранное — не источник, а пометка у умения: «Копия магического предмета
+            # (Сумка хранения)»; сам предмет с описанием — в стартовые вещи (надеть и
+            # настроить — лист), у умения вместо правила выбора из таблиц — ссылка на него
+            предметы = [x for x in значение if self.refs.file.get(x) == 'magic-items']
+            self._пометить(rid, [self.refs.title(x) for x in значение],
+                           ' '.join('Копия «%s» — описание в «Снаряжении».' % x for x in предметы) or None)
+            for x in предметы:
+                v = {'id': x, 'ref': 'magic-items', 'name': x, 'count': 1, 'text': record_text(self.refs, x),
+                     'копия': True}
+                self.вещи.append(v)
+                self.shares.append((rid, dict(v), v))
+            return
+        if ch.get('expert'):
+            # навыки с компетентностью сразу (Благословение знаний)
+            for x in значение:
+                self._дать('expertise', rid, x)
+        if вид in значения:
+            # Вид урона и прочие значения — в скобках у названия умения в листе. Умение,
+            # которое даётся снова (`levels`: избранный враг на 6 и 14), выбранного прежде
+            # второй раз не предлагает.
+            self._пометить(rid, [значения[вид].get(x, x) for x in значение])
+            if not b.get('repeatable'):
+                self.взято.setdefault((rid, i), []).extend(значение)
+            return
+        for x in значение:
+            вид = next(k for k in self.виды(ch) if x in self.refs.expand(ключи[k], ch[k]))
+            if вид == 'weapons':
+                # вид оружия, выбранный записью, — признак фильтра `chosen` («Проклятый воитель»);
+                # с `monk_weapon` выбранное этим выбором — монашеское оружие (оружие кенсэя)
+                self._дать('chosen_weapons', rid, x)
+                if ch.get('monk_weapon'):
+                    self._дать('monk_weapon', rid, x)
+            if вид in self.владения and not self._даёт_владение(ch):
+                # не владение, а строка атаки от умения («Оружие договора (длинный меч)») или
+                # выбор из известного (`known_weapons: only`) — только признак выше
+                if ch.get('attack_row'):
+                    self._дать('attack_row', rid, (x, ch['attack_row']))
+                continue
+            if вид in self.владения:
+                self._владение(вид, x, rid)
+                continue
+            # Выбрано умение, черта, заклинание — это новый источник. Умение, всё
+            # дело которого — выбор («Боевой стиль», «Черта» варианта человека), в листе
+            # заменяет выбранное; умение с чем-то ещё («Боевое превосходство» — кости)
+            # остаётся.
+            if set(b) == {'choices'}:
+                self.умения = [u for u in self.умения if u[0] != rid]
+            self.через.append(путь)
+            self.взять_умение(x, rid, при, ch.get('level') or self.ур)
+            self.через.pop()
+
+    def _битый_die_of(self, rid, b):
+        """
+        Битый `die_of` записи (записи нет или у неё нет броска умения `die.dice`) — ошибка сборки; запись, взятая
+        снова (`levels`), не повторяет ошибку; строку атаки и пометку числом с ним лист не строит
+        (`broken_die_of`). → [(путь, текст)].
+        """
         broken = die_of_faults(rid, b, self.refs.records)
         self.ошибки += [text for _path, text in broken if text not in self.ошибки]
         self.broken_die_of |= {(rid, path) for path, _text in broken}
+        return broken
+
+    def _характеристики_записи(self, rid, b, кроме):
+        """
+        Прибавки записи к характеристикам (`asi`, если разновидность их не заменила — `кроме`) с пределом `asi_max`;
+        предел выше 20 — новый предел значения; том или руководство (`asi_max_raise`) поднимает и предел — с этого
+        уровня.
+        """
         if 'asi' not in кроме:
             for a, n in (b.get('asi') or {}).items():
                 self._прибавить(a, n, rid, b.get('asi_max'))
@@ -59,8 +260,15 @@ class Источники:
         if b.get('asi_max_raise'):
             for a in b.get('asi') or {}:
                 self._дать('ability_raise', rid, (a, b['asi_max_raise'], self.ур))
-        if b.get('initiative'):
-            self._дать('initiative', rid, b['initiative'])
+
+    def _дары_записи(self, rid, b, broken):
+        """
+        Что запись даёт герою до владений: поля `build` в `дано` таблицами (`ДАРЫ_ЗНАЧЕНИЕМ`, `ДАРЫ_СПИСКОМ`,
+        `ДАРЫ_ПАРАМИ`), скорости, боевые искусства, бонусные действия, своя строка атаки умения (с битым `die_of` —
+        нет), подъёмная сила на размер больше, штраф скорости тяжёлого доспеха. Поля `дано` друг от друга не зависят
+        (`_дать` дописывает в список своего поля), порядок между разными полями не важен.
+        """
+        self._дать_поля(rid, b, ДАРЫ_ЗНАЧЕНИЕМ, ДАРЫ_СПИСКОМ, ДАРЫ_ПАРАМИ)
         # Прибавка к скорости с условием записи (`build.if`: Быстрое передвижение — не в тяжёлом
         # доспехе) — после КД, когда видно, что надето; по уровню (`speed_levels`) — так же.
         if b.get('speed_bonus') and b.get('if'):
@@ -72,50 +280,44 @@ class Источники:
         # та же прибавка — и к своим скоростям этих видов, если они есть («Превосходная мобильность»: лазание, плавание)
         if b.get('speed_bonus') and b.get('speed_bonus_kinds'):
             self._дать('speed_bonus_kinds', rid, (b.get('if'), b['speed_bonus_kinds'], b['speed_bonus']))
+        self._give_speed(rid, b.get('speed'))
         if b.get('martial_arts'):
             self.искусства = (rid, b['martial_arts'])
         self.бонусные += [(rid, x) for x in b.get('bonus_actions') or []]
-        for k, n in (b.get('passive') or {}).items():
-            self._дать('passive', rid, (k, n))
-        if b.get('unarmed_damage'):
-            self._дать('unarmed_damage', rid, b['unarmed_damage'])
-        if b.get('unarmed_damage_empty'):
-            self._дать('unarmed_damage_empty', rid, b['unarmed_damage_empty'])
-        if b.get('offhand'):
-            self._дать('offhand', rid, b['offhand'])
-        if b.get('natural_weapon'):
-            self._дать('natural_weapon', rid, b['natural_weapon'])
         # своя строка атаки умения («Луч сияющего солнца») — отдельно от строк выбора оружия
         # (`attack_row` выбора: строка от выбранного оружия); с битым `die_of` строки нет — ошибка выше
         if b.get('attack_row') and not any(path.startswith(build_path('attack_row') + '.') for path, _text in broken):
             self._строка_умения_данные(rid, b['attack_row'])
-        # характеристика атаки оружием под фильтр («Проклятый воитель» — Харизма)
-        for x in b.get('attack_ability_add') or []:
-            self._дать('attack_ability_add', rid, x)
-        # пометка «Магическое» у атак оружием под фильтр («Звериная душа», «Зачарованная стрела»)
-        for x in b.get('magic_attacks') or []:
-            self._дать('magic_attacks', rid, x)
-        for k, n in (b.get('armor_dex_max') or {}).items():
-            self._дать('armor_dex_max', rid, (k, n))
-        for k in b.get('armor_no_stealth') or []:
-            self._дать('armor_no_stealth', rid, k)
-        if b.get('size'):
-            self._дать('size', rid, b['size'])
-        self._give_speed(rid, b.get('speed'))
         if b.get('carry_size_up'):
             self._дать('carry_size_up', rid)
+        # 0 — тоже дар (дварф: штрафа нет), поэтому `in`, а не значение
         if 'heavy_armor_speed' in b:
             self._дать('heavy_armor_speed', rid, b['heavy_armor_speed'])
-        for k, n in (b.get('senses') or {}).items():
-            self._дать('senses', rid, (k, n))
-        for k, n in (b.get('senses_add') or {}).items():
-            self._дать('senses_add', rid, (k, n))
-        # Навык или инструмент, который у героя уже есть, — выбор другого того же вида (PHB,
-        # гл. 4; из названного `on_repeat`, если есть); после всей выдачи записи, чтобы выбор не предложил её же
-        # следующее владение.
-        # Навык с компетентностью (`expert`: «Выживальщик» — «если ещё не владеете») — не повтор:
-        # владение остаётся, компетентность — в нём же. Спасбросок, который уже есть, — повтор, только если запись
-        # называет, из чего выбрать (`on_repeat.saves`: «Железный разум»); иначе второй раз ничего не даёт.
+
+    def _дать_поля(self, rid, b, значением=(), списком=(), парами=()):
+        """
+        Поля `build` записи — в `дано` как есть: `значением` — значение поля, если оно есть; `списком` — каждый
+        элемент списка; `парами` — каждая пара словаря (ключ, значение).
+        """
+        for k in значением:
+            if b.get(k):
+                self._дать(k, rid, b[k])
+        for k in списком:
+            for x in b.get(k) or []:
+                self._дать(k, rid, x)
+        for k in парами:
+            for x, n in (b.get(k) or {}).items():
+                self._дать(k, rid, (x, n))
+
+    def _владения_записи(self, rid, b, при):
+        """
+        Владения записи (навыки, инструменты и прочие виды `владения`), спасброски, компетентность `expert`.
+        Навык или инструмент, который у героя уже есть, — выбор другого того же вида (PHB, гл. 4; из названного
+        `on_repeat`, если есть); после всей выдачи записи, чтобы выбор не предложил её же следующее владение.
+        Навык с компетентностью (`expert`: «Выживальщик» — «если ещё не владеете») — не повтор: владение остаётся,
+        компетентность — в нём же. Спасбросок, который уже есть, — повтор, только если запись называет, из чего
+        выбрать (`on_repeat.saves`: «Железный разум»); иначе второй раз ничего не даёт.
+        """
         повторы = []
         for вид in self.владения:
             for i, x in enumerate(b.get(вид) or []):
@@ -133,12 +335,14 @@ class Источники:
         if b.get('expert'):
             for x in b.get('skills') or []:
                 self._дать('expertise', rid, x)
-        if b.get('hit_die'):
-            self._дать('hit_die', rid, b['hit_die'])
-        if b.get('hp_plus'):
-            self._дать('hp_plus', rid, b['hp_plus'])
-        if b.get('crit'):
-            self._дать('crit', rid, b['crit'])
+
+    def _числа_записи(self, rid, b):
+        """
+        Числа и запасы записи: кость хитов, хиты сверх, порог крита, полмастерства (`ДАРЫ_ЧИСЛАМИ`), ресурс, КД,
+        прибавка к оружию, атаки за действие, компетентность во всех инструментах, СЛ в табло, заклинательство и
+        врождённые заклинания.
+        """
+        self._дать_поля(rid, b, ДАРЫ_ЧИСЛАМИ)
         if b.get('resource'):
             self.ресурсы.append((rid, b['resource']))
         if b.get('ac'):
@@ -147,19 +351,21 @@ class Источники:
             self.прибавки.append((rid, b['weapon_bonus']))
         if b.get('attacks'):
             self.атаки.append((rid, b['attacks']))
-        if b.get('half_proficiency'):
-            self._дать('half_proficiency', rid, b['half_proficiency'])
         if b.get('expertise_tools_all'):
             self._дать('expertise_tools_all', rid)
-        if b.get('save_dc') and not b['save_dc'].get('in_feature') and                 b['save_dc'].get('level', 1) <= self.ур_героя:
+        if b.get('save_dc') and not b['save_dc'].get('in_feature') and b['save_dc'].get('level', 1) <= self.ур_героя:
             # СЛ в табло; `in_feature` — в скобках у умения («Пугающее присутствие (СЛ 14)»)
             self.сл.append((rid, b['save_dc']))
         if b.get('spellcasting'):
             self.колдовство.append((rid, b['spellcasting'], self.ур))
         if b.get('spells'):
             self._врождённые(rid, b['spells'])
-        # пометки к строке владения («Первичный (Ауран)») и к чувству («если может слышать») — `ownedline.line_marks`;
-        # прочие — к умению
+
+    def _пометки_записи(self, rid, b):
+        """
+        Пометки записи (`marks`): к строке владения («Первичный (Ауран)») и к чувству («если может слышать») —
+        `ownedline.line_marks`; прочие — к умению, по уровню (`levels`; `replace` — вместо прежних).
+        """
         for x in line_marks(b.get('marks')):
             self._дать('line_marks', rid, x)
         for m in b.get('marks') or []:
@@ -170,10 +376,15 @@ class Источники:
             if m.get('levels'):
                 # `replace` — эти пометки вместо прежних (круг луны — свои пределы Дикого облика)
                 self._дать('marks_levels', rid, (m['of'], m['levels'], bool(m.get('replace'))))
+
+    def _заклинания_записи(self, rid, b, при):
+        """
+        Заклинания записи без выбора: прибавка к урону заклинаний с уровня класса, заклинания класса (заговор «Свет»
+        домена света; известное — другим, `learn_other`), в книгу волшебника, всегда подготовленные (домен) — с уровня
+        класса; модификатор к урону заговоров и заклинаний, дополнительные списки, дистанция.
+        """
         if b.get('spell_damage') and b['spell_damage'].get('level', 0) <= self.ур_класса:
             self.к_урону.append((rid, b['spell_damage']))
-        # Заклинания класса без выбора (заговор «Свет» домена света), в книгу волшебника,
-        # всегда подготовленные (домен) — с уровня класса; модификатор к урону заговоров.
         for i, x in enumerate(b.get('learn') or []):
             if x not in self.известные:
                 self._выучить(x, rid, False)
@@ -185,8 +396,7 @@ class Источники:
             if стр['level'] <= self.ур_класса:
                 for x in стр['spells']:
                     self.всегда.setdefault(x, rid)
-        if b.get('cantrip_mod'):
-            self._дать('cantrip_mod', rid, b['cantrip_mod'])
+        self._дать_поля(rid, b, ('cantrip_mod',))
         for x in b.get('spell_mod') or []:
             self.мод_урона[x] = rid
         for x in b.get('spell_list_add') or []:
@@ -195,153 +405,6 @@ class Источники:
             self.доп_классы.append((rid, b['spell_list_add_classes']))
         if b.get('spell_range') and rid not in [r for r, _п in self.дистанция]:
             self.дистанция.append((rid, b['spell_range']))
-        ключи = self._ключи_выбора()
-        выборы = b.get('choices') or []
-        # Выбор «вместо» другого (черта вместо увеличения характеристик): действует тот,
-        # на который есть ответ; пока нет ни одного, ждут ответа на основной.
-        замены = {ch['instead_of']: i for i, ch in enumerate(выборы) if ch.get('instead_of')}
-        # Замена выбранного прежде (`replace`: приёмы на 7/10/15, воззвание — на каждом уровне с
-        # 3-го) — на своём уровне, перед новыми выборами этого уровня; у черты — только после
-        # уровня, на котором она взята.
-        события = [(ch.get('level') or 0, 1, i) for i, ch in enumerate(выборы)]
-        увеличения = self._уровни_увеличения() if (b.get('replace') or {}).get('asi') else ()
-        события += [(n, 0, None) for n in уровни_замены(b.get('replace'), self.ур_класса, self.ур, увеличения)]
-        for _n, _k, i in sorted(события):
-            if i is None:
-                self._заменить_выбранное(rid, при, b, _n)
-                continue
-            ch = self._ступени(выборы[i])
-            if (ch.get('level') or 0) > self.ур_класса:
-                continue
-            путь = '%s%s#choices/%d' % (rid, при, i)
-            if ch.get('spell_list_from'):
-                # Списки — класс, выбранный другим выбором этой записи; не выбран — выбора нет.
-                класс = self.выборы.get('%s%s#%s' % (rid, при, ch['spell_list_from']))
-                if not класс:
-                    continue
-                ch = dict(ch, spell_list=класс)
-            доп, действует = None, True
-            if ch.get('instead_of'):
-                основной = '%s%s#%s' % (rid, при, ch['instead_of'])
-                доп, действует = {'instead_of': основной}, self.выборы.get(путь) is not None
-            elif 'choices/%d' % i in замены:
-                другой = '%s%s#choices/%d' % (rid, при, замены['choices/%d' % i])
-                if self.выборы.get(другой) is not None:
-                    действует = False
-                    if self.выборы.get(путь) is not None:
-                        self.ошибки.append('%s и %s: выбирается одно из двух' % (путь, другой))
-            основа, ch = ch, self._с_условными(ch)
-            уже = self._уже(rid, i, ch, b)
-            # раскрытый до любых навыков (инструментов) выбор — и варианты, и вид ответа ниже
-            ch = self._другое_при_повторе(ch, уже)
-            значение = self.выбор(путь, ch, уже, открыть=действует, доп=доп)
-            if ch.get('options_if') and self.все and self.все[-1]['path'] == путь:
-                self.условия.append((self.все[-1], rid, ch['options_if'], основа))
-            if 'feats' in ch and self.все and self.все[-1]['path'] == путь:
-                self.требования.append((self.все[-1], self.ур))
-            if 'classes' in ch and self.все and self.все[-1]['path'] == путь:
-                self.требования.append((self.все[-1], ch.get('level') or self.ур))
-            if self._компетентность(ch) and self.все and self.все[-1]['path'] == путь:
-                # Владения могут прийти позже на том же уровне (навыки коллегии знаний):
-                # варианты и ответ сверяются с ними в конце сборки.
-                self.компетентность.append(self.все[-1])
-            if 'weapons' in ch and (self._даёт_владение(ch) or ch.get('known_weapons') == 'only') \
-                    and ch.get('known_weapons') != 'show' and self.все and self.все[-1]['path'] == путь:
-                # Класс приходит после расы: оружие, которое он даст, сверяется в конце сборки;
-                # выбор из известного — тоже: владение может прийти позже; выбор и с известным
-                # (`known_weapons: show`: оружие кенсэя) — нет: то, чем герой владеет, в нём остаётся
-                self.оружие_на_выбор.append(self.все[-1])
-            if not значение or not действует:
-                continue
-            if b.get('repeatable'):
-                self.взято.setdefault((rid, i), []).extend(значение)
-            if 'spell_class' in ch:
-                self.класс_черты[rid] = значение[0]
-                self._пометить(rid, [значение[0].lower()])
-                continue
-            if 'spell_list' in ch or 'spells' in ch or 'spellbook' in ch:
-                for n, x in enumerate(значение):
-                    if 'spellbook' not in ch:
-                        self._выучить(x, rid, bool(ch.get('known')))
-                    if ch.get('prepared'):
-                        self.всегда[x] = rid
-                    # только ритуалом из ритуальной книги; раз в отдых без ячейки — ресурсом с
-                    # названием заклинания и источником, у двух — свой каждому
-                    res = ch.get('resource')
-                    if res:
-                        res = dict(res, id=numbered_ids(res['id'], len(значение))[n])
-                        self.ресурсы.append((rid, dict(res, name=self._имя_ресурса(x, rid), total=1)))
-                    self._как_накладывать(x, rid, ritual_only=ch.get('ritual_only'), book=ch.get('ritual_only'),
-                                          resource=res, at_will=ch.get('at_will'), or_slot=ch.get('or_slot'),
-                                          needs_prepared=ch.get('needs_prepared'))
-                continue
-            if self._компетентность(ch):
-                continue
-            if 'abilities' in ch:
-                for a in значение:
-                    self._прибавить(a, ch.get('bonus') or 0, rid)
-                    if ch.get('max'):
-                        self._дать('ability_cap', rid, (a, ch['max'], 'min'))
-                    if ch.get('save'):
-                        self._дать('saves', rid, a)
-                    # характеристика заклинаний черты — та, которую она увеличила (Телепат); на месте: в
-                    # `врождённые` — своя копия выдачи (`_врождённые`), её же держит событие позднего заклинания
-                    if (b.get('spells') or {}).get('ability_from') == 'choices/%d' % i:
-                        self.врождённые[rid]['ability'] = a
-                continue
-            значения = self._значения_выбора()
-            вид = self.виды(ch)[0]
-            if ключи.get(вид) in ПОМЕТКОЙ:
-                # выбранное — не источник, а пометка у умения: «Копия магического предмета
-                # (Сумка хранения)»; сам предмет с описанием — в стартовые вещи (надеть и
-                # настроить — лист), у умения вместо правила выбора из таблиц — ссылка на него
-                предметы = [x for x in значение if self.refs.file.get(x) == 'magic-items']
-                self._пометить(rid, [self.refs.title(x) for x in значение],
-                               ' '.join('Копия «%s» — описание в «Снаряжении».' % x for x in предметы) or None)
-                for x in предметы:
-                    v = {'id': x, 'ref': 'magic-items', 'name': x, 'count': 1, 'text': record_text(self.refs, x),
-                         'копия': True}
-                    self.вещи.append(v)
-                    self.shares.append((rid, dict(v), v))
-                continue
-            if ch.get('expert'):
-                # навыки с компетентностью сразу (Благословение знаний)
-                for x in значение:
-                    self._дать('expertise', rid, x)
-            if вид in значения:
-                # Вид урона и прочие значения — в скобках у названия умения в листе. Умение,
-                # которое даётся снова (`levels`: избранный враг на 6 и 14), выбранного прежде
-                # второй раз не предлагает.
-                self._пометить(rid, [значения[вид].get(x, x) for x in значение])
-                if not b.get('repeatable'):
-                    self.взято.setdefault((rid, i), []).extend(значение)
-                continue
-            for x in значение:
-                вид = next(k for k in self.виды(ch) if x in self.refs.expand(ключи[k], ch[k]))
-                if вид == 'weapons':
-                    # вид оружия, выбранный записью, — признак фильтра `chosen` («Проклятый воитель»);
-                    # с `monk_weapon` выбранное этим выбором — монашеское оружие (оружие кенсэя)
-                    self._дать('chosen_weapons', rid, x)
-                    if ch.get('monk_weapon'):
-                        self._дать('monk_weapon', rid, x)
-                if вид in self.владения and not self._даёт_владение(ch):
-                    # не владение, а строка атаки от умения («Оружие договора (длинный меч)») или
-                    # выбор из известного (`known_weapons: only`) — только признак выше
-                    if ch.get('attack_row'):
-                        self._дать('attack_row', rid, (x, ch['attack_row']))
-                    continue
-                if вид in self.владения:
-                    self._владение(вид, x, rid)
-                    continue
-                # Выбрано умение, черта, заклинание — это новый источник. Умение, всё
-                # дело которого — выбор («Боевой стиль», «Черта» варианта человека), в листе
-                # заменяет выбранное; умение с чем-то ещё («Боевое превосходство» — кости)
-                # остаётся.
-                if set(b) == {'choices'}:
-                    self.умения = [u for u in self.умения if u[0] != rid]
-                self.через.append(путь)
-                self.взять_умение(x, rid, при, ch.get('level') or self.ур)
-                self.через.pop()
 
     def _join_pools(self):
         """

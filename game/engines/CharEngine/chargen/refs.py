@@ -367,6 +367,19 @@ def of_names(spec):
     return list(of) if isinstance(of, list) else [of] if of else []
 
 
+def form_labels(form, spec):
+    """
+    {код: подпись} формы-перечня `form` для места `spec`: `values` формы, а при `labels_key` места — строки ключа формы
+    с этим именем («СИЛ» из `abbr` у `form.abilities`); кода без строки там нет или `labels_key` не строка — подпись
+    из `values` (такое место называет проверка словаря, `mechcheck._labels_key_malformed`). Порядок и набор кодов —
+    `values`.
+    """
+    key = spec.get('labels_key')
+    labels = form.get(key) if isinstance(key, str) else None
+    labels = labels if isinstance(labels, dict) else {}
+    return {code: labels.get(code, label) for code, label in form['values'].items()}
+
+
 def развернуть(spec, формы, _раскрываются=()):
     """
     Описание ключа с раскрытым `of` формы, вглубь по `keys`; нечего раскрыть — то же описание.
@@ -376,7 +389,10 @@ def развернуть(spec, формы, _раскрываются=()):
     эти, `plus` — свои после них); свой `values` при `of` — подписи поверх подписей формы: свой код
     заменяет подпись того же кода, набор кодов задают форма и `only`; порядок — коды своих подписей
     в их порядке, затем коды формы без своей подписи в порядке формы; мера числа формы (`unit`) —
-    месту вида `UNIT_KINDS` без своей. У объекта или
+    месту вида `UNIT_KINDS` без своей; `labels_key` — подписи формы не из `values`, а из её ключа с этим
+    именем (`form_labels`: «МДР» из `abbr` у `form.abilities`). Объект с `of` на форму-перечень и `labels_key`
+    («характеристики числами»: `build.asi`) — ключи-коды формы с подписями оттуда же и видом
+    `keys_kind` у всех, свои `keys` поверх. У объекта или
     списка — ключи формы и свои: свой ключ с именем ключа формы заменяет его целиком; правила
     объекта (`OBJECT_RULES`: `one_of`, `exclusive`) — свои, без них — формы. Форма сама может стоять на другой форме (`of` у записи формы — только
     форма, иначе замечание проверки) — она раскрывается первой; круг форм (`_раскрываются` — имена на пути) не раскрывается, его называет
@@ -394,7 +410,7 @@ def развернуть(spec, формы, _раскрываются=()):
         only = spec.get('only')
         values = {}
         for f in value_forms:
-            values.update(f['values'])
+            values.update(form_labels(f, spec))
         values = dict({k: v for k, v in values.items() if only is None or k in only}, **(spec.get('plus') or {}))
         own = spec.get('values') or {}
         out = dict(spec, values=dict({k: v for k, v in own.items() if k in values},
@@ -403,6 +419,13 @@ def развернуть(spec, формы, _раскрываются=()):
         unit = next((f['unit'] for f in value_forms if f.get('unit')), None)
         if unit and 'unit' not in spec and spec.get('kind') in UNIT_KINDS:
             out['unit'] = unit
+    elif форма is not None and spec.get('kind') == 'object' and spec.get('labels_key') and 'values' in форма:
+        # ключи объекта — коды формы-перечня, подписи — `labels_key`, вид у всех — `keys_kind`
+        out = {k: v for k, v in spec.items() if k not in ('of', 'labels_key', 'keys_kind')}
+        out['keys'] = dict({code: {'label': label, 'kind': spec.get('keys_kind')}
+                            for code, label in form_labels(форма, spec).items()},
+                           **{k: развернуть(ks, формы, _раскрываются) for k, ks in (spec.get('keys') or {}).items()})
+        return out
     elif форма is not None and spec.get('kind') in ('object', 'list', 'object|list') \
             and names[0] not in _раскрываются and ('keys' in форма or форма.get('of')):
         # ключи формы раскрыты вместе с ней (имя формы — на пути), свои — здесь
@@ -489,7 +512,7 @@ def crit_threshold(crits, book):
     """
     Порог крита атак оружием по `build.crit` умений героя (`crits`; пустые — мимо): наименьший («Улучшенные
     критические попадания» Чемпиона — 19, «Превосходные» — 18), нет — книга `book` (правило `CRIT_RULE`). Одно правило
-    у строк листа конструктора (`sheet_attacks._порог_крита`) и листа спутника из карточки в бою
+    у строк листа конструктора (`sheet_weapon_marks._порог_крита`) и листа спутника из карточки в бою
     (`dmlib.commands.attackwith._sheet_crit`: его строки собраны не конструктором).
     """
     return min([x for x in crits if x] or [book])

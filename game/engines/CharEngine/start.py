@@ -19,6 +19,9 @@
 выход с кодом 1, сервер не поднимается.
 
 Свой порт — работает вместе со столом (5005) и столом разработки (5006).
+
+Функции, которые что-то сообщают (`foreign`, `taken`, `stop`, `start`, `levelup_url`, `root_found`, `prepare`, `serve`),
+пишут через `say` — по умолчанию `print`. Окно без консоли (`pythonw`, stdout нет) передаёт свой `say`.
 """
 import argparse
 import http.client
@@ -69,9 +72,9 @@ def alive() -> bool:
     return mine(who())
 
 
-def foreign(proc=None) -> bool:
+def foreign(proc=None, say=print) -> bool:
     """
-    На порту конструктор другой установки (старая версия плагина, копия проекта): сказать, чей он
+    На порту конструктор другой установки (старая версия плагина, копия проекта): сказать (`say`), чей он
     и как его остановить. Его не гасим: процесс чужой установки останавливает её `start.py`.
     `proc` — прочитанный `pid_process()`: старая версия с процессом из своего `.server.pid` — своя.
     """
@@ -81,21 +84,30 @@ def foreign(proc=None) -> bool:
     if not root and proc and ours(proc[1]):
         # конструктор старой версии, но процесс из своего .server.pid: установку обновили на месте
         return False
-    print(f"Порт {PORT} занят конструктором другой установки, этот не запущен.")
+    say(f"Порт {PORT} занят конструктором другой установки, этот не запущен.")
     if root:
-        print(f"Его папка: {root}")
-        print(f'Остановить его: uv run --directory "{root}" start.py --stop — и повторить команду.')
+        say(f"Его папка: {root}")
+        say(f'Остановить его: uv run --directory "{root}" start.py --stop — и повторить команду.')
     else:
-        print("Это конструктор старой версии, свою папку он не называет. Остановить его — его же "
+        say("Это конструктор старой версии, свою папку он не называет. Остановить его — его же "
               "командой `start.py --stop` (в старой папке плагина) или закрыв процесс python, "
               "слушающий порт; затем повторить команду.")
     return True
 
 
-def taken() -> bool:
+def port_accepts(timeout=0.5) -> bool:
+    """Порт принимает соединение (кто бы на нём ни слушал)."""
+    try:
+        socket.create_connection(("127.0.0.1", PORT), timeout=timeout).close()
+    except OSError:
+        return False
+    return True
+
+
+def taken(say=print) -> bool:
     """
     Порт занят не конструктором: соединение принимает (и через ~2 с тоже), а на `/api/ping` не
-    отвечает. Сказать прямо — иначе новый сервер упал бы на занятом порту с «Сервер не
+    отвечает. Сказать (`say`) прямо — иначе новый сервер упал бы на занятом порту с «Сервер не
     запустился».
     """
     if who() is not None:
@@ -103,13 +115,11 @@ def taken() -> bool:
     # только что погашенный свой сервер ещё доли секунды принимает соединения, хотя на ping уже
     # молчит: занят — только если соединение держится все ~2 с
     for i in range(8):
-        try:
-            socket.create_connection(("127.0.0.1", PORT), timeout=0.5).close()
-        except OSError:
+        if not port_accepts():
             return False
         if i < 7:
             time.sleep(0.25)
-    print(f"Порт {PORT} занят другой программой (не конструктором), конструктор не запущен. "
+    say(f"Порт {PORT} занят другой программой (не конструктором), конструктор не запущен. "
           "Закройте её и повторите команду.")
     return True
 
@@ -173,18 +183,18 @@ def pid_process():
     return pid, command_line(pid)
 
 
-def stop(proc=None):
+def stop(proc=None, say=print):
     """
     Гасит процесс из `.server.pid`, только если это сервер конструктора этой установки (`ours`), и ждёт,
     пока порт освободится. `proc` — уже прочитанный `pid_process()`. Проверить процесс не
-    удалось — не гасит и `.server.pid` оставляет.
+    удалось — не гасит и `.server.pid` оставляет; причину говорит через `say`.
     """
     proc = proc or pid_process()
     killed = False
     if proc:
         pid, line = proc
         if line is None:
-            print(f"Не удалось проверить процесс {pid} из {PID_FILE.name}: не гашу его, файл оставляю.")
+            say(f"Не удалось проверить процесс {pid} из {PID_FILE.name}: не гашу его, файл оставляю.")
         elif ours(line):
             if os.name == "nt":
                 subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True,
@@ -196,7 +206,7 @@ def stop(proc=None):
                     pass
             killed = True
         elif line:
-            print(f"Процесс {pid} из {PID_FILE.name} — не сервер этого конструктора, его не трогаю.")
+            say(f"Процесс {pid} из {PID_FILE.name} — не сервер этого конструктора, его не трогаю.")
         if line is not None:
             PID_FILE.unlink(missing_ok=True)
     for _ in range(20):
@@ -204,11 +214,11 @@ def stop(proc=None):
         if (who() is None) if killed else not alive():
             return True
         time.sleep(0.25)
-    print(f"Порт {PORT} всё ещё занят другим процессом.")
+    say(f"Порт {PORT} всё ещё занят другим процессом.")
     return False
 
 
-def start() -> bool:
+def start(say=print) -> bool:
     cmd = [sys.executable, "-m", "uvicorn", "server.app:app", "--host", "127.0.0.1", "--port", str(PORT)]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     flags = 0
@@ -227,7 +237,7 @@ def start() -> bool:
         if proc.poll() is not None:
             break
         time.sleep(0.25)
-    print(f"Сервер не запустился, см. {LOG_FILE}")
+    say(f"Сервер не запустился, см. {LOG_FILE}")
     return False
 
 
@@ -242,37 +252,67 @@ def open_in(folder):
     LAST.write_text(str(path), encoding="utf-8")
 
 
-def levelup_url(folder):
+def levelup_url(folder, say=print):
     """
     Адрес страницы режима «только повышение» для героя из `folder` (без папки — окно выбора);
-    None и причина на экран — папку не выбрали или в ней нет рецепта `build.json`.
+    None и причина через `say` — папку не выбрали или в ней нет рецепта `build.json`.
     """
     from chargen.save import read_recipe
     from server.dialog import ask_dir
     path = Path(folder).resolve() if folder else ask_dir("Папка героя, которого повысить")
     if path is None:
-        print("Папка героя не выбрана.")
+        say("Папка героя не выбрана.")
         return None
     if read_recipe(str(path)) is None:
-        print(f"В папке {path} нет рецепта build.json — повысить можно только героя, "
+        say(f"В папке {path} нет рецепта build.json — повысить можно только героя, "
               "собранного конструктором.")
         return None
     return f"{URL}/?levelup={urllib.parse.quote(str(path))}#class"
 
 
-def root_found() -> bool:
+def root_found(say=print) -> bool:
     """
     Корень установки (метка `.pandnd-root`) на месте и разбирается раскладкой; нет метки или она не
-    разбирается — причина и False: сервер без него не прочтёт справочники, и страница отвечала бы ошибкой
-    уже после «Запущен».
+    разбирается — причина (через `say`) и False: сервер без него не прочтёт справочники, и страница
+    отвечала бы ошибкой уже после «Запущен».
     """
     from chargen.refs import NoInstallRoot, install_root
     try:
         install_root()
     except NoInstallRoot as e:
-        print(e)
+        say(str(e))
         return False
     return True
+
+
+def prepare(say=print):
+    """
+    Перед запуском: корень установки на месте, на порту не конструктор другой установки; свой
+    конструктор старой версии гасится (установку обновили на месте — поднять новый код).
+    None — можно идти дальше, иначе код выхода (1 — нет корня, 2 — порт чужой); причина — через `say`.
+    """
+    if not root_found(say):
+        return 1
+    # свой ли конструктор старой версии на порту: процесс из .server.pid читается только тогда
+    proc = pid_process() if who() == "" else None
+    if foreign(proc, say):
+        return 2
+    if proc and ours(proc[1]):
+        stop(proc, say)
+    return None
+
+
+def serve(say=print) -> int:
+    """Сервер работает: уже запущен или поднят. Код выхода: 0, 1 — не запустился, 2 — порт занят."""
+    if alive():
+        say(f"Уже запущен: {URL}")
+    elif taken(say):
+        return 2
+    elif not start(say):
+        return 1
+    else:
+        say(f"Запущен: {URL}")
+    return 0
 
 
 def main():
@@ -289,15 +329,9 @@ def main():
             return 2
         print("Остановлен.")
         return 0
-    if not root_found():
-        return 1
-    # свой ли конструктор старой версии на порту: процесс из .server.pid читается только тогда
-    proc = pid_process() if who() == "" else None
-    if foreign(proc):
-        return 2
-    if proc and ours(proc[1]):
-        # свой конструктор старой версии: установку обновили на месте — поднять новый код
-        stop(proc)
+    code = prepare()
+    if code is not None:
+        return code
     if a.folder:
         open_in(a.folder)
     page = URL
@@ -307,14 +341,9 @@ def main():
             return 1
     if a.restart:
         stop()
-    if alive():
-        print(f"Уже запущен: {URL}")
-    elif taken():
-        return 2
-    elif not start():
-        return 1
-    else:
-        print(f"Запущен: {URL}")
+    code = serve()
+    if code:
+        return code
     if page != URL:
         print(f"Повышение уровня: {page}")
     if not a.no_browser:

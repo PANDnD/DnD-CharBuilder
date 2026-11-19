@@ -15,7 +15,7 @@
 from .abilities import ИНИЦИАТИВА, подписи_характеристик
 from .common import знак
 from .refs import cost_words, costs
-from .sheet_attacks import виды_режима
+from .sheet_attacks import виды_режима, мастерство
 
 # Правило пассивных проверок (PHB, гл. 7): основа — `build.passive_base` этой записи.
 PASSIVE_RULE = 'skill.passive'
@@ -174,5 +174,5 @@ class ОкнаЧисел:
                                                      if n), self.refs.title(rid)))
         if not строки:
             return {}
-        основа = 'основная строка без прибавок — атака %s' % знак((мб if ор.владеет else 0) + ор.м)
+        основа = 'основная строка без прибавок — атака %s' % знак(мастерство(ор.владеет, мб) + ор.м)
         return {'hint': [основа + (', к урону %s' % знак(ор.м) if ор.d else '')] + строки}

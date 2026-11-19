@@ -1,6 +1,7 @@
 .venv/
 .server.pid
 server.log
+launcher.log
 # последняя папка героя, открытая или сохранённая конструктором
 .last-hero
 # замеры прогонов run_tests.py
