@@ -29,13 +29,14 @@ from chargen.common import ключ  # noqa: E402
 from chargen.kinds import (class_feature, class_head, is_background, is_race, is_subrace,  # noqa: E402
                           subclass_feature)
 from chargen.refs import speed_kinds  # noqa: E402
+from chargen.recipe import classes_line  # noqa: E402
 from chargen.ownedline import line_marks, marks_by_name, owned_name  # noqa: E402
 from chargen.personality import GENDERS, личность, тело  # noqa: E402
-from chargen.update import prepared_from_sheet, with_books  # noqa: E402
+from chargen.update import prepared_from_sheet, unprepared_by_class, with_books  # noqa: E402
 from chargen.levelup import check as levelup_check, review as levelup_review  # noqa: E402
 from chargen.refs import BOOKS, DEFAULT_BOOKS, RefError, reference_dir, sheet_blank_dir  # noqa: E402
 from chargen.shown import form_values, key_label  # noqa: E402
-from chargen.upcast import concentration_at  # noqa: E402
+from chargen.spellprops import book_view  # noqa: E402
 from chargen import info  # noqa: E402
 
 from . import inventory  # noqa: E402
@@ -241,9 +242,10 @@ def _по_уровням(r, ids):
 def _заклинания(r):
     """
     Все заклинания для шага «Заклинания» — один раз, с каталогом: в выборах ядра только id.
-    Уровень, школа, время, дистанция, длительность, компоненты, текст — книжные, из записи; школа —
-    подписью перечня `form.schools` (в записи — код); «На больших уровнях» — после текста, под подписью
-    ключа (`shown.key_label`).
+    Уровень, школа, классы, текст — из записи; школа — подписью перечня `form.schools` (в записи — код); «На больших
+    уровнях» — после текста, под подписью ключа (`shown.key_label`). Время, метки, концентрация и свойства — той же
+    формы, что у карточки листа (`cast`, `tags`, `conc`, `props` с ключами), книжной частью без героя
+    (`spellprops.book_view`).
     """
     out = {}
     школы = form_values("schools", r.records.get)
@@ -255,12 +257,9 @@ def _заклинания(r):
         текст = rec.get("text") or ""
         if rec.get("higher_levels"):
             текст += "\n\n%s: %s" % (подпись, rec["higher_levels"])
-        out[x] = {"name": r.title(x), "level": int(rec.get("spell_level") or 0),
-                  "school": школы.get(rec.get("school"), rec.get("school") or ""),
-                  "time": rec.get("casting_time") or "", "range": rec.get("range") or "",
-                  "duration": rec.get("duration") or "", "components": (rec.get("components") or {}).get("raw") or "",
-                  "concentration": bool(concentration_at(rec, None)), "ritual": bool(rec.get("ritual")),
-                  "classes": rec.get("classes") or [], "text": текст}
+        out[x] = dict(book_view(r, rec), name=r.title(x), level=int(rec.get("spell_level") or 0),
+                      school=школы.get(rec.get("school"), rec.get("school") or ""),
+                      classes=rec.get("classes") or [], text=текст)
     return out
 
 
@@ -335,7 +334,10 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     `inventory.follow` по долям набора обоих рецептов (их строит сервер, страница их не держит). Ответ: `items` —
     список (лист собран по нему; без отметок «надето» — размеченный сборкой, `equip.marked_build`), `itemTips` —
     подсказки его строк, `equip` — окно «Экипировка» по списку и листу ответа (`chargen.equip.board`: ячейки, вердикт
-    настройки, КД), `recipe` — рецепт ответа. Открытый герой (`path`) без `items` — список и рецепт его папки
+    настройки, КД), `unprepared` — неподготовленные заклинания листа {уровень: {класс: [имена]}}
+    (`update.unprepared_by_class`: «Что подготовлено» шага «Заклинания»), `recipe` — рецепт ответа, `classes_line` — его классы строкой (`recipe.classes_line`: шапка, сводка
+    и печать страницы), `class_offers` — классы для «+ уровень» (`build(offers=True)`; при повышении его нет — классы
+    повышения в `levelup.offers`). Открытый герой (`path`) без `items` — список и рецепт его папки
     (`_hero`: одна истина — лист, и тогда, когда обновлением его не записать); без листа в папке — стартовый список
     рецепта. Тело без `recipe`, `items` не списком или `was` не рецептом — 400.
     `path` — папка открытого героя: лежит в ней готовый лист с рецептом — лист ответа тот, что
@@ -343,7 +345,8 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     и ошибки — по рецепту и списку вещей, как без папки: надето больше положенного — ошибка сборки в `errors`.
     Обновлением не записать по другой причине листа — лист сборки и заметка почему.
     `levelup` — режим «только повышение» героя из папки `path`: в ответе `levelup` —
-    `chargen.levelup.review` его рецепта `build.json` и этого (что заперто, что нарушено).
+    `chargen.levelup.review` его рецепта `build.json` и этого (что заперто, что нарушено, какой класс повышен и какие
+    классы можно взять впервые — `offers`).
     """
     if not isinstance(body.get("recipe"), dict):
         raise HTTPException(400, "тело сборки — {recipe, items?, was?}: рецепт полем recipe")
@@ -354,7 +357,10 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     r = refs()
     # ответ, который уже дал источник раньше в сборке (выбрали «Историю» классом, потом предыстория дала её),
     # снимается с заметкой — выбор открывается заново; повышение уровня их не снимает (старый рецепт — отказ)
-    recipe, итог = build_without_stale(dict(body["recipe"]), r, given=not levelup)
+    recipe, итог = build_without_stale(dict(body["recipe"]), r, given=not levelup, offers=not levelup)
+    # классы для «+ уровень» — от рецепта (вещи в требования к характеристикам не в счёт): и после сборки со списком;
+    # при повышении — класс повышения из `offers` разбора (`levelup.review`: от прежнего уровня героя)
+    offers = итог.pop("class_offers", None)
     dropped = итог.pop("dropped")  # заметки о снятом — в последнюю сборку: со списком вещей она новая
     read = _прочитать(save.hero_dir(path, recipe)) if path else None
     if path and items is None:
@@ -366,8 +372,10 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
         # список без отметок «надето» — размеченный сборкой: КД, атаки и окно «Экипировка» по одному списку
         items, итог = equip.marked_build(recipe, r, items)
     итог["notes"][:0] = dropped
+    if offers is not None:
+        итог["class_offers"] = offers
     if levelup:
-        итог["levelup"] = levelup_review(_levelup_recipe(path), recipe, r)
+        итог["levelup"] = levelup_review(_levelup_recipe(path), recipe, r, with_offers=True)
         итог["open"] = итог["levelup"]["open"]  # запертое при повышении (стартовое снаряжение) ответа не ждёт
         locked = set(итог["levelup"]["locked"])
         for c in итог["choices"]:
@@ -415,18 +423,20 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     итог["items"] = inventory.bare(итог["sheet"]["sheet"].get("equipment") or [])
     итог["itemTips"] = inventory.tips(r, итог["items"])
     итог["equip"] = equip.board(r, итог["items"], итог)
+    итог["unprepared"] = unprepared_by_class((итог["sheet"].get("spells") or {}).get("levels"))
     итог["proficiencies"] = {k: [{"id": x, "title": r.title(x), "tip": info.tip(r, x)} for x in ids]
                              for k, ids in итог["proficiencies"].items()}
     # доли набора (`kit` сборки) страница не держит: по рецепту ответа (`was` следующей сборки) их строит сервер
-    return {**{k: v for k, v in итог.items() if k != "kit"}, "recipe": recipe}
+    return {**{k: v for k, v in итог.items() if k != "kit"}, "recipe": recipe, "classes_line": classes_line(r, recipe)}
 
 
 @app.post("/api/items")
 def edit_items(body: dict = Body(...)):
     """
     Правка списка вещей `{items, op, …}` → `{items}`: `op` — строка таблицы `inventory.ITEM_OPS`. `remove` —
-    `{name, count?}`: без `count` одна вещь, `count: "все"` — вся строка. `add` — `{ref?, of?, name?, count?}`: запись
-    (с основой) или своя вещь по названию, `count` штук, такая же складывается в «×N». Отказ (больше, чем есть; нет
+    `{name, count?}`: без `count` одна вещь, `count: "все"` — вся строка. `add` — `{ref?, of?, name?, count?, stock?,
+    spell?, recipe?}`: запись (с основой, запасом при находке, заклинанием в свитке или татуировке — из книг рецепта
+    `recipe`) или своя вещь по названию, `count` штук, такая же складывается в «×N». Отказ (больше, чем есть; нет
     такой строки; не та запись или нет основы; «все» у `add`; нет такой операции) — 400 с причиной. `wear`, `attune`
     (окно «Экипировка», шаг 7.9г) — `{recipe, name, on}`: надеть/снять, настроить/снять настройку правкой ядра
     `chargen.equip.apply`, как `dm char item --wear/--attune`; новая ошибка сборки по рецепту (места, руки, предел и
@@ -457,7 +467,8 @@ def items_texts(books: str = ""):
     """
     Тексты окна «Добавить вещь» по книгам `books` (через запятую, без них — PHB; `chargen.catalog.texts`): `tips` —
     `{id: текст}` подсказок строк каталога и их разновидностей, `names` — `{запись: {основа: название}}` новой вещи на
-    основе. От героя не зависят — страница просит их один раз на набор книг, каталог (`/api/items/catalog`) их не возит.
+    основе, `spells` — `{разновидность: [заклинания]}`: что можно записать в свиток или татуировку заклинания по этим
+    книгам (`itemref.spell_options`). От героя не зависят — страница просит их один раз на набор книг, каталог (`/api/items/catalog`) их не возит.
     """
     return gear_catalog.texts(refs(), _books(books))
 

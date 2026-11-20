@@ -1,30 +1,59 @@
 """
 Окно-лаунчер конструктора персонажа (tkinter). Логика — в `state.py`, здесь только интерфейс.
 
+Окно — холст с готовыми картинками (`art/<масштаб>/`, раскладка — `layout.py`): tkinter картинки не
+масштабирует, поэтому набор берётся под масштаб экрана, и на него же умножаются места и шрифты.
+
 Вызовы `start.py` идут в рабочих потоках, окно не замирает. Из потоков tkinter не зовётся: всё,
 что поток хочет показать, он кладёт в очередь `post`, главный поток разбирает её по таймеру.
 """
 import datetime
+import os
 import queue
 import subprocess
 import threading
 import tkinter as tk
 import traceback
 import webbrowser
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox
 
 import start
+from update import versions
 from update.versions import UpdateError
-from . import state, updating
+from . import layout, state, updating
+from .canvas import ArtButton, Scene, hex_color
 
 TITLE = "Конструктор персонажа D&D"
 ICON = start.ROOT / "launcher" / "icon.ico"
+ART = start.ROOT / "launcher" / "art"
 ERROR_LOG = start.ROOT / "launcher.log"
-UPDATE_TEXT = "Обновить из GitHub"
 POLL_MS = 2000
 PUMP_MS = 100
-COLORS = {state.Status.RUNNING: "#1a7f37", state.Status.STOPPED: "#6e7781",
-          state.Status.FOREIGN: "#bc4c00", state.Status.TAKEN: "#bc4c00"}
+VERSION_COLOR = "#bea078"
+MESSAGE_COLOR = "#e0cfae"
+LOOK = {state.Status.RUNNING: "running", state.Status.STOPPED: "stopped",  # цвет и точка: layout.STATUS_COLORS
+        state.Status.FOREIGN: "other", state.Status.TAKEN: "other"}
+SHORT = {state.Status.RUNNING: "работает", state.Status.STOPPED: "остановлен",  # полное — строкой сообщения
+         state.Status.FOREIGN: "чужой", state.Status.TAKEN: "порт занят"}
+MENU_RESTART = "Перезапустить сервер"
+MENU_LOG = "Журнал сервера"
+MENU_UNINSTALL = "Удалить конструктор…"
+DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR = 34, 35, 36
+
+
+def brown_caption(root):
+    """Windows 11: заголовок и рамка окна в цвет фона. Старая Windows отвечает ошибкой — заголовок обычный."""
+    if os.name != "nt":
+        return
+    import ctypes
+    root.update_idletasks()  # рамка окна создаётся при первом показе
+    user32 = ctypes.windll.user32
+    user32.GetParent.restype = ctypes.c_void_p
+    hwnd = ctypes.c_void_p(user32.GetParent(root.winfo_id()))
+    for attr, (r, g, b) in ((DWMWA_CAPTION_COLOR, layout.CAPTION), (DWMWA_BORDER_COLOR, layout.CAPTION),
+                            (DWMWA_TEXT_COLOR, layout.IVORY)):
+        color = ctypes.c_uint32(r | g << 8 | b << 16)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(color), ctypes.sizeof(color))
 
 
 def log_error(exc, value, tb):
@@ -58,6 +87,7 @@ class Window:
         except tk.TclError:
             pass  # файла значка нет — окно без значка
         self.build()
+        brown_caption(root)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.pump()
         self.poll()
@@ -66,64 +96,85 @@ class Window:
     # --- интерфейс -------------------------------------------------------------------------
 
     def build(self):
-        frame = ttk.Frame(self.root, padding=14)
-        frame.grid(sticky="nsew")
-        row = ttk.Frame(frame)
-        row.grid(row=0, column=0, sticky="ew")
-        ttk.Label(row, text="Сервер:").grid(row=0, column=0)
-        self.state_label = ttk.Label(row, text="…", font=("Segoe UI", 10, "bold"))
-        self.state_label.grid(row=0, column=1, padx=(6, 0))
-        # место под ещё строки кнопок: высота не фиксируется
-        self.buttons = ttk.Frame(frame)
-        self.buttons.grid(row=1, column=0, sticky="ew", pady=(10, 10))
-        self.buttons.columnconfigure((0, 1), weight=1, uniform="b")
-        self.open_btn = self.button("Открыть конструктор", self.open_constructor, 0, 0)
-        self.levelup_btn = self.button("Повышение уровня…", self.levelup, 0, 1)
-        self.stop_btn = self.button("Остановить", self.stop_server, 1, 0)
-        self.restart_btn = self.button("Перезапустить", self.restart, 1, 1)
-        self.log_btn = self.button("Журнал сервера", self.open_log, 2, 0)
-        self.folder_btn = self.button("Папка с героями", self.open_heroes, 2, 1)
-        self.update_btn = self.button(UPDATE_TEXT, self.update_github, 3, 0)
-        self.zip_btn = self.button("Обновить из ZIP…", self.update_zip, 3, 1)
-        self.uninstall_btn = self.button("Удалить", self.uninstall, 4, 0)
-        box = ttk.Frame(frame)
-        box.grid(row=2, column=0, sticky="ew")
-        self.messages = tk.Text(box, width=56, height=9, wrap="word", state="disabled",
-                                relief="solid", borderwidth=1, font=("Segoe UI", 9))
-        bar = ttk.Scrollbar(box, command=self.messages.yview)
-        self.messages.configure(yscrollcommand=bar.set)
-        self.messages.grid(row=0, column=0)
-        bar.grid(row=0, column=1, sticky="ns")
+        """Холст под масштаб экрана: фон, медальон, полоса сервера, кнопки, строка сообщения, сборка."""
+        L = layout
+        root = self.root
+        scale = L.pick_scale(root.winfo_fpixels("1i"), (root.winfo_screenwidth(), root.winfo_screenheight()))
+        s = self.scene = Scene(root, ART, scale)
+        s.picture("background", 0, 0)
+        s.picture("logo", L.LOGO.x, L.LOGO.y)
+        s.picture("band", L.BAND.x, L.BAND.y)
+        mid = L.BAND.y + L.BAND.h / 2
+        self.dot = s.picture("dot_stopped", L.STATUS_DOT.x, L.STATUS_DOT.y)
+        s.text(L.STATUS_TEXT, mid, "Сервер:", L.TEXT_PX)
+        self.state_text = s.text(L.STATUS_TEXT + s.measure("Сервер: ")(L.TEXT_PX), mid, "…", L.TEXT_PX)
+        st = L.STOP
+        self.stop_btn = ArtButton(s, st, self.stop_server, "button_small", "icon_stop",
+                                  (st.x + L.STOP_ICON_X, st.y + (st.h - L.STOP_ICON) / 2),
+                                  L.LABELS["stop"], (st.x + L.STOP_TEXT_X, st.y + st.h / 2))
+        commands = {"levelup": self.levelup, "folder": self.open_heroes,
+                    "github": self.update_github, "zip": self.update_zip}
+        self.grid = {name: ArtButton(s, pl, commands[name], "button", f"icon_{name}",
+                                     (pl.x + L.GRID_ICON_X, pl.y + (pl.h - L.GRID_ICON) / 2),
+                                     L.LABELS[name], (pl.x + L.GRID_TEXT_X, pl.y + pl.h / 2))
+                     for name, pl in L.GRID.items()}
+        m = L.MAIN
+        px, icon_x, text_x = L.main_label(s.measure(L.LABELS["main"]))
+        self.main_btn = ArtButton(s, m, self.open_constructor, "button_main", "icon_play",
+                                  (icon_x, m.y + (m.h - L.MAIN_ICON) / 2),
+                                  L.LABELS["main"], (text_x, m.y + m.h / 2), px)
+        ArtButton(s, L.SETTINGS, self.settings, icon="icon_settings")
+        self.menu = self.build_menu()
+        mg = L.MESSAGE
+        self.message = s.text(mg.x, mg.y + mg.h / 2, "", L.SMALL_PX, fill=MESSAGE_COLOR, width=mg.w)
+        s.text(*L.VERSION, self.version_text(), L.SMALL_PX, fill=VERSION_COLOR, anchor="e")
         self.show_status(self.status)
         if not self.installation:
-            self.log(updating.NOT_INSTALLED)
+            self.tell(updating.NOT_INSTALLED)
 
-    def button(self, text, command, row, column):
-        b = ttk.Button(self.buttons, text=text, command=command)
-        b.grid(row=row, column=column, sticky="ew", padx=3, pady=3)
-        return b
+    def build_menu(self):
+        """Меню шестерёнки: реже нужные дела."""
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label=MENU_RESTART, command=self.restart)
+        menu.add_command(label=MENU_LOG, command=self.open_log)
+        menu.add_separator()
+        menu.add_command(label=MENU_UNINSTALL, command=self.uninstall)
+        return menu
+
+    def settings(self):
+        self.menu.tk_popup(*self.root.winfo_pointerxy())
+
+    def version_text(self):
+        version = versions.read_installed(self.root_dir) if self.installation else None
+        return f"сборка {updating.day(version)}" if version else ""
 
     def refresh_buttons(self):
-        """Кнопки по состоянию: во время действия и закрытия заблокированы все."""
+        """Кнопки и меню по состоянию: во время действия и закрытия заблокировано всё."""
         free = not (self.busy or self.closing)
         running = free and self.status is state.Status.RUNNING
-        for b in (self.open_btn, self.levelup_btn, self.log_btn, self.folder_btn):
-            b.state(["!disabled"] if free else ["disabled"])
-        for b in (self.stop_btn, self.restart_btn):
-            b.state(["!disabled"] if running else ["disabled"])
-        for b in (self.update_btn, self.zip_btn, self.uninstall_btn):
-            b.state(["!disabled"] if free and self.installation else ["disabled"])
+        installed = free and self.installation
+        for b in (self.main_btn, self.grid["levelup"], self.grid["folder"]):
+            b.set_enabled(free)
+        for b in (self.grid["github"], self.grid["zip"]):
+            b.set_enabled(installed)
+        self.stop_btn.set_enabled(running)
+        for label, on in ((MENU_RESTART, running), (MENU_LOG, free), (MENU_UNINSTALL, installed)):
+            self.menu.entryconfigure(label, state="normal" if on else "disabled")
 
     def show_status(self, status):
+        """Точка и слово в полосе сервера; чужой порт — полным текстом в строке сообщения."""
+        changed = status is not self.status
         self.status = status
-        self.state_label.configure(text=f"● {status.value}", foreground=COLORS[status])
+        look = LOOK[status]
+        self.scene.canvas.itemconfigure(self.dot, image=self.scene.image(f"dot_{look}"))
+        self.scene.set_text(self.state_text, SHORT[status], hex_color(layout.STATUS_COLORS[look]))
+        if changed and look == "other":
+            self.tell(f"Сервер: {status.value}.")
         self.refresh_buttons()
 
-    def log(self, line):
-        self.messages.configure(state="normal")
-        self.messages.insert("end", f"{datetime.datetime.now():%H:%M:%S}  {line}\n")
-        self.messages.see("end")
-        self.messages.configure(state="disabled")
+    def tell(self, line):
+        """Последнее сообщение — одной строкой под кнопками (ход обновления, ошибки, «Отменено»)."""
+        self.scene.set_text(self.message, text=line)
 
     # --- потоки ----------------------------------------------------------------------------
 
@@ -132,7 +183,7 @@ class Window:
         self.events.put(func)
 
     def say(self, line):
-        self.post(lambda: self.log(line))
+        self.post(lambda: self.tell(line))
 
     def pump(self):
         while True:
@@ -245,7 +296,7 @@ class Window:
         if offer is None:
             return
         if not self.ask(offer):
-            self.log("Отменено.")
+            self.tell("Отменено.")
             return
         self.run(lambda say: updating.apply_update(make_slice, self.root_dir, say), self.handed)
 
@@ -282,8 +333,8 @@ class Window:
         threading.Thread(target=thread, daemon=True).start()
 
     def announce(self, version):
-        self.log(f"Доступна новая версия ({updating.day(version)}).")
-        self.update_btn.configure(text=f"● {UPDATE_TEXT}")
+        self.tell(f"Доступна новая версия ({updating.day(version)}).")
+        self.grid["github"].set_label(layout.NEW_VERSION_MARK + layout.LABELS["github"])
 
     # --- закрытие --------------------------------------------------------------------------
 
@@ -294,7 +345,7 @@ class Window:
         self.closing = True
         self.refresh_buttons()
         if self.busy:
-            self.log("Жду завершения действия…")
+            self.tell("Жду завершения действия…")
         else:
             self.shutdown()
 

@@ -2,10 +2,12 @@
 """
 Ссылка вещи листа на запись справочника (`item_ref`): какая запись годится, основа магического
 оружия (`_weapon_base`), доспеха (`_armor_base`) и боеприпасов (`_ammo`), подсказка основ (`_bases`), основы
-предмета списком (`base_options`), название новой вещи по записи и основе (`default_name`), новая строка
+предмета списком (`base_options`), название новой вещи по записи, основе и заклинанию (`default_name`), новая строка
 снаряжения (`new_item`), новые строки по записи — с набором снаряжения вещами (`new_items`), запас, заданный
-мастером при находке (`item_stock`: `ref.stock`).
-Её зовут `dm char item --ref "<запись>" [--of "<основа>"] [--stock N]`: движок переводит отказ `ItemRefError` в свой.
+мастером при находке (`item_stock`: `ref.stock`), заклинание, записанное в свиток или татуировку (`item_spell`:
+`ref.spell`; какие можно — `spell_options`).
+Её зовут `dm char item --ref "<запись>" [--of "<основа>"] [--stock N] [--spell "<заклинание>"]`: движок переводит
+отказ `ItemRefError` в свой.
 Описание вещи по записи — `slots.record_text`.
 """
 import re
@@ -13,7 +15,7 @@ import re
 from .dice import RollError, roll_bounds
 from .gearrow import is_weapon
 from .items import оружие_подходит
-from .common import named_numbers
+from .common import named_numbers, ключ
 from .slots import (GEAR_FILES, TOOLS_FILE, _named, base_name, found_resources, kit_contents, magic_build,
                     kind_label, record_text, stock_flag, вещь_листа, место)
 
@@ -118,13 +120,17 @@ def base_options(refs, rid):
 PLUS_RECORD = re.compile(r'^.+, (\+\d+)$')
 
 
-def default_name(rid, of=None):
+def default_name(refs, rid, of=None, spell=None):
     """
-    Название новой вещи по записи `rid` и основе `of`, пока игрок не назвал свою (окно «Добавить вещь»): запись
+    Название новой вещи по записи `rid`, основе `of` и заклинанию в ней `spell`, пока игрок не назвал свою (окно
+    «Добавить вещь»): вещь с заклинанием внутри — «<основа разновидностей> (<заклинание>)»: «Свиток заклинания
+    (Огненный шар)» (по названию свиток находит `dm char spellbook --scroll` у строки без `ref.spell`); запись
     «<общее>, +N» на основе — «Секира +1»; прочая на основе — «Доспех моряка (Кольчуга)», у записи со скобкой в конце —
     в ту же скобку: «Доспех сопротивления (кислота; Стёганый доспех)»; без основы — сама запись. Основа-связка — без
     числа штук (`BUNDLE`): «Стрелы +1», «Стрела убийства (Стрелы)».
     """
+    if spell:
+        return '%s (%s)' % ((refs.records.get(rid) or {}).get('base') or rid, spell)
     if not of:
         return rid
     of = BUNDLE.sub('', of)
@@ -134,21 +140,24 @@ def default_name(rid, of=None):
     return '%s; %s)' % (rid[:-1], of) if rid.endswith(')') else '%s (%s)' % (rid, of)
 
 
-def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None):
+def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None):
     """
-    Новая строка снаряжения листа: название `name` («Кинжал ×3» — три), ссылка на запись `rid` с основой `of` и
-    запасом при находке `stock` (`item_ref`; отказ — `ItemRefError`), описание — `text` или, без него, текст записи; сюжетная — `quest`. Ссылка
+    Новая строка снаряжения листа: название `name` («Кинжал ×3» — три), ссылка на запись `rid` с основой `of`,
+    запасом при находке `stock` и заклинанием внутри `spell` (книги `books` — `item_spell`) (`item_ref`; отказ —
+    `ItemRefError`), описание — `text` или, без него, текст записи; сюжетная — `quest`. Ссылка
     стоит до сложения: она в ключе стопки (`slots.stack_key`). Инструмент (`tools.json`, основы нет) — ссылкой на
     свою запись, как его кладёт стартовый набор. → (строка, описание записи — пусто без `rid`). Её зовёт `new_items`
     — одна на `dm char item --add` и окно «Добавить вещь» конструктора.
     """
-    if stock_named(stock) and not rid:
-        raise ItemRefError('«%s» — без записи справочника запаса при находке нет: `--stock` лишний' % name)
+    for named, flag, what in ((stock_named(stock), '--stock', 'запаса при находке'), (spell, '--spell', 'заклинания')):
+        if named and not rid:
+            raise ItemRefError('«%s» — без записи справочника %s нет: `%s` лишний' % (name, what, flag))
     if rid and refs.file.get(rid) == TOOLS_FILE and not of:
         item_stock(refs, rid, stock)
+        item_spell(refs, rid, spell, books)
         ref, about, tables = {'id': rid}, record_text(refs, rid), []
     else:
-        ref, about, tables = item_ref(refs, rid, of, stock) if rid else (None, '', [])
+        ref, about, tables = item_ref(refs, rid, of, stock, spell, books) if rid else (None, '', [])
     row = dict({'name': name, 'text': text or about}, **({'quest': True} if quest else {}),
                **({'ref': ref} if ref else {}), **({'tables': tables} if tables else {}))
     return row, about
@@ -159,12 +168,12 @@ def kit_command(rid):
     return '`--add "%s" --ref "%s"`' % (rid, rid)
 
 
-def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None):
+def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None):
     """
     Новые строки снаряжения по `new_item` → (строки, описание записи, набор ли). Набор снаряжения (`rid` — запись с
     `build.contents`, `slots.kit_contents`) — не вещь: его вещи, каждая своей строкой со своей записью, числом из
     состава, умноженным на «×N» названия («Набор путешественника ×2» — 20 факелов); описание — пусто. Отказы набору:
-    основа, свой текст и «сюжетная» (они у вещи, а не у пачки вещей); название не набора («Рюкзак» со ссылкой на набор
+    основа, свой текст, «сюжетная», запас и заклинание (они у вещи, а не у пачки вещей); название не набора («Рюкзак» со ссылкой на набор
     положил бы весь набор молча); название набора без ссылки (своя вещь под ним снова стала бы набором строкой).
     Прочее — одна строка `new_item`. Одна на `dm char item --add` и окно «Добавить вещь» конструктора; тексты отказов
     — с флагами движка, страница переводит их `page_text`.
@@ -175,12 +184,13 @@ def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None)
         raise ItemRefError('«%s» — набор снаряжения, а не вещь: своими вещами он ложится по ссылке на запись (%s)'
                            % (stem, kit_command(stem)))
     if not parts:
-        row, about = new_item(refs, name, rid, of, text, quest, stock)
+        row, about = new_item(refs, name, rid, of, text, quest, stock, spell, books)
         return [row], about, False
     # основа — первой: с ней окно «Добавить вещь» зовёт набор по записи и основе (`default_name`), не его названием
     # названо ли — явно у каждого: `0 in (None, False, '')` истинно (0 == False), запас 0 потерялся бы молча
     extra = [w for w, named in (('`--of`', of not in (None, '')), ('`--text`', text not in (None, '')),
-                                ('`--quest`', quest is True), ('`--stock`', stock_named(stock))) if named]
+                                ('`--quest`', quest is True), ('`--stock`', stock_named(stock)),
+                                ('`--spell`', spell not in (None, ''))) if named]
     if extra:
         raise ItemRefError('«%s» — набор снаряжения: %s — у вещи, а не у набора; положи набор без них (%s) и правь '
                            'его вещи' % (rid, ', '.join(extra), kit_command(rid)))
@@ -210,9 +220,9 @@ def _bases(refs, bases, fits):
     return [x for x in candidates if fits(x) and оружие_подходит(refs, x, bases)]
 
 
-def item_ref(refs, rid, of, stock=None):
+def item_ref(refs, rid, of, stock=None, spell=None, books=None):
     """
-    Ссылка вещи на запись справочника (`--ref "<запись>" [--of "<основа>"]`): запись
+    Ссылка вещи на запись справочника (`--ref "<запись>" [--of "<основа>"] [--spell "<заклинание>"]`): запись
     снаряжения или магического предмета; у записи-основы разновидностей («Доспех, +1, +2 или
     +3», «Пояс силы великана») — отказ, нужна разновидность: записи с полем `base` (у обычного
     «Зелья лечения» — «Зелье лечения (обычное)»); основа, записанная в
@@ -222,7 +232,9 @@ def item_ref(refs, rid, of, stock=None):
     магических боеприпасов — `_weapon_base`, доспеха — `_armor_base`. Оружие это или нет — по виду записи `magic_category`.
     Набор снаряжения (`slots.kit_contents`) — отказ: он не вещь, ложится своими вещами (`new_items`). Запас, который
     задаёт мастер при находке (`stock`, `item_stock`), — `ref.stock`; у вещи с таким запасом без него — отказ.
-    → `({id, of?, stock?}, описание, таблицы)`: описание вещи для строки снаряжения (`slots.record_text`); таблицы записи
+    Заклинание, записанное в вещь (`spell`, книги `books` — `item_spell`), — `ref.spell`; у свитка и татуировки
+    заклинания без него — отказ.
+    → `({id, of?, stock?, spell?}, описание, таблицы)`: описание вещи для строки снаряжения (`slots.record_text`); таблицы записи
     (`Refs.tables`: у разновидности магического предмета — только свои).
     """
     if refs.file.get(rid) not in GEAR_FILES:
@@ -251,7 +263,66 @@ def item_ref(refs, rid, of, stock=None):
     found = item_stock(refs, rid, stock)
     if found is not None:
         ref['stock'] = found
+    spell = item_spell(refs, rid, spell, books)
+    if spell:
+        ref['spell'] = spell
     return ref, record_text(refs, rid, ref.get('of')), refs.tables(rid)
+
+
+def held_spell_level(refs, rid):
+    """Уровень заклинания, записанного в вещь `rid` (`held_spell_level` разновидностей «Свитка заклинания» и
+    «Татуировки заклинания»; не `spell_level` — запись с ним заклинание, `mechanics.is_spell`), числом: 0 — заговор;
+    вещь без заклинания внутри — None."""
+    level = (refs.records.get(rid) or {}).get('held_spell_level') if refs.file.get(rid) in GEAR_FILES else None
+    return None if level is None else int(level)
+
+
+def spell_options(refs, rid, books=None):
+    """
+    Заклинания, которые можно записать в вещь `rid` (DMG «Свиток заклинания», TCE «Татуировка заклинания»: одно
+    заклинание любого класса, его уровень — уровень вещи `held_spell_level`; заклинание выше или ниже своего уровня
+    книги в вещь не пишут), из книг рецепта `books` (`Refs.hidden`; None — всех книг: `dm char item`), по имени
+    (`common.ключ`). Вещь без заклинания внутри — []. Одно правило у проверки `item_spell` и окна «Добавить вещь»
+    (`catalog.texts`).
+    """
+    level = held_spell_level(refs, rid)
+    if level is None:
+        return []
+    return sorted((x for x, rec in refs.records.items()
+                   if refs.file.get(x) == 'spells' and int(rec.get('spell_level') or 0) == level
+                   and not (books is not None and refs.hidden(x, books))), key=ключ)
+
+
+def _held_words(level):
+    """Какое заклинание пишется в вещь уровня `level` — словами отказа: «заговор», «заклинание 3 уровня»."""
+    return 'заговор' if not level else 'заклинание %d уровня' % level
+
+
+def item_spell(refs, rid, spell, books=None):
+    """
+    Заклинание `spell` вещи `rid` (`--spell`, окно «Добавить вещь») — `ref.spell` строки снаряжения: у вещи с
+    заклинанием внутри (`held_spell_level`) — обязательно и из `spell_options` по книгам `books`; у прочих — None.
+    Отказ (`ItemRefError`): не названо у такой вещи; названо у вещи без заклинания внутри; не заклинание справочника,
+    не того уровня, книга не включена.
+    """
+    level = held_spell_level(refs, rid)
+    spell = (spell or '').strip() or None
+    if level is None:
+        if spell:
+            raise ItemRefError('«%s» — заклинания внутри у этой вещи нет: `--spell` лишний' % rid)
+        return None
+    if not spell:
+        raise ItemRefError('«%s» — назови заклинание, записанное в вещь (%s): `--spell "<заклинание>"`'
+                           % (rid, _held_words(level)))
+    if spell in spell_options(refs, rid, books):
+        return spell
+    rec = refs.records.get(spell) if refs.file.get(spell) == 'spells' else None
+    if rec is None:
+        raise ItemRefError('--spell «%s» — нет такого заклинания в справочнике' % spell)
+    own = int(rec.get('spell_level') or 0)
+    if own != level:
+        raise ItemRefError('«%s» — %s, а в «%s» пишется %s' % (spell, _held_words(own), rid, _held_words(level)))
+    raise ItemRefError('«%s» — %s' % (spell, refs.hidden(spell, books)))
 
 
 def stock_named(said):
@@ -340,7 +411,10 @@ def stock_by_kind(rid, found, said, roll, bounds, flag):
 
 # Флаги движка в отказе набору снаряжения (`new_items`) — словами страницы (`page_text`).
 PAGE_FLAGS = {'`--of`': 'основа', '`--text`': 'описание', '`--quest`': 'сюжетная',
-              'назови его `--stock <N>`': 'назови его в поле «запас»', '`--stock`': 'запас'}
+              'назови его `--stock <N>`': 'назови его в поле «запас»', '`--stock`': 'запас',
+              ': `--spell "<заклинание>"`': ' — кнопкой «Заклинание»', '`--spell` лишний': 'заклинание не задают',
+              '`--spell`': 'заклинание',
+              '--spell «': 'заклинание «'}
 
 
 def page_text(text):

@@ -25,7 +25,7 @@ class Заговоры:
         (`пометки_строк`); нет рукопашного оружия — нет и строки.
         """
         out = []
-        уровень = self.ур_класса or 1
+        уровень = self.sheet_axis_level()
         клинки = {x: (src, б, ор) for x, src, б, ор in клинки}
         for x, src, m in self._заговоры(lambda m: m.get('strike') and m.get('deals')):
             if m['strike'].get('weapon'):
@@ -76,8 +76,7 @@ class Заговоры:
         ор = self._оружие_клинка(мод)
         if ор is None:
             return []
-        уровень = self.ур_класса or 1
-        return [(x, src, self._боевое(x, src, мод, мб, уровень), ор) for x, src in свои]
+        return [(x, src, self._боевое(x, src, мод, мб, self.sheet_axis_level()), ор) for x, src in свои]
 
     def _оружие_клинка(self, мод):
         """

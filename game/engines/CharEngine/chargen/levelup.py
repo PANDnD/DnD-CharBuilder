@@ -19,21 +19,27 @@
 - подкласс, если его ещё не было (на каком уровне он даётся, сверяет сборка).
 Ответы старого рецепта на выборы, которых у героя уже нет, убираются, как их убирает сервер.
 
+Новый уровень — одного класса (PHB, гл. 6): взятого или нового (`raised`); нового — если выполнены требования к
+характеристикам (их проверяет сборка, `Multiclass`: какие классы можно взять — `offers`, нельзя — ошибка сборки
+`order/<n>`). Прежние строки `classes` и уровни героя в `order` стоят, новый класс — последней строкой, новый уровень —
+последним в `order`.
+
 Под одним ключом с уровнем меняется только число подготовленных; выборы новых уровней — новыми
 ключами (`…@N#…`). Это держит тест «каждый класс 1→20» (`test_levelup.py`).
 """
 from collections import Counter
 
 from .build import build, build_without_stale
+from .recipe import character_level, classes_of, hero_order
 from .refs import DEFAULT_BOOKS, Refs
-from .sources import STARTING_EQUIPMENT
+from .sources_kit import STARTING_EQUIPMENT
 from .spells import COPIED_FIELD
 from .update import with_books
 
-# Поля рецепта, которые свободны при повышении (слово игрока 26.10.2026); классы, выборы и
+# Поля рецепта, которые свободны при повышении (слово игрока 26.10.2026); классы, их порядок уровней, выборы и
 # книги — по своим правилам ниже. Прочие поля, и новые, о которых здесь не знают, стоят.
 FREE_FIELDS = ('personality', 'bio', 'name', 'alignment')
-OWN_RULES = ('classes', 'choices', 'books')
+OWN_RULES = ('classes', 'order', 'choices', 'books')
 FIELD_TITLES = {'race': 'раса', 'subrace': 'разновидность', 'background': 'предыстория',
                 'abilities': 'характеристики', 'tomes': 'прочитанные тома',
                 COPIED_FIELD: 'переписанные в книгу заклинания'}
@@ -75,30 +81,64 @@ def check(old, new, refs=None):
     return review(old, new, refs)['violations']
 
 
-def review(old, new, refs=None):
+def raised(old, cls):
+    """
+    Рецепт `old` уровнем выше в классе `cls`: взятый — его строка `classes` уровнем +1, новый — строкой
+    `{class, level: 1}` в конце; `order` — прежний порядок уровней героя (`hero_order`) и `cls` последним, если классов
+    стало два и больше или `order` в `old` был. Без проверок: можно ли так — `review`. Одна правка рецепта на `dm char
+    levelup` (страница ведёт ту же правку своей функцией).
+    """
+    rows = [dict(c) for c in old.get('classes') or []]
+    i = next((j for j, c in enumerate(rows) if c.get('class') == cls), None)
+    if i is None:
+        rows.append({'class': cls, 'level': 1})
+    else:
+        rows[i]['level'] = int(rows[i].get('level') or 1) + 1
+    out = dict(old, classes=rows)
+    if len(rows) > 1 or 'order' in old:
+        out['order'] = hero_order(old) + [cls]
+    return out
+
+
+def offers(old, books, refs):
+    """
+    Классы, которые герой с рецептом `old` может взять впервые новым уровнем, и почему нельзя (`class_offers` сборки:
+    требования к характеристикам на уровне героя + 1): головы классов книг `books` — книг рецепта уровнем выше
+    (добавленная при повышении книга даёт свои классы). → [{id, why, unchecked}].
+    """
+    return build(dict(old, books=list(books or DEFAULT_BOOKS)), refs, offers=True)['class_offers']
+
+
+def review(old, new, refs=None, with_offers=False):
     """
     Повышение героя с рецептом `old` до рецепта `new` одним разбором — для страницы и сервера:
-    {'level': [старый уровень, новый] (у 20 — [20, 20]), 'locked': пути запертых выборов, 'fields': запертые поля
-    рецепта (`race`, `subrace`, `background`, `abilities`, `tomes`, `spellbook_copied`, `class`, `subclass` —
-    что было решено или сделано в игре), 'books': книги, которые не убрать, 'violations': что в `new` нарушает
-    повышение, 'open': несделанные выборы сборки `new` без запертых (неотвеченный выбор стартового снаряжения
-    заперт и не ждёт ответа) — по ним страница, сервер и `dm char levelup` решают, всё ли выбрано}. Выборы, которых у
-    героя с `new` нет (их убирает сборка), не сверяются: их ответы ничего не дают. Книги обоих рецептов — с
-    дописанными книгами их записей: запись новой книги в `new` — новая книга, её добавлять можно.
+    {'level': уровни героя [старый, новый] (у 20 — [20, 20]), 'raised': повышенный класс {class, level: [было, стало]}
+    (было 0 — новый класс) или None (повышен не ровно один класс на один уровень), 'locked': пути запертых выборов,
+    'fields': запертые поля рецепта (`race`, `subrace`, `background`, `abilities`, `tomes`, `spellbook_copied`,
+    `class` — первый класс, `classes/<i>/subclass` — выбранный подкласс строки `i` — что было решено или сделано в
+    игре), 'books': книги, которые не убрать, 'violations': что в `new` нарушает повышение, 'open': несделанные выборы
+    сборки `new` без запертых (неотвеченный выбор стартового снаряжения заперт и не ждёт ответа) — по ним страница,
+    сервер и `dm char levelup` решают, всё ли выбрано}; с `with_offers` — и 'offers': какие классы можно взять впервые
+    этим повышением (`offers` по книгам `new`). Выборы, которых у героя с `new` нет (их убирает сборка), не сверяются:
+    их ответы ничего не дают. Книги обоих рецептов — с дописанными книгами их записей: запись новой книги в `new` —
+    новая книга, её добавлять можно.
     """
     refs = refs or Refs()
     old, result = _past(old, refs)
     new = with_books(new, refs)
     fixed = _fixed(result)
     waiting = {c['path'] for c in result['open']}
-    was_class = _class(old)
     # и пустое в старом рецепте стоит (томов не было — при повышении не прочитать)
     fields = sorted((set(FIELD_TITLES) | set(old)) - set(FREE_FIELDS) - set(OWN_RULES) - waiting)
-    fields += ['class'] + (['subclass'] if was_class['subclass'] else [])
+    fields += ['class'] + ['classes/%d/subclass' % i for i, c in enumerate(old.get('classes') or [])
+                           if c.get('subclass')]
     total = build(new, refs)
-    out = {'level': [was_class['level'], min(20, was_class['level'] + 1)], 'locked': sorted(fixed),
+    was = character_level(old)
+    out = {'level': [was, min(20, was + 1)], 'raised': _raised_class(old, new), 'locked': sorted(fixed),
            'fields': fields, 'books': list(old.get('books') or DEFAULT_BOOKS),
            'open': [c for c in total['open'] if c['path'] not in fixed]}
+    if with_offers:
+        out['offers'] = offers(old, new['books'], refs)
     if result['errors']:
         return dict(out, violations=['прежний рецепт с ошибками — сперва исправить в полном '
                                      'конструкторе: %s' % '; '.join(result['errors'])])
@@ -135,29 +175,63 @@ def _answer(value):
     return Counter(map(repr, value)) if isinstance(value, list) else value
 
 
-def _class(recipe):
-    """Первый класс рецепта {class, level, subclass}: мультикласса конструктор не собирает."""
-    k = dict((recipe.get('classes') or [{}])[0])
-    return {'class': k.get('class') or '', 'level': int(k.get('level') or 1),
-            'subclass': k.get('subclass') or ''}
+def _level_steps(old, new):
+    """Насколько вырос уровень каждого класса от `old` к `new`: {класс: (было, стало)} — только изменившиеся."""
+    was = {cls: n for cls, _sub, n in classes_of(old)}
+    now = {cls: n for cls, _sub, n in classes_of(new)}
+    return {cls: (was.get(cls, 0), now.get(cls, 0)) for cls in dict.fromkeys(list(was) + list(now))
+            if was.get(cls, 0) != now.get(cls, 0)}
+
+
+def _raised_class(old, new):
+    """Повышенный класс {class, level: [было, стало]}, если от `old` к `new` вырос ровно один класс на один уровень."""
+    steps = _level_steps(old, new)
+    if len(steps) != 1:
+        return None
+    (cls, (was, now)), = steps.items()
+    return {'class': cls, 'level': [was, now]} if now == was + 1 else None
 
 
 def _class_rules(old, new):
-    """Класс тот же, уровень ровно +1, подкласс — прежний или впервые, если его не было."""
-    count = len(new.get('classes') or [])
-    if not count:
+    """
+    Классы при повышении: первый класс тот же; прежние строки `classes` в прежнем порядке, новый класс — одной строкой
+    в конце; уровень героя ровно +1 одному классу (герой нескольких классов, уровень не вырос, — класс повышения не
+    выбран); подкласс класса — прежний или впервые, если его не было; прежние уровни героя в `order` те же, новый —
+    последним.
+    """
+    if not classes_of(new):
         return ['класс: у героя нет класса']
-    was, now = _class(old), _class(new)
-    out = []
-    if count > 1:
-        out.append('класс: повышение — одного класса, мультикласса конструктор не собирает')
-    if now['class'] != was['class']:
-        out.append('класс: решено раньше, при повышении не меняется')
-    if was['level'] >= 20:
+    was_rows, now_rows = classes_of(old), classes_of(new)
+    several = len(was_rows) > 1 or len(now_rows) > 1
+    rows = _row_rules([c for c, _s, _n in was_rows], [c for c, _s, _n in now_rows])
+    out = list(rows)
+    was, now = character_level(old), sum(n for _c, _s, n in now_rows)
+    if was >= 20:
         out.append('уровень: 20 — выше не бывает')
-    elif now['level'] != was['level'] + 1:
-        out.append('уровень: повышение — с %d на %d, а не на %d'
-                   % (was['level'], was['level'] + 1, now['level']))
-    if was['subclass'] and now['subclass'] != was['subclass']:
-        out.append('подкласс: решено раньше, при повышении не меняется')
+    elif now == was and len(was_rows) > 1:
+        out.append('класс повышения не выбран: новый уровень — одного из классов героя или нового')
+    elif now != was + 1:
+        out.append('уровень: повышение — с %d на %d, а не на %d' % (was, was + 1, now))
+    elif _raised_class(old, new) is None:
+        out.append('уровень: повышение — один уровень одного класса')
+    subclass = {c: s for c, s, _n in now_rows}
+    for cls, sub, _n in was_rows:
+        if sub and cls in subclass and subclass[cls] != sub:
+            out.append('подкласс%s: решено раньше, при повышении не меняется' % (' (%s)' % cls if several else ''))
+    order = hero_order(old)
+    # строки классов уже не те — порядок уровней расходится вслед за ними: второй строкой не повторять
+    if not rows and hero_order(new)[:len(order)] != order:
+        out.append('порядок уровней: решено раньше — прежние уровни героя не меняются, новый — последним')
     return out
+
+
+def _row_rules(was, now):
+    """Строки `classes` (имена классов по порядку): первый класс тот же; прежние — на местах; новый — одной, в конце."""
+    if was and now[0] != was[0]:
+        return ['класс: решено раньше, при повышении не меняется']
+    gone = [c for c in was if c not in now]
+    if gone:
+        return ['класс «%s»: решено раньше, при повышении не убрать' % c for c in gone]
+    if now[:len(was)] != was or len(now) > len(was) + 1:
+        return ['классы: прежние строки classes — на своих местах, новый класс — одной строкой в конце']
+    return []

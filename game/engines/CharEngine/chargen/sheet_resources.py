@@ -6,39 +6,41 @@
 """
 from . import spending
 from .common import на_уровне
-from .dice import грани
-from .refs import pact_table, regain_replaces, resource_title
+from .hitdice import HIT_DICE, hit_dice_row
+from .refs import PACT_SLOT, SLOT_BLOCKS, regain_replaces, resource_title
+
+
+def _slot_levels(slots):
+    """Строки блока ячеек листа по ячейкам [1 круга, 2-го, …]: {level, total, left} у кругов с ячейками, все полные."""
+    return [{'level': i + 1, 'total': n, 'left': n} for i, n in enumerate(slots) if n]
 
 
 class SheetResources:
-    def _лист_ресурсы(self, s, мод, уровень, мб):
+    def _лист_ресурсы(self, s, мод, мб):
         """
         Расходуемые ресурсы (`resources`): ресурсы умений с ростом по уровню, ресурсы магических вещей
         снаряжения (`_item_resources`: заряды; `_item_part_resources`: свои счётчики свойств — раз до рассвета на
         заклинание вещи, счётчик варианта — по копиям; запас при находке — из `ref.stock` копии, не задан — строки
-        нет, заметка `_stock_notes`), кости хитов и вдохновение из бланка; ячейки заклинаний
-        (`spellSlots`) по таблице заклинателя, не
-        заклинатель — без ячеек. Когда восстанавливается — код формы и подпись действующей ступени, при `dawn` — и
+        нет, заметка `_stock_notes`), вдохновение из бланка и кости хитов — строка бланка с частями по виду кости
+        уровней героя (`hitdice.hit_dice_row`); общие ячейки заклинаний (`spellSlots`, `common_slots`) и ячейки
+        договора колдуна отдельным блоком той же формы (`pactSlots`, `pact_slots`: свой срок — короткий отдых), нет
+        ячеек — нет и блока. Когда восстанавливается — код формы и подпись действующей ступени, при `dawn` — и
         сколько на рассвете (`build.regain` своей записи, `_resource_row`).
-        → ячейки по уровням (для вкладки заклинаний).
+        → какие круги ячеек у героя есть (`hero_slots`, для вкладки заклинаний).
         """
         refs = self.refs
-        h = грани(self.hit_die) if self.hit_die else 0
         # ресурсы: умений, вещей, кости хитов и вдохновение из бланка
         бланк_рес = {x['id']: x for x in s['resources']}
         рес = []
         for rid, res in self.ресурсы:
-            # рост по уровню класса (`progression`); `unlimited` — с этого уровня не ресурс
+            # рост по уровню класса записи (`progression`, `sheet_axis_level`); `unlimited` — с этого уровня не ресурс
             # (Архидруид: «Дикий облик» без ограничения)
-            рост = на_уровне(res.get('progression'), уровень)
+            рост = на_уровне(res.get('progression'), self.sheet_axis_level(rid))
             if рост.get('unlimited'):
                 continue
-            # Всего — числом (`total`), по модификатору характеристики (`total_mod`, не меньше 1:
-            # Вдохновение барда), от уровня (`level_part`: Магическая защита) — одна формула
-            # `_число`; рост по уровню — сверху.
-            всего = рост.get('total', self._число(res, мод, мб))
+            всего = self._own_total(rid, res, мод, мб)
             # прибавленные к запасу (`adds_to`: кость «Воинского адепта» у мастера) — его единицы сверху
-            всего += sum(self._число(x, мод, мб) for _r, x in self.pool_adds.get(res['id'], []))
+            всего += sum(self._число(x, мод, мб, r) for r, x in self.pool_adds.get(res['id'], []))
             кость, восст = рост.get('die', res.get('die')), рост.get('restore', res['restore'])
             имя = self._resource_name(rid, res)
             рес.append(self._resource_row(res['id'], '%s (%s)' % (имя, кость) if кость else имя, res, всего, восст,
@@ -46,25 +48,37 @@ class SheetResources:
         # заряды вещей и свои счётчики их свойств (по копиям): всего — той же формулой, что у умения; когда
         # восстанавливаются — своей записью (у ресурса вещи кода может не быть: отдых его не возвращает)
         for sid, name, res, _item, rid, _v in self._item_resources() + self._item_part_resources():
-            рес.append(self._resource_row(sid, name, res, self._число(res, мод, мб), res.get('restore'), rid))
+            рес.append(self._resource_row(sid, name, res, self._число(res, мод, мб, rid), res.get('restore'), rid))
         self._stock_notes()
-        кости = refs.hit_dice_row(бланк_рес['hitdice'], h, уровень)
+        # кости хитов — частями по виду кости уровней героя (`hitdice.hit_dice_row`); ячейки — по уровню героя
+        уровень = self.sheet_axis_level()
+        кости = hit_dice_row(refs, бланк_рес[HIT_DICE], [d for d in self.level_dice() if d])
         рес += [кости, бланк_рес['inspiration']]
         s['resources'] = рес
-        # Ячейки — по таблице заклинателя; не заклинатель — без ячеек.
-        ячейки = self._ячейки(уровень)
-        if ячейки:
-            табл = refs.build(self.колдовство[0][1]['slots'])
-            # когда восстанавливаются: своя таблица ячеек (договор колдуна) или код бланка; подпись — формы
-            s['spellSlots'] = dict(s['spellSlots'], **refs.restore_fields(s['spellSlots']['restore']))
-            if pact_table(табл):
-                s['spellSlots'] = dict(s['spellSlots'], title=табл['slots_name'],
-                                       **refs.restore_fields(табл['slots_restore']))
-            s['spellSlots'] = dict(s['spellSlots'], levels=[{'level': i + 1, 'total': n, 'left': n}
-                                                            for i, n in enumerate(ячейки) if n])
+        # общие ячейки (`common_slots`) — блок бланка с его сроком; нет — без блока
+        общие = self.common_slots(уровень)
+        if any(общие):
+            s['spellSlots'] = dict(s['spellSlots'], **refs.restore_fields(s['spellSlots']['restore']),
+                                   levels=_slot_levels(общие))
         else:
             s.pop('spellSlots', None)
-        return ячейки
+        # ячейки договора колдуна (`pact_slots`) — свой блок той же формы: название и срок — таблицы магии договора
+        договор = self.pact_slots(уровень)
+        if any(договор):
+            табл = refs.build(self._pact_caster(уровень)[1]['slots'])
+            s[SLOT_BLOCKS[PACT_SLOT]] = {'title': табл['slots_name'], **refs.restore_fields(табл['slots_restore']),
+                              'levels': _slot_levels(договор)}
+        return self.hero_slots(уровень)
+
+    def _own_total(self, rid, res, мод, мб):
+        """
+        Свой запас ресурса умения `res` записи `rid`, без прибавленных к нему (`pool_adds`): ступень роста по уровню оси
+        записи (`progression`, `sheet_axis_level`), иначе числом (`total`), по модификатору характеристики (`total_mod`,
+        не меньше 1: Вдохновение барда), от уровня (`level_part`: Магическая защита) — одна формула `_число`. Одно число у
+        строки листа и у выбора лучшего из «не складывается» (`sources._join_no_stack`).
+        """
+        рост = на_уровне(res.get('progression'), self.sheet_axis_level(rid))
+        return рост.get('total', self._число(res, мод, мб, rid))
 
     def _resource_row(self, sid, name, res, total, restore, rid):
         """

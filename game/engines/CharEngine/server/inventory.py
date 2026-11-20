@@ -34,7 +34,7 @@ def bare(rows):
 
 
 def kit_of(result):
-    """Набор рецепта — доли стартового набора по выборам (`build` → `kit`, `sources.kit_shares`): по долям прежнего и
+    """Набор рецепта — доли стартового набора по выборам (`build` → `kit`, `sources_kit.kit_shares`): по долям прежнего и
     нового рецепта сервер ведёт список при смене набора (`follow`)."""
     return result["kit"]
 
@@ -66,8 +66,9 @@ def tips(r, items):
     основа в записи — `slots.item_base`: «Щит, +1») — плашка
     основы (урон, КД), за ней плашка записи («КД 16 · КД +1»), и подсказка основы последним абзацем: «Основа —
     Кольчуга: …»; основа доспеха без недостатков (`armor_no_drawbacks`: «Мифрильный доспех») — без требования Силы и
-    помехи Скрытности (`info.item`). `count` — «×N» строки. Своё описание — текстом (`sheet_html.from_html`): в листе
-    оно разметкой.
+    помехи Скрытности (`info.item`). Заклинание в свитке или татуировке (`ref.spell`) — абзацем перед подсказкой
+    записи: «Заклинание — Огненный шар: 3 круг, воплощение: …» (`info.brief`). `count` — «×N» строки. Своё описание —
+    текстом (`sheet_html.from_html`): в листе оно разметкой.
     """
     out = []
     for x in items:
@@ -76,7 +77,9 @@ def tips(r, items):
         of = ref and item_base(r, ref["id"], ref.get("of"))
         base = (info.item(r, of, no_drawbacks=bool(r.build(ref["id"]).get("armor_no_drawbacks")))
                 if of in r.records else {"short": "", "tip": ""})
-        parts = (from_html(own_part(r, x)[0]), about["tip"], base["tip"] and "Основа — %s: %s" % (of, base["tip"]))
+        spell = (x.get("ref") or {}).get("spell")
+        parts = (from_html(own_part(r, x)[0]), spell and "Заклинание — %s: %s" % (spell, info.brief(r, spell)),
+                 about["tip"], base["tip"] and "Основа — %s: %s" % (of, base["tip"]))
         out.append({"short": " · ".join(s for s in (base["short"], about["short"]) if s),
                     "tip": "\n\n".join(t for t in parts if t), "count": вещь_листа(x)[1]})
     return out
@@ -93,10 +96,12 @@ def _remove(r, items, body):
 def _add(r, items, body):
     """
     Положить вещь (окно «Добавить вещь»): `ref` — запись (основа `of`, как `dm char item --add --ref … --of …`),
-    название — `name` (своё: «Топор дедушки») или, пусто, по записи и основе (`itemref.default_name`: «Секира +1»);
+    название — `name` (своё: «Топор дедушки») или, пусто, по записи, основе и заклинанию (`itemref.default_name`:
+    «Секира +1», «Свиток заклинания (Огненный шар)»);
     `count` — сколько (`slots.stack_count`; «все» — отказ: добавляют числом; «×N» в названии — сколько, вместе с
     `count` — отказ, как у `dm char item --remove`); основа без записи — отказ; `stock` — запас, который мастер задал
-    при находке (поле «запас», как `--stock`: `itemref.item_stock`, отказ — словами страницы). Строки —
+    при находке (поле «запас», как `--stock`: `itemref.item_stock`, отказ — словами страницы); `spell` — заклинание
+    в свитке или татуировке (как `--spell`: `itemref.item_spell` по книгам рецепта `recipe`, без рецепта — отказ). Строки —
     `itemref.new_items` (набор снаряжения — его вещами), в список — правилом стопки `slots.add_to_stack`: такая же
     складывается в «×N». Своя вещь без
     записи — ещё `hint`: близкие записи (`itemref.nearest_records`, «Стрелы ×20» — «Стрелы (20)»), пусто — нет таких.
@@ -104,7 +109,8 @@ def _add(r, items, body):
     count = stack_count(body.get("count"))
     if count is None:
         raise ItemsError("«все» — только у «убрать»: сколько положить — числом")
-    name = str(body.get("name") or "").strip() or (default_name(body["ref"], body.get("of")) if body.get("ref") else "")
+    name = str(body.get("name") or "").strip() or (
+        default_name(r, body["ref"], body.get("of"), body.get("spell")) if body.get("ref") else "")
     if not name:
         raise ItemsError("назови вещь: запись справочника (ref) или своё название (name)")
     if name_fault(name):
@@ -114,7 +120,9 @@ def _add(r, items, body):
     if название({"name": name}) != name:
         if body.get("count") is not None:
             raise ItemsError("«×%d» в названии и count — назови сколько одним" % вещь_листа({"name": name})[1])
-    rows, _about, _kit = new_items(r, _named(name, count), body.get("ref"), body.get("of"), stock=body.get("stock"))
+    books = (_recipe(body, "заклинание вещи").get("books") or []) if body.get("spell") else None
+    rows, _about, _kit = new_items(r, _named(name, count), body.get("ref"), body.get("of"), stock=body.get("stock"),
+                                   spell=body.get("spell"), books=books)
     for row in rows:
         items = add_to_stack(r, items, row)[0]
     out = {"items": items}
@@ -123,10 +131,11 @@ def _add(r, items, body):
     return out
 
 
-def _recipe(body):
-    """Рецепт героя из тела правки окна «Экипировка»: по нему сборка проверяет правку; не словарь — отказ."""
+def _recipe(body, what="экипировка"):
+    """Рецепт героя из тела правки: окно «Экипировка» — по нему сборка проверяет правку, `add` заклинания вещи — его
+    книги (`what` — что требует рецепта, для отказа); не словарь — отказ."""
     if not isinstance(body.get("recipe"), dict):
-        raise ItemsError("экипировка — по рецепту героя: рецепт полем recipe")
+        raise ItemsError("%s — по рецепту героя: рецепт полем recipe" % what)
     return body["recipe"]
 
 

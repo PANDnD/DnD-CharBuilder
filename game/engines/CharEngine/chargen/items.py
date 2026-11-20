@@ -82,6 +82,7 @@ GEAR_BUILD_READ = {
                    'slots.row_option (строка счётчика варианта: «Кто тратит» и бой — fight_costs._charged_item)',
         'scroll_copy': 'engine/dmlib/commands/char_spellbook.py (переписать со свитка в книгу: свиток ли строка '
                        'снаряжения и проверка — `dm char spellbook --scroll`)',
+        'scroll_cast': 'engine/dmlib/commands/castnumbers.py (СЛ и атака заклинания со свитка по кругу — бой)',
     },
     'equipment': {
         'weapon': 'sheet_attacks, gearrow (оружие: урон, свойства, дистанция)',
@@ -218,7 +219,7 @@ class Предметы:
         копии — один способ (`_item_spell_source`). Копия, у которой нет ни одного заклинания (все платят зарядами с
         запасом при находке, а их у неё нет — `_unpaid_spell`: «Клинок удачи» с запасом 0), — не источник: её
         настройка и название способу не идут; нет таких копий — нет и источника. Заклинателем вещь героя не делает
-        (`sources._выполнено`).
+        (`sources_requires._выполнено`).
         """
         by_record = {}
         for v in self.боевые:
@@ -491,7 +492,7 @@ class Предметы:
             out['unchecked'].append('проверь сам: %s' % req['text'])
         if req.get('alignment') and not self.r.get('alignment'):
             out['unchecked'].append('мировоззрение героя не указано: «%s» не проверено' % фраза)
-        if not self._выполнено(req, rid, self.ур_класса):
+        if not self._выполнено(req, rid, self.hero_level()):
             out['refused'] = фраза
         return out
 

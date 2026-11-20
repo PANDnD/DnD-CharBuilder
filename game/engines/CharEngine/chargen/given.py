@@ -51,7 +51,7 @@ class Дано:
         [(источник, прибавка к инициативе)]: каждая — формула `_число` без нижней границы («Бдительный» — `base` 5,
         «Тактическая смекалка» — модификатор Интеллекта). Одна для числа (`инициатива`) и окна плитки.
         """
-        return [(rid, self._число(dict(f, min=None), мод, мб)) for rid, f in self.дано.get('initiative', [])]
+        return [(rid, self._число(dict(f, min=None), мод, мб, rid)) for rid, f in self.дано.get('initiative', [])]
 
     @property
     def к_скорости(self):
@@ -59,8 +59,9 @@ class Дано:
 
     @property
     def скорость_если(self):
-        """[(условие `build.if`, строки {level, bonus})] — speed_bonus с условием, speed_levels."""
-        return self._данное('speed_if')
+        """[(запись, условие `build.if`, строки {level, bonus})] — speed_bonus с условием, speed_levels; уровень строк —
+        уровень записи (`sheet_axis_level`)."""
+        return [(rid, усл, rows) for rid, (усл, rows) in self.дано.get('speed_if', [])]
 
     @property
     def к_скоростям_видов(self):
@@ -190,13 +191,9 @@ class Дано:
         return out
 
     @property
-    def hit_die(self):
-        return (self._данное('hit_die') or [None])[-1]
-
-    @property
     def hp_plus(self):
-        """Прибавка к максимуму хитов от всех источников (`hp_plus` — доля уровня, `_часть_уровня`)."""
-        return sum(self._часть_уровня(x) for x in self._данное('hp_plus'))
+        """Прибавка к максимуму хитов от всех источников (`hp_plus` — доля уровня своей записи, `_часть_уровня`)."""
+        return sum(self._часть_уровня(x, rid) for rid, x in self.дано.get('hp_plus', []))
 
     @property
     def полмастерства(self):

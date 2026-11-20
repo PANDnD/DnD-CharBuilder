@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Способ наложения заклинания для боя (поле `casts` карточки) — поля способа источника без прибавок героя, отдельно от
-сборщика листа (`sheet_spells.ЛистЗаклинаний._способ` добавляет прибавки героя): их строят и там, где сборщика нет.
+сборщика листа (`sheet_spell_ways.SpellWays._способ` добавляет прибавки героя): их строят и там, где сборщика нет.
 """
 from . import spending
 
@@ -30,15 +30,15 @@ def way_price(поля, круг, resource=None, ceiling=None):
     return out
 
 
-def way_fields(rid, поля, rec, title, item=False, resource=None, inactive=None, ceiling=None):
+def way_fields(rid, поля, rec, title, item=False, resource=None, inactive=None, ceiling=None, prepared_by=None):
     """
     Способ источника `rid` для боя: `how` — код `cast.from` журнала (`way_how`: вещь `item` — `item`, иначе `ritual`,
     `slot` — и ресурс, и ячейка, `innate`), `of` — id записи, `title` — для показа и поиска, `inactive` — почему вещь
     при себе не действует, `level` — закреплённый уровень у способа без ячейки (`cast_level` поля или уровень
     заклинания `rec`), `spend` (`way_price`: `resource`, `ceiling`), `also` — вторая затрата того же наложения: раз до
     отдыха у заклинания с ценой («Клинок удачи»: заряд и раз до рассвета; бой платит обе одним счётом), `self_only`,
-    `cost` — затрата накладывания, `needs_prepared` — способ только у подготовленного (из данных выбора: «Мастерство
-    заклинателя»), `if` — условие наложения (у вещи и особенности: «Восстанавливающие реагенты»). `поля` — способ
+    `cost` — затрата накладывания, `needs_prepared` — способ только у подготовленного классом `prepared_by` (класс
+    записи; из данных выбора: «Мастерство заклинателя»), `if` — условие наложения (у вещи и особенности: «Восстанавливающие реагенты»). `поля` — способ
     источника (`spells._как_накладывать`).
     """
     how = way_how(поля, item)
@@ -58,7 +58,7 @@ def way_fields(rid, поля, rec, title, item=False, resource=None, inactive=No
     if поля.get('self_only'):
         out['self_only'] = True
     if поля.get('needs_prepared'):
-        out['needs_prepared'] = True
+        out['needs_prepared'] = prepared_by
     if поля.get('cost'):
         out['cost'] = поля['cost']['type']
     return out

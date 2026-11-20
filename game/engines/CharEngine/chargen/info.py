@@ -17,8 +17,14 @@ BRIEF_LIMIT = 160
 
 
 def _обрез(текст, n=ПРЕДЕЛ):
+    """Текст не длиннее `n`, обрезан по слову с «…»; `n` None — целиком."""
     текст = str(текст or "").strip()
-    return текст if len(текст) <= n else текст[:n].rsplit(" ", 1)[0] + "…"
+    return текст if n is None or len(текст) <= n else текст[:n].rsplit(" ", 1)[0] + "…"
+
+
+def _предел(full):
+    """Предел подсказки: `full` — без предела (описание вещи в окне «Добавить вещь»), иначе `ПРЕДЕЛ`."""
+    return None if full else ПРЕДЕЛ
 
 
 def _первое(текст):
@@ -38,27 +44,28 @@ def legend(r):
     return [{"abbr": a, "title": t} for t, a in буквы(r).items()]
 
 
-def tip(r, rid):
-    """Подсказка к записи: навык, инструмент, язык, свойство, вещь; нет записи — пусто."""
+def tip(r, rid, full=False):
+    """Подсказка к записи: навык, инструмент, язык, свойство, вещь; нет записи — пусто. Текст — не длиннее
+    `ПРЕДЕЛ`, `full` — целиком (`_предел`)."""
     rec = r.records.get(rid)
     if rec is None:
         return ""
-    ref = r.file[rid]
+    ref, n = r.file[rid], _предел(full)
     if ref == "skills":
-        return _обрез(rec.get("text"))
+        return _обрез(rec.get("text"), n)
     if ref == "languages":
         if rec.get("speakers"):
             return "%s. На нём говорят: %s. Письменность: %s." % (
                 rec.get("category", "Язык"), rec["speakers"], rec.get("script", "—"))
-        return _обрез(rec.get("text"))
+        return _обрез(rec.get("text"), n)
     if ref == "tools":
-        return _tool_tip(r, rec, rid)
+        return _tool_tip(r, rec, rid, n)
     if ref == "equipment":
-        return item(r, rid)["tip"]
+        return item(r, rid, full=full)["tip"]
     if ref == "magic-items":
         # как строка снаряжения листа, но без ссылок на `dm`: разновидность — с текстом основы
-        return _обрез(magic_item_text(rec, r.records.get, with_base=True))
-    return _обрез(rec.get("text") or "")
+        return _обрез(magic_item_text(rec, r.records.get, with_base=True), n)
+    return _обрез(rec.get("text") or "", n)
 
 
 def brief(r, rid):
@@ -85,11 +92,12 @@ def price(rec):
     return ", ".join(x for x in (rec.get("price"), rec.get("weight")) if x and x != EMPTY_CELL).rstrip(".")
 
 
-def item(r, rid, no_drawbacks=False):
+def item(r, rid, no_drawbacks=False, full=False):
     """{short, tip} вещи: оружие, доспех, набор, прочее снаряжение, инструмент или магический предмет.
     `no_drawbacks` — доспех как основа вещи без его недостатков (`armor_no_drawbacks`: «Мифрильный доспех»): без
     требования Силы и помехи Скрытности. Числа — из сборки с основой (`Refs.build`: «Мантия архимага (белая)» — КД
-    и бонус к заклинаниям «Мантии архимага»)."""
+    и бонус к заклинаниям «Мантии архимага»). Текст подсказки — не длиннее `ПРЕДЕЛ`, `full` — целиком (окно
+    «Добавить вещь», `catalog.texts`)."""
     rec = r.records.get(rid) or {}
     b = r.build(rid)
     цена = price(rec)
@@ -140,7 +148,7 @@ def item(r, rid, no_drawbacks=False):
             short += " · помеха Скр."
         if r.file.get(rid) == "magic-items":
             # «Кольцо защиты», «Доспех, +1»: плашка — КД, подсказка — как у прочих магических
-            return {"short": short, "tip": _magic_tip(r, rid, цена)}
+            return {"short": short, "tip": _magic_tip(r, rid, цена, full)}
         строки = [rec.get("category", "Доспех") + ".", "КД: %s." % short.split(" · ")[0][3:]]
         if "strength" in строка and not no_drawbacks:
             строки.append("Требование: %s — иначе скорость −10 фт." % строка["strength"])
@@ -152,37 +160,39 @@ def item(r, rid, no_drawbacks=False):
     if kit_contents(r, rid):
         return {"short": "набор", "tip": "\n".join(x for x in (rec.get("text"), цена and цена + ".") if x)}
     if r.file.get(rid) == "magic-items":
-        return {"short": "", "tip": _magic_tip(r, rid, цена)}
+        return {"short": "", "tip": _magic_tip(r, rid, цена, full)}
     if r.file.get(rid) == "tools":
-        return {"short": "", "tip": "\n".join(x for x in (tip(r, rid), цена and цена + ".") if x)}
+        return {"short": "", "tip": "\n".join(x for x in (tip(r, rid, full), цена and цена + ".") if x)}
     # прочее снаряжение: текст записи, если есть (вещи приключений, «Снегоступы (IDRF)»), и цена с весом
-    return {"short": "", "tip": "\n".join(x for x in (_обрез(rec.get("text")), цена and цена + ".") if x)}
+    return {"short": "", "tip": "\n".join(x for x in (_обрез(rec.get("text"), _предел(full)), цена and цена + ".")
+                                          if x)}
 
 
-def _magic_tip(r, rid, цена):
-    """Подсказка магического предмета: текст предмета (вид, редкость, настройка) и цена с весом — у того, что
-    книга продаёт товаром («Зелье лечения (обычное)»)."""
-    return "\n".join(x for x in (tip(r, rid), цена and цена + ".") if x)
+def _magic_tip(r, rid, цена, full=False):
+    """Подсказка магического предмета: текст предмета (вид, редкость, настройка; `full` — целиком) и цена с весом —
+    у того, что книга продаёт товаром («Зелье лечения (обычное)»)."""
+    return "\n".join(x for x in (tip(r, rid, full), цена and цена + ".") if x)
 
 
-def _tool_tip(r, rec, rid):
+def _tool_tip(r, rec, rid, n=ПРЕДЕЛ):
     """Подсказка инструмента: свой текст; без своего — текст его группы («Лютня» — «Музыкальные инструменты»,
     «Карты» — «Игровой набор»), с названием группы, если текст начинается не с него. Текст группы — целыми
-    абзацами в пределе: обрезанный посреди второго абзаца оставлял от него одно первое слово."""
+    абзацами в пределе `n` (None — целиком): обрезанный посреди второго абзаца оставлял от него одно первое слово."""
     own = rec.get("text") or rec.get("special") or ""
     group = rec.get("category")
     if own or group not in r.records or group == rid:
-        return _обрез(own)
-    text = _абзацы(r.records[group].get("text") or "")
+        return _обрез(own, n)
+    text = _абзацы(r.records[group].get("text") or "", n)
     return text if text.startswith(group) else "\n".join(x for x in (group + ".", text) if x)
 
 
 def _абзацы(текст, n=ПРЕДЕЛ):
-    """Начало текста целыми абзацами, не длиннее `n`; первый абзац длиннее — обрезан по слову (`_обрез`)."""
+    """Начало текста целыми абзацами, не длиннее `n` (None — целиком); первый абзац длиннее — обрезан по слову
+    (`_обрез`)."""
     абзацы = str(текст or "").strip().split("\n")
     out = абзацы[:1]
     for абзац in абзацы[1:]:
-        if len("\n".join(out + [абзац])) > n:
+        if n is not None and len("\n".join(out + [абзац])) > n:
             break
         out.append(абзац)
     return _обрез("\n".join(out), n) if len(out) == 1 else "\n".join(out)

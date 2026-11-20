@@ -139,13 +139,18 @@ DICTIONARY_TAGS = {'mech': 'поле механики', 'build': 'поле сб�
 # `restore` ресурса и ячеек, подпись для показа — `restoreLabel`, при рассвете — и сколько восстанавливается
 # (элемент `regain` с `when: dawn`; `restore_fields`). Хозяин — этот модуль.
 RESTORE_FORM = 'form.restore'
-REST_LONG = 'rest.long'           # длинный отдых: сколько костей хитов он возвращает (`build.regain`, `hit_dice_row`)
+REST_LONG = 'rest.long'           # длинный отдых: сколько костей хитов он возвращает (`build.regain`, `hitdice.hit_dice_row`)
 REST_SHORT = 'rest.short'         # короткий отдых; у обоих — нижняя граница срока `min_duration` (`dm time`, `worldtime`)
 CRIT_RULE = 'atk.nat-1-20'        # порог крита по книге — умолчание `build.crit` (лист `sheet_attacks`, бой `fight`)
 # Рассвет — код формы, у которого восполнение бывает только заменой (`build.regain` своей записи с этим `when`,
 # `regain_replaces`; сверка `formcheck.regain_faults`): рассвет движка читает только её, бросок бросает он же; и только
 # ему `dm char res --add --regain`.
 REGAIN_RESTORE = 'dawn'
+# «Не складывается» у героя нескольких классов (`build.no_stack`, правило — `mechanics.json`): `best` — одна запись
+# ресурса того же `id`, запас по лучшему классу (`sources._join_no_stack`); `first` — умение только от класса, давшего его
+# раньше (`nostack.no_stack_repeat`: сборка и справочник героя движка).
+NO_STACK_BEST = 'best'
+NO_STACK_FIRST = 'first'
 
 
 class RefError(ValueError):
@@ -275,6 +280,10 @@ def costs(mech):
 
 
 PACT_SLOT = 'pact'    # ячейка договора колдуна у затраты с ячейкой без заклинания (`mech.cost.slot`, форма `turn_cost`)
+COMMON_SLOT = 'common'    # общие ячейки заклинаний (PHB, гл. 6, мультикласс: все заклинатели, кроме магии договора)
+# Блоки ячеек листа (`data-sheet`) по пулу: общие и договора колдуна — одной формы {title, restore, restoreLabel,
+# levels: [{level, total, left}]}. Пишет сборка листа (`sheet_resources`), читают «Обновить» и движок (`dmlib.slotpools`).
+SLOT_BLOCKS = {COMMON_SLOT: 'spellSlots', PACT_SLOT: 'pactSlots'}
 
 
 def pact_table(build):
@@ -880,26 +889,11 @@ class Refs:
         """
         return restore_fields((self.records.get(RESTORE_FORM) or {}).get('values') or {}, code, regain, set_to)
 
-    def hit_dice_row(self, blank, die, level):
-        """
-        Строка костей хитов листа: бланк `blank` (ресурс `hitdice`), кость `die`, всего и осталось — уровень;
-        восполнение — по правилу длинного отдыха `REST_LONG` (`build.regain` с этим ресурсом: доля всего запаса
-        `fraction`, не меньше `min`) элементом `regain` и подписью «длинный отдых: половина, с округлением вниз, не
-        меньше 1»; отдых движка считает его общим путём (`dmlib.sheetrest._regained`). Правила нет — `RefError`.
-        """
-        x = next((x for x in self.field(REST_LONG, 'build.regain') if x.get('resource') == blank['id']), None)
-        if x is None or not x.get('fraction'):
-            raise RefError('у записи «%s» нет build.regain ресурса «%s» с долей `fraction`' % (REST_LONG, blank['id']))
-        row = dict(blank, name='Кости хитов (1к%d)' % die, left=level, total=level, **self.restore_fields(x['when']))
-        row['restoreLabel'] = '%s: %s' % (row['restoreLabel'], self.regain_amount_words(x))
-        row['regain'] = [{k: x[k] for k in ('when', 'fraction', 'min') if k in x}]
-        return row
-
     def regain_amount_words(self, x):
         """
         Сколько восполняет событие `x` (`build.regain`) словами подписи: доля всего запаса (`fraction`, не меньше `min`)
         — «половина, с округлением вниз, не меньше 1» (подписи словаря); иначе `regain_words` («+4», «становится 1»).
-        Одна подпись у строки костей хитов (`hit_dice_row`) и добавки (`chargen/sheet_resources._regain_entry`).
+        Одна подпись у строки костей хитов (`hitdice.hit_dice_row`) и добавки (`chargen/sheet_resources._regain_entry`).
         """
         if not x.get('fraction'):
             return regain_words(x['amount'], x.get('set'))

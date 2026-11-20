@@ -37,8 +37,8 @@
 (заговор высшего эльфа) — выбором особенности: `"Высший эльф: Заговор#choices/0"`.
 Кто готовит (жрец, волшебник): книга волшебника — `"Волшебник: Использование заклинаний@3#spellbook"`,
 подготовленные заранее, по желанию, — `"Жрец: Использование заклинаний#prepared"` (не больше
-модификатора + уровня класса); заклинания домена — `always_prepared` заглавной записи
-подкласса. Черта с заклинаниями: класс — `"Посвящённый в магию#choices/0"`, заклинания его
+модификатора + уровня класса; у героя нескольких готовящих классов — у каждого свои); заклинания
+домена — `always_prepared` заглавной записи подкласса. Черта с заклинаниями: класс — `"Посвящённый в магию#choices/0"`, заклинания его
 списка — следующими выборами черты.
 Умение, которое можно взять несколько раз (`repeatable`: «Копия магического предмета»), — у
 второй копии и дальше свои выборы: `"Инфузия: Копия магического предмета#2#choices/0"`.
@@ -51,11 +51,19 @@ from .abilities import ХАРАКТЕРИСТИКИ, Характеристик�
 from .given import Дано
 from .choices import Выборы
 from .sources import Источники
+from .sources_repeat import SourceRepeats
+from .sources_requires import SourceRequires
+from .sources_kit import SourceKit
 from .spells import Заклинания
-from .recipe import Рецепт, character_level
+from .recipe import Рецепт
+from .levelscale import LevelScale
+from .multiclass import Multiclass
 from .sheet import Лист
 from .personality import Биография
 from .sheet_spells import ЛистЗаклинаний
+from .sheet_spell_numbers import SpellNumbers
+from .sheet_spell_ways import SpellWays
+from .sheet_spell_cards import SpellCards
 from .sheet_gear import Снаряжение
 from .sheet_attacks import Атаки
 from .sheet_weapon_filter import WeaponFilter
@@ -71,8 +79,9 @@ from .ownedline import OwnedLines
 
 
 # Разделы сборки — примесями, по модулю на раздел; данные у всех одни: накопители `__init__`.
-class Сборка(Дано, Выборы, Источники, Заклинания, Характеристики, Рецепт, Лист, Биография,
-             ЛистЗаклинаний, Снаряжение, Атаки, WeaponMarks, WeaponFilter, Unarmed, Заговоры, OnHit, ЛистТрат,
+class Сборка(Дано, Выборы, Источники, SourceRepeats, SourceRequires, SourceKit, Заклинания, Характеристики, Рецепт,
+             LevelScale, Multiclass, Лист, Биография, ЛистЗаклинаний, SpellNumbers, SpellWays, SpellCards, Снаряжение, Атаки,
+             WeaponMarks, WeaponFilter, Unarmed, Заговоры, OnHit, ЛистТрат,
              Предметы, ОкнаЧисел, OwnedLines, SheetResources):
     def __init__(self, recipe, refs, items=None):
         self.r = recipe
@@ -89,7 +98,7 @@ class Сборка(Дано, Выборы, Источники, Заклинан�
         self.заметки = []
         self.использовано = set()
         self.база = None           # значения характеристик до прибавок (из рецепта)
-        self.ур = 1                # уровень, на котором дано то, что сейчас применяется
+        self.ур = 1                # уровень героя, на котором дано то, что сейчас применяется (время сборки)
         self.events = []           # очередь событий сборки (куча): `_push_event`, `_run_events`
         self.event_seq = itertools.count()  # номер постановки события: при равенстве — порядок постановки
         self.через = []            # пути выборов, которыми пришёл текущий источник (черта)
@@ -115,25 +124,24 @@ class Сборка(Дано, Выборы, Источники, Заклинан�
         self.given_before = {}     # путь выбора → заметка: ответ уже дал источник раньше в сборке (`build_without_stale`)
         self.ресурсы = []          # (источник, build.resource)
         self.pool_adds = {}        # id запаса → [(источник, build.resource)], прибавленные к нему (`adds_to`, `_join_pools`)
-        self.ур_класса = 0         # уровень класса: выборы с `level`, рост ресурсов
+        self.level_order = []      # порядок уровней собранных классов: [i] — класс уровня героя i + 1 (`levelscale`)
         self.атаки = []            # (источник, build.attacks)
         self.сл = []               # (источник, build.save_dc)
         self.ac = []               # (источник, build.ac) умений и стилей
         self.прибавки = []         # (источник, build.weapon_bonus)
         self.к_заклинаниям = []    # (название вещи, build.spell_bonus) действующих предметов
         self.языки_вещей = []      # языки действующих предметов (build.languages), не из владений героя
-        self.колдовство = []       # (источник, build.spellcasting, с уровня класса)
+        self.колдовство = []       # (источник, build.spellcasting, с уровня героя)
         self.врождённые = {}       # источник → build.spells: заклинания особенности (расы) и вещи, не класса
         # вещь-источник заклинаний (id записи) → {title, resource, spell_resources, inactive}: `_item_spell_sources`
         self.item_spells = {}
-        # Уровень героя — для заклинаний расы «начиная с 3-го уровня» (мультикласса пока нет).
-        self.ур_героя = character_level(recipe)
         self.известные = {}        # заклинание → источники в порядке получения: [{'from': источник, 'known': входит
         #                            в известные класса, 'any': взято «любой школы» — заменяется на любое,
         #                            'level': уровень, на котором выучено}]; главный — `_main_source`
         self.книга = {}            # книга волшебника: заклинание → источник (класс или `spellbook_add`)
-        self.всегда = {}           # всегда подготовленные: заклинание → источник (домен, фирменное)
-        self.подготовлено = []     # подготовленные заранее (`<умение>#prepared`)
+        self.всегда = {}           # всегда подготовленные: заклинание → [источники] (домен, фирменное; у двух классов —
+        #                            оба), первый — главный (`_always_add`)
+        self.prepared_by = {}      # подготовленные заранее: запись заклинательства → [заклинания] (`<умение>#prepared`)
         self.способы = []          # как заклинание накладывается не по-обычному: [(источник, заклинание, {at_will,
         #                            cast_level, slot, resource {id, restore}, ritual_only, book, spend,
         #                            no_components, self_only})] — из `build.spells.spells[]` особенности и из
@@ -145,7 +153,7 @@ class Сборка(Дано, Выборы, Источники, Заклинан�
         #                            у божественной души чародея
         self.к_урону = []          # build.spell_damage: [(источник, правило)] — Родство со стихией
         self.класс_черты = {}      # запись → класс, выбранный `spell_class` (Посвящённый в магию)
-        self.секреты = {}          # уровень класса → сколько заклинаний выбора `known` (Тайны магии)
+        self.секреты = {}          # (класс, уровень класса) → сколько заклинаний выбора `known` (Тайны магии)
         self.компетентность = []   # выборы `expertise`: варианты сверяются с владениями в конце
         self.оружие_на_выбор = []  # выборы `weapons`: варианты сверяются с владениями в конце
         self.умения = []           # [id, имя, текст, скобки, уровень]: скобки при источнике — откуда («дварф»)
@@ -168,12 +176,22 @@ def assembled(recipe, refs=None, items=None):
     return с, с.собрать()
 
 
-def build(recipe, refs=None, items=None):
+def in_extended_list(recipe, refs, rid):
+    """
+    Свиток заклинания `rid` понятен герою рецепта `recipe` (расширенный список, `Заклинания.readable`) — сборкой без
+    вещей. → (понятен ли, [списки героя] — для слов отказа). Читает бой (`dmlib.commands.castnumbers.unintelligible`).
+    """
+    с, _лист = assembled(recipe, refs)
+    return с.readable(rid), с.spell_lists()
+
+
+def build(recipe, refs=None, items=None, offers=False):
     """
     `items` — список вещей героя (строки `equipment` листа: `{name, worn, ref, …}`, шаг 7.9б — одна истина):
     снаряжение листа — он сам (копиями, таблицы — из записей), а не стартовый набор; КД и строки атаки — по нему
     (повышение уровня готового героя, страница конструктора); КД — по надетым, а если отметок `worn` нет ни у
-    одной (лист до них), — по лучшему, как у нового героя. Пустой список — снаряжения нет.
+    одной (лист до них), — по лучшему, как у нового героя. Пустой список — снаряжения нет. `offers` — в итоге и
+    `class_offers`: проход по головам классов справочника нужен только странице конструктора (сервер, `/api/build`).
 
     {'sheet': пять блоков листа, 'choices': все выборы героя с ответами (value),
     'open': несделанные, 'errors': ошибки, 'notes': заметки,
@@ -187,17 +205,22 @@ def build(recipe, refs=None, items=None):
     фраза книги или None, error — строка ошибки у настроенной с отказом, unchecked — что не
     проверено, lifted — что сняли умения}],
     'kit': доли стартового набора по выборам (`kit_shares`) — по ним сервер конструктора ведёт список при смене
-    набора}.
+    набора,
+    'class_offers' (с `offers`): классы, которые можно взять следующим уровнем впервые, и почему нельзя
+    (`Multiclass.class_offers`)}.
+    У выбора записи — `class` (класс героя записи-источника, `choices._откуда`); открытый «порядок уровней»
+    (`kind: order`) — с `default`, порядком, по которому собран лист.
     """
     с, лист = assembled(recipe, refs, items)
     return {'sheet': лист, 'choices': с.все, 'open': с.открыто, 'errors': с.ошибки,
             'notes': с.заметки, 'stale': с.устарело, 'given': с.given_before,
             'worn': [v['name'] for v in с.боевые if v.get('worn')],
             'proficiencies': {k: list(v) for k, v in с.владения.items()},
-            'attunement': с.условия_настройки, 'kit': с.kit_shares()}
+            'attunement': с.условия_настройки, 'kit': с.kit_shares(),
+            **({'class_offers': с.class_offers()} if offers else {})}
 
 
-def build_without_stale(recipe, refs, given=False):
+def build_without_stale(recipe, refs, given=False, offers=False):
     """
     (рецепт без ответов на выборы, которых у героя нет, его сборка): сменили расу или вариант
     снаряжения — ответы прежних убираются; убранный ответ может унести выборы под ним, поэтому
@@ -205,13 +228,13 @@ def build_without_stale(recipe, refs, given=False):
     сборке (`build` → `given`: предыстория дала навык, выбранный классом, черта, заклинание, компетентность),
     их заметки — в `dropped` сборки (ставит в `notes` тот, кто отдаёт последнюю сборку: сервер собирает ещё раз
     со списком вещей); выбор открывается заново. Так — у страницы конструктора; повышение уровня их не
-    снимает: старый рецепт с таким ответом там — отказ.
+    снимает: старый рецепт с таким ответом там — отказ. `offers` — как у `build`.
     """
-    result, dropped = build(recipe, refs), []
+    result, dropped = build(recipe, refs, offers=offers), []
     while result['stale'] or (given and result['given']):
         drop = set(result['stale']) | (set(result['given']) if given else set())
         dropped += list(result['given'].values()) if given else []
         recipe = dict(recipe, choices={k: v for k, v in (recipe.get('choices') or {}).items() if k not in drop})
-        result = build(recipe, refs)
+        result = build(recipe, refs, offers=offers)
     result['dropped'] = dropped
     return recipe, result

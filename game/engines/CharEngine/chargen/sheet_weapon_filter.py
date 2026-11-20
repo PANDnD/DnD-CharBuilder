@@ -110,7 +110,7 @@ class WeaponFilter:
                                          магическая_вещь):
                 continue
             if (wb.get('extra') or {}).get('ability'):
-                wb = dict(wb, extra=dict(wb['extra'], dice=str(self._число(wb['extra'], мод, 0))))
+                wb = dict(wb, extra=dict(wb['extra'], dice=str(self._число(wb['extra'], мод, 0, rid))))
             out.append((rid, wb))
         return out
 

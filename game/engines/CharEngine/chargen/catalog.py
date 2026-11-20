@@ -2,8 +2,9 @@
 """
 Окно «Добавить вещь» конструктора (шаг 7.9в): что можно положить в снаряжение героя (`entries`), поля фильтров каждой
 записи — готовыми значениями (страница только сравнивает их с выбранным), подписи значений (`filters`) и подходит ли
-вещь герою (`fits` — одно правило, его зовёт сервер; страница не считает). Описания вещей для подсказок и названия
-новой вещи на основе — отдельно (`texts`): от героя не зависят.
+вещь герою (`fits` — одно правило, его зовёт сервер; страница не считает). Описания вещей для подсказок, названия
+новой вещи на основе и заклинания, которые можно записать в свиток или татуировку, — отдельно (`texts`): от героя
+не зависят.
 
 В окне: снаряжение разделов-вещей (`GEAR_SECTIONS`) с ценой без записей-групп («Воинское рукопашное оружие»), вещи
 приключений из раздела пояснений (`ADVENTURE_SECTION`: книга не PHB — «Снегоступы (IDRF)»), инструменты с ценой
@@ -19,7 +20,7 @@ import re
 from . import info, kinds
 from .build import assembled
 from .gearrow import is_weapon
-from .itemref import base_options, default_name, stock_roll
+from .itemref import base_options, default_name, held_spell_level, spell_options, stock_roll
 from .refs import BOOKS
 from .slots import GEAR_FILES, TOOLS_FILE, found_resources, kind_label, magic_build, место
 
@@ -38,6 +39,9 @@ FILTER_TITLES = {'kind': 'Тип', 'rarity': 'Редкость', 'attunement': '
 ATTUNEMENT = {'none': 'не нужна', 'needed': 'нужна', 'requires': 'с условием'}
 ARMOR = {'stealth': 'помеха Скрытности', 'strength': 'требует Силы'}
 NO_SLOT = 'none'   # вещь без места на теле: код словаря `slot` («без места»)
+# Редкость вещи не из справочника магических предметов (снаряжение, инструменты): своё значение фильтра «Редкость»,
+# первым; в перечне `form.rarity` его нет («обычный» — редкость `common` магического предмета).
+NONMAGICAL = {'nonmagical': 'не магическое'}
 
 
 def _groups(refs):
@@ -157,13 +161,14 @@ def _armor_fields(refs, bases):
 
 def entry(refs, rid, variants=()):
     """
-    Строка окна по записи `rid`: поля фильтров готовыми значениями — `kind`, `rarity` (коды), `attunement`, `slot`,
-    `properties`, `damage`, `armor`, `book`; выбор основы `bases` (`_options`) и разновидности `variants`; `file` —
-    справочник; `stock` — поле «запас» (`_stock`).
+    Строка окна по записи `rid`: поля фильтров готовыми значениями — `kind`, `rarity` (коды; у вещи не из магических
+    предметов — `NONMAGICAL`), `attunement`, `slot`, `properties`, `damage`, `armor`, `book`; выбор основы `bases`
+    (`_options`) и разновидности `variants`; `file` — справочник; `stock` — поле «запас» (`_stock`).
     """
     rec, bases = refs.records[rid], _bases_of(refs, rid, variants)
     props, damage = _weapon_fields(refs, bases)
-    return {'id': rid, 'file': refs.file[rid], 'kind': _kind(refs, rid), 'rarity': list(rec.get('rarity') or []),
+    rarity = list(rec.get('rarity') or []) if refs.file[rid] == 'magic-items' else list(NONMAGICAL)
+    return {'id': rid, 'file': refs.file[rid], 'kind': _kind(refs, rid), 'rarity': rarity,
             'attunement': _attunement(refs, rid),
             'slot': _slot(refs, rid, bases),
             'properties': props, 'damage': damage, 'armor': _armor_fields(refs, bases), 'book': book(refs, rid),
@@ -197,7 +202,7 @@ def _names(refs, x):
     out = {}
     for v in x['variants'] or [x['id']]:
         o = base_options(refs, v)
-        out[v] = {b: default_name(v, b) for b in ([o['fixed']] if o.get('fixed') else o.get('choices') or [])}
+        out[v] = {b: default_name(refs, v, b) for b in ([o['fixed']] if o.get('fixed') else o.get('choices') or [])}
     return out
 
 
@@ -215,25 +220,32 @@ def entries(refs, books):
 
 def texts(refs, books):
     """
-    Тексты окна по книгам `books` (строки `entries` и их разновидности): `tips` — {id: текст подсказки `info.item`},
+    Тексты окна по книгам `books` (строки `entries` и их разновидности): `tips` — {id: описание `info.item` целиком,
+    без предела подсказок страницы: окно показывает его у выбранной вещи},
     `names` — {запись: {основа: название новой вещи}} у строк с выбором основы (`_names`: «Секира +1»; страница ставит
-    его в поле «Название»). От героя не зависят: сервер отдаёт их отдельно от каталога (`/api/items/texts`), страница
+    его в поле «Название»), `spells` — {запись: [заклинания]} у вещей с заклинанием внутри (разновидности свитка и
+    татуировки заклинания — `itemref.spell_options` по книгам: что можно в неё записать; окно выбирает заклинание из
+    них, вещь — по нему). От героя не зависят: сервер отдаёт их отдельно от каталога (`/api/items/texts`), страница
     берёт один раз на набор книг, а каталог, который перечитывается на каждую пересборку, их не возит.
     """
     rows = entries(refs, books)
-    return {'tips': {rid: info.item(refs, rid)['tip'] for x in rows for rid in (x['id'], *x['variants'])},
-            'names': {k: v for x in rows for k, v in _names(refs, x).items()}}
+    ids = [rid for x in rows for rid in (x['id'], *x['variants'])]
+    return {'tips': {rid: info.item(refs, rid, full=True)['tip'] for rid in ids},
+            'names': {k: v for x in rows for k, v in _names(refs, x).items()},
+            'spells': {rid: spell_options(refs, rid, books) for rid in ids if held_spell_level(refs, rid) is not None}}
 
 
 def filters(refs, rows):
     """
     Выпадающие списки окна: {поле: {'title', 'values': [{id, label}]}} — значения, которые есть у строк `rows`: у поля
     со словарём (редкость, настройка, доспех, место) — по его порядку, иначе по порядку первой встречи; подписи — из
-    словарей справочника (вид DMG, редкость, место, вид урона), с заглавной.
+    словарей справочника (вид DMG, редкость, место, вид урона), с заглавной. У редкости первым — «Не магическое»
+    (`NONMAGICAL`).
     """
     slot = (refs.dictionary().get('slot') or {}).get('values') or {}
     forms = {'kind': (refs.get('form.magic_category') or {}).get('values') or {},
-             'rarity': (refs.get('form.rarity') or {}).get('values') or {}, 'attunement': ATTUNEMENT, 'armor': ARMOR,
+             'rarity': dict(NONMAGICAL, **((refs.get('form.rarity') or {}).get('values') or {})),
+             'attunement': ATTUNEMENT, 'armor': ARMOR,
              'slot': slot}
     label = {'damage': lambda v: refs.label('weapon', ['damage', 'type'], v)}
     out = {}

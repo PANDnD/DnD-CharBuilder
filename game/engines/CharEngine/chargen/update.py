@@ -21,7 +21,8 @@
   «Памятка».
 
 Текущие хиты растут на прирост максимума (при пересчёте от надетых вещей — в той же доле от
-максимума, с округлением вниз), остаток ресурса — на прирост «всего».
+максимума, с округлением вниз), остаток ресурса — на прирост «всего» (у костей хитов — по частям вида кости,
+`hitdice.carried_parts`).
 
 Снаряжение (шаги 7.0б, 7.1а; слово игрока 11.11.2026): как в листе — по стартовому набору пересчёт его не меняет,
 КД и атаки — по нему; копии изобретателя — разницей наборов рецептов. Лист до отметок «надето» получает их от сборки
@@ -36,9 +37,10 @@
 import copy
 
 from .build import build
+from .hitdice import HIT_DICE, carried_parts, parts_words
 from .inventory import diff_lines, follow_copies, with_tables
 from .slots import название, вещь_листа, с_отметками
-from .refs import DEFAULT_BOOKS, numbered_base, resources_made
+from .refs import COMMON_SLOT, DEFAULT_BOOKS, PACT_SLOT, SLOT_BLOCKS, numbered_base, resources_made
 from .sheet_html import from_html
 
 ВЛАДЕНИЕ = 'Владение снаряжением'
@@ -84,28 +86,54 @@ def _между(n, lo, hi):
     return max(lo, min(hi, n))
 
 
+def _preparing(recipe, refs):
+    """
+    [(класс, запись заклинательства)] готовящих классов рецепта по порядку `classes`: запись класса с `prepare: prepared`
+    не выше его уровня; класс, который ещё не дорос до своего умения колдовства (паладин 1), — не в списке.
+    """
+    out = []
+    for c in recipe.get('classes') or []:
+        if not c.get('class'):
+            continue
+        ур = int(c.get('level') or 1)
+        умение = next((rid for rid, rec in refs.where('classes', {'class': c['class']})
+                       if int(rec.get('level') or 0) <= ур
+                       and (refs.build(rid).get('spellcasting') or {}).get('prepare') == 'prepared'), None)
+        if умение:
+            out.append((c['class'], умение))
+    return out
+
+
+def sheet_prepared(spells):
+    """
+    Подготовка игрока в блоке заклинаний листа `spells`: {класс: {имя карточки: подготовлено ли}} по записям `prepare`
+    карточек ([{class, prepared, always?}]) — без всегда подготовленных (домен — не выбор игрока).
+    """
+    out = {}
+    for lv in (spells or {}).get('levels') or []:
+        for s in lv.get('spells') or []:
+            for p in s.get('prepare') or []:
+                if not p.get('always'):
+                    out.setdefault(p.get('class'), {})[s.get('name')] = bool(p.get('prepared'))
+    return out
+
+
 def prepared_from_sheet(recipe, sheet, refs):
     """
-    Рецепт, где подготовленные заранее (`<умение>#prepared`) — как в листе: в игре их меняет
-    `dm char prepare`, а конструктор при открытии героя должен показать то, что сейчас.
-    Всегда подготовленные (домен) — не в счёт. Не тот, кто готовит, и тот, кто ещё не дорос до своего
-    умения колдовства (паладин 1 уровня), — рецепт как есть.
+    Рецепт, где подготовленные заранее (`<умение>#prepared`) каждого готовящего класса — как в листе: в игре их меняет
+    `dm char prepare`, а конструктор при открытии героя должен показать то, что сейчас. Всегда подготовленные (домен)
+    — не в счёт. Класс, который не готовит или ещё не дорос до своего умения колдовства (паладин 1 уровня), — без
+    ключа; нет таких классов — рецепт как есть.
     """
-    кл = next((c for c in recipe.get('classes') or [] if c.get('class')), None)
-    if not кл or not sheet:
-        return recipe
-    ур = int(кл.get('level') or 1)
-    умение = next((rid for rid, rec in refs.where('classes', {'class': кл['class']})
-                   if int(rec.get('level') or 0) <= ур
-                   and (refs.build(rid).get('spellcasting') or {}).get('prepare') == 'prepared'), None)
-    if not умение:
+    готовят = _preparing(recipe, refs)
+    if not готовят or not sheet:
         return recipe
     по_имени = {refs.title(x): x for x, f in refs.file.items() if f == 'spells'}
-    гот = [по_имени[s['name']] for lv in (sheet.get('spells') or {}).get('levels') or []
-           for s in lv.get('spells') or []
-           if s.get('prepared') and not s.get('always') and s.get('name') in по_имени]
+    было = sheet_prepared(sheet.get('spells'))
     out = dict(recipe, choices=dict(recipe.get('choices') or {}))
-    out['choices']['%s#prepared' % умение] = гот
+    for cls, умение in готовят:
+        out['choices']['%s#prepared' % умение] = [по_имени[n] for n, on in (было.get(cls) or {}).items()
+                                                   if on and n in по_имени]
     return out
 
 
@@ -294,7 +322,9 @@ def _ресурсы(s, o, n, было, refs):
     for r in n.get('resources') or []:
         r = dict(r)
         было_id = было_ids.get(r['id'])
-        if было_id:
+        if r['id'] == HIT_DICE and было_id:
+            изм += _hit_dice_carry(r, старые[было_id])
+        elif было_id:
             ст = старые[было_id]
             r['left'] = _между(ст.get('left', 0) + r['total'] - ст.get('total', 0), 0, r['total'])
             if r['total'] != ст.get('total'):
@@ -309,16 +339,38 @@ def _ресурсы(s, o, n, было, refs):
     return изм
 
 
+def _hit_dice_carry(r, old):
+    """
+    Кости хитов при «Обновить»: части и всего — нового листа, остаток — старой строки `old` по частям
+    (`hitdice.carried_parts`; `r` — копия строки нового листа, её части копируются здесь). → строки изменений: части
+    поменялись — «Кости хитов: к10 ×4 → к10 ×4, к8 ×2».
+    """
+    r['parts'] = [dict(p) for p in r['parts']]
+    carried_parts(r, old)
+    old_parts = old.get('parts') or []
+    if [(p['die'], p['total']) for p in old_parts] != [(p['die'], p['total']) for p in r['parts']]:
+        return ['%s: %s → %s' % (r['name'], parts_words(old_parts), parts_words(r['parts']))]
+    return []
+
+
 def _ячейки(s, o, n):
-    """Ячейки: «всего» — новое, остаток растёт на прирост."""
-    if n.get('spellSlots'):
-        старые = {x['level']: x for x in (o.get('spellSlots') or {}).get('levels') or []}
-        яч = copy.deepcopy(n['spellSlots'])
+    """
+    Блоки ячеек (`refs.SLOT_BLOCKS`: общие и договора колдуна): «всего» — новое, остаток растёт на прирост; в новом
+    листе блока нет — нет и в обновлённом.
+    """
+    common, pact = SLOT_BLOCKS[COMMON_SLOT], SLOT_BLOCKS[PACT_SLOT]
+    было = {k: o.get(k) or {} for k in (common, pact)}
+    for k in (common, pact):
+        if not n.get(k):
+            s.pop(k, None)
+            continue
+        старые = {x['level']: x for x in было[k].get('levels') or []}
+        яч = copy.deepcopy(n[k])
         for x in яч['levels']:
             ст = старые.get(x['level'])
             if ст:
                 x['left'] = _между(ст.get('left', 0) + x['total'] - ст.get('total', 0), 0, x['total'])
-        s['spellSlots'] = яч
+        s[k] = яч
 
 
 def _умения(s, o, n, было):
@@ -375,6 +427,23 @@ def _атаки(sp, osp, нов):
     sp['weapons'] = атаки
 
 
+def unprepared_by_class(levels):
+    """
+    Заклинания уровней блока листа `levels`, не подготовленные ни одним готовящим классом (карточки с `prepare`, ни
+    одна запись не `prepared`): {уровень: {класс: [имена]}} — у каждого класса карточки (заклинание из списков жреца
+    и друида — у обоих). Одно число у «Обновить» (`_заклинания`: новые неподготовленные — числом, из книги — по имени)
+    и шага «Заклинания» конструктора (`unprepared` ответа сборки: «ещё: Жрец 12, Волшебник 3 (в книге)»).
+    """
+    out = {}
+    for lv in levels or []:
+        for s in lv.get('spells') or []:
+            rows = s.get('prepare') or []
+            if rows and not any(p.get('prepared') for p in rows):
+                for p in rows:
+                    out.setdefault(lv['level'], {}).setdefault(p['class'], []).append(s['name'])
+    return out
+
+
 def _заклинания(sp, osp, нов, было, recipe, refs):
     """
     Заклинания: заклинательство и известные — из рецепта; добавленные игрой (свиток, предмет, карточка «Ритуалы»
@@ -399,17 +468,19 @@ def _заклинания(sp, osp, нов, было, recipe, refs):
                 if not _from_item(refs, s)}
         уровни = copy.deepcopy(нов['spells'].get('levels') or [])
         имена = {s['name'] for lv in уровни for s in lv['spells']}
-        # Подготовленные: выбраны в рецепте (`#prepared`) — по нему; нет — как в листе (их
-        # меняет игра, `dm char prepare`); всегда подготовленные — всегда. Отметка старой карточки
-        # `always` — не подготовка игрока, не переносится (как в `prepared_from_sheet`): «Мастерство
+        # Подготовленные — по каждому готовящему классу: выбраны в рецепте (`<умение>#prepared` класса) — по нему;
+        # нет — как в листе (их меняет игра, `dm char prepare`); всегда подготовленные — всегда. Отметка старой
+        # карточки `always` — не подготовка игрока, не переносится (как в `prepared_from_sheet`): «Мастерство
         # заклинателя», бывшее «всегда», после шага 7.10 — неподготовленное, пока его не подготовят.
-        if not any(k.endswith('#prepared') for k in recipe.get('choices') or {}):
-            было_гот = {s['name']: s['prepared'] for lv in osp.get('levels') or []
-                        for s in lv.get('spells') or [] if 'prepared' in s and not s.get('always')}
-            for lv in уровни:
-                for s in lv['spells']:
-                    if 'prepared' in s and not s.get('always') and s['name'] in было_гот:
-                        s['prepared'] = было_гот[s['name']]
+        в_рецепте = {refs.records.get(k.split('#')[0], {}).get('class') for k in recipe.get('choices') or {}
+                     if k.endswith('#prepared')}
+        было_гот = sheet_prepared(osp)
+        for lv in уровни:
+            for s in lv['spells']:
+                for p in s.get('prepare') or []:
+                    if not p.get('always') and p['class'] not in в_рецепте \
+                            and s['name'] in было_гот.get(p['class'], {}):
+                        p['prepared'] = было_гот[p['class']][s['name']]
         if нов['spells'].get('prepare'):
             sp['prepare'] = нов['spells']['prepare']
         else:
@@ -423,16 +494,19 @@ def _заклинания(sp, osp, нов, было, recipe, refs):
                     уровни.append(dict(lv, spells=[]))
                     куда = уровни[-1]
                 куда['spells'].append(s)
-        # Неподготовленные (список жреца, книга волшебника) — числом: новый круг ячеек открывает
+        # Неподготовленные ни одним классом (список жреца, книга волшебника) — числом: новый круг ячеек открывает
         # жрецу сразу полтора десятка заклинаний.
-        # У волшебника это книга — её новые заклинания выбраны в рецепте, называются.
-        не_гот = {s['name'] for lv in уровни for s in lv['spells'] if s.get('prepared') is False}
+        # В книге волшебника (карточка с записью класса книги) — её новые заклинания выбраны в рецепте, называются.
+        не_гот = {n for by in unprepared_by_class(уровни).values() for names in by.values() for n in names}
+        книга = {p['class'] for p in нов['spells'].get('prepare') or [] if p.get('title') == 'Книга заклинаний'}
+        в_книге = {s['name'] for lv in уровни for s in lv['spells']
+                   if any(p['class'] in книга for p in s.get('prepare') or [])}
         from_items = {s['name'] for lv in уровни for s in lv['spells'] if _from_item(refs, s)}
         изм += ['новое заклинание: %s' % x for x in sorted(имена - свои - не_гот - from_items)]
-        if (нов['spells'].get('prepare') or {}).get('title') == 'Книга заклинаний':
-            изм += ['в книге: %s' % x for x in sorted((имена - свои) & не_гот)]
-        elif (имена - свои) & не_гот:
-            изм.append('доступно для подготовки новых: %d' % len((имена - свои) & не_гот))
+        новые = (имена - свои) & не_гот
+        изм += ['в книге: %s' % x for x in sorted(новые & в_книге)]
+        if новые - в_книге:
+            изм.append('доступно для подготовки новых: %d' % len(новые - в_книге))
         изм += ['забыто заклинание: %s' % x for x in sorted(свои - имена)]
         if уровни or 'levels' in нов['spells']:
             sp['levels'] = уровни

@@ -36,10 +36,11 @@
   },
   {
    "id": "hitdice",
-   "name": "Кости хитов (1к0)",
+   "name": "Кости хитов",
    "kind": "counter",
    "left": 0,
    "total": 0,
+   "parts": [],
    "restore": "long",
    "restoreLabel": "длинный отдых"
   },

@@ -140,7 +140,7 @@ class Характеристики:
         `abil.proficiency`) и прибавки действующих магических предметов (`proficiency_plus`:
         «Камень Йоун (Мастерство)» +1). Без прибавок окна нет.
         """
-        n = на_уровне(self.refs.build(МАСТЕРСТВО)['proficiency_bonus'], self.ур_героя)['value']
+        n = на_уровне(self.refs.build(МАСТЕРСТВО)['proficiency_bonus'], self.sheet_axis_level())['value']
         от_вещей = [(rid, self.refs.build(rid)['proficiency_plus']) for rid in self.предметы
                     if self.refs.build(rid).get('proficiency_plus')]
         if not от_вещей:
@@ -148,25 +148,25 @@ class Характеристики:
         окно = ['%s по уровню героя' % знак(n)] + ['%s — %s' % (знак(k), self.refs.title(rid)) for rid, k in от_вещей]
         return n + sum(k for _rid, k in от_вещей), окно
 
-    def _уровень_оси(self, axis):
+    def _уровень_оси(self, axis, rid):
         """
-        Уровень оси `axis` (форма `form.axis`): `class` — уровень класса, `character` — героя
-        (сумма уровней классов). Пока мультикласса нет, они совпадают. Оба — итоговые уровни
-        рецепта (`ур_класса` ставится до сборки по уровням, а не растёт с ней; уровень, на котором
-        сейчас применяется данное, — `self.ур`); до класса `ур_класса` 0 — берётся 1.
+        Уровень оси `axis` (форма `form.axis`) у числа записи `rid`: `class` — уровень её класса (`sheet_axis_level`: у
+        записи без класса героя — уровень героя по шкале, без класса — 1), `character` — уровень героя по шкале (не
+        меньше 1). Оба — итоговые (не уровень, на котором сейчас применяется данное, — `self.ур`).
         """
-        return {'class': self.ур_класса or 1, 'character': self.ур_героя}[axis]
+        return {'class': self.sheet_axis_level(rid), 'character': self.sheet_axis_level()}[axis]
 
-    def _часть_уровня(self, часть):
+    def _часть_уровня(self, часть, rid):
         """
-        Сколько уровня идёт в число (`level_part`, форма `form.level_part`): уровень оси `axis`,
-        его доля `fraction` (`доля_уровня`) и множитель `per_level`; без части — 0.
+        Сколько уровня идёт в число записи `rid` (`level_part`, форма `form.level_part`): уровень оси `axis`
+        (`_уровень_оси`), его доля `fraction` (`доля_уровня`) и множитель `per_level`; без части — 0.
         """
         if not часть:
             return 0
-        return доля_уровня(self.refs, self._уровень_оси(часть['axis']), часть.get('fraction')) * часть.get('per_level', 1)
+        return доля_уровня(self.refs, self._уровень_оси(часть['axis'], rid),
+                           часть.get('fraction')) * часть.get('per_level', 1)
 
-    def _число(self, ф, мод, мб):
+    def _число(self, ф, мод, мб, rid):
         """
         Число по формуле записи: основа + модификатор характеристики (лучший из нескольких) +
         доля уровня + бонус мастерства, не меньше `min`. Одна формула у ресурсов
@@ -176,7 +176,8 @@ class Характеристики:
         подготовленных заклинаний. Поля записей — синонимы: характеристика — `ability`,
         `total_mod` или `abilities` (лучшая), `ability_times` — модификатор, умноженный на число
         («Хранящий заклинания предмет» — удвоенный Интеллект); основа — `base` или `total`; доля
-        уровня — `level_part` (`_часть_уровня`); `proficiency` — плюс бонус мастерства (`мб`),
+        уровня — `level_part` (`_часть_уровня`: уровень оси у записи `rid`, чьё это число); `proficiency` — плюс бонус
+        мастерства (`мб`),
         `proficiency_times` — умноженный на число (кости «Псионической силы» — удвоенный бонус);
         `min` — не меньше (с характеристикой по умолчанию 1: модификатор бывает отрицательным),
         `min: None` — без нижней границы (прибавка к инициативе: Интеллект 8 даёт −1). С костью
@@ -184,7 +185,7 @@ class Характеристики:
         """
         хар = ф.get('abilities') or [x for x in (ф.get('ability'), ф.get('total_mod')) if x]
         n = ф.get('base', ф.get('total', 0)) + (max(мод[a] for a in хар) * ф.get('ability_times', 1) if хар else 0)
-        n += self._часть_уровня(ф.get('level_part'))
+        n += self._часть_уровня(ф.get('level_part'), rid)
         if ф.get('proficiency'):
             n += мб * ф.get('proficiency_times', 1)
         lo = ф.get('min', 1 if хар and not ф.get('dice') else n)

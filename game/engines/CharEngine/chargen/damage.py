@@ -13,6 +13,8 @@ from .dice import add_dice, число
 from .upcast import growth_words, part_at
 
 ВИДЫ = 'form.damage_types'
+# Модификатор характеристики словом — у урона и лечения заклинания без героя (каталог конструктора, `mod` None).
+MOD_WORD = 'мод.'
 # вид `weapon` — как у оружия строки: подпись — `plus` ключа `type` формы `on_hit`
 ОРУЖИЕ = 'weapon'
 ПО_ОРУЖИЮ = 'form.on_hit'
@@ -70,12 +72,16 @@ def spell_part(lookup, part, mod, level, slot, base, kind=None):
     («3 огонь»), без него — None; добавка к попаданию (`extra`) без костей — None и с `mod` (клинок до 5 уровня:
     «Могущественное колдовство» ставит `mod` всем частям, но урона при попадании ещё нет). «+… к попаданию оружием»,
     условие и рост словами («(+… за уровень ячейки выше)») ставит `spell_line`; строка атаки клинка берёт часть как
-    есть. `kind` — подпись вида вместо своей (`spell_parts`: у частей одного вида — одна, у последней).
+    есть. `kind` — подпись вида вместо своей (`spell_parts`: у частей одного вида — одна, у последней). `mod` None —
+    героя нет (каталог конструктора): модификатор словом (`MOD_WORD`: «1к8 + мод.», «мод. огонь»).
     """
     if not part_at(part, None, base, lookup, level)[0] and (not part.get('mod') or part.get('extra')):
         return None
     dice, count = part_at(part, slot, base, lookup, level)
-    text = add_dice(dice, mod if part.get('mod') else 0) if dice else str(max(0, mod))
+    if mod is None and part.get('mod'):
+        text = add_dice(dice, 0) + ' + ' + MOD_WORD if dice else MOD_WORD
+    else:
+        text = add_dice(dice, (mod or 0) if part.get('mod') else 0) if dice else str(max(0, mod or 0))
     if count:
         text = '%d × %s' % (count, text)
     return с_видом(text, вид_части(lookup, part) if kind is None else kind)
