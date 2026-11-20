@@ -230,7 +230,7 @@ def texts(refs, books):
     """
     rows = entries(refs, books)
     ids = [rid for x in rows for rid in (x['id'], *x['variants'])]
-    return {'tips': {rid: info.item(refs, rid, full=True)['tip'] for rid in ids},
+    return {'tips': {rid: info.item(refs, rid)['tip'] for rid in ids},
             'names': {k: v for x in rows for k, v in _names(refs, x).items()},
             'spells': {rid: spell_options(refs, rid, books) for rid in ids if held_spell_level(refs, rid) is not None}}
 

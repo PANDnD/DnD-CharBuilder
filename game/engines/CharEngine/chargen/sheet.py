@@ -15,7 +15,7 @@ from .ownedline import OWNED_LINES
 from .refs import COINS, SPEED_AS_WALK, build_path, cost_types, die_key, speed_kinds
 from .abilities import ИНИЦИАТИВА, ХАРАКТЕРИСТИКИ, навыки as все_навыки, подписи_характеристик, skill_suffix
 from .personality import GENDERS
-from .recipe import classes_line
+from .recipe import classes_line, hp_rolls
 from .sheet_html import to_html
 
 
@@ -256,16 +256,52 @@ class Лист:
         die = dict(self.дано.get('hit_die', []))
         return [die.get(cls) for cls in self.level_order]
 
+    def level_rolls(self):
+        """
+        Выброшенное на кости хитов каждого уровня героя (поле рецепта `hp_rolls`, `recipe.hp_rolls`; индекс — как у
+        `level_dice`) или None — уровень средним. Ядро сверяет только границы, честность броска — нет: на 1 уровне
+        броска нет (максимум кости), бросок — не выше уровня героя, на уровне с костью хитов, целое от 1 до её граней;
+        неверное — ошибка сборки (`hp_rolls`, `hp_rolls/<i>`) и уровень средним. Кость к броску не пишется: класс уровня
+        сменили — бросок снимает страница, как `order`.
+        """
+        raw, dice = self.r.get('hp_rolls'), self.level_dice()
+        if raw is not None and not isinstance(raw, list):
+            self.ошибки.append('hp_rolls: нужен список выброшенного на кости хитов по уровням героя (null — среднее), '
+                               'а не %r' % (raw,))
+            return [None] * len(dice)
+        out = hp_rolls(self.r, len(dice))
+        for i, x in enumerate(raw or []):
+            if x is None:
+                continue
+            if i == 0:
+                fault = 'на 1 уровне хиты — максимум кости, броска нет'
+            elif i >= len(dice):
+                fault = 'у героя %d ур., а бросок — на %d ур.' % (len(dice), i + 1)
+            elif not dice[i]:
+                fault = 'у класса %d уровня героя нет кости хитов' % (i + 1)
+            elif isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= грани(dice[i]):
+                fault = 'на кости %s выпадает от 1 до %d, а не %r' % (dice[i], грани(dice[i]), x)
+            else:
+                continue
+            self.ошибки.append('hp_rolls/%d: %s' % (i, fault))
+            if i < len(out):
+                out[i] = None
+        return out
+
     def _лист_хиты(self, мод):
         """
-        Хиты (PHB, гл. 1 и 6): на 1 уровне героя — максимум кости хитов первого класса, на каждом следующем — среднее
-        кости класса, взятого на этом уровне (`level_order`; половина граней + 1); модификатор Телосложения — за каждый
-        уровень героя; и прибавка к хитам (`hp_plus`). Без класса (кости нет) — 0.
+        Хиты (PHB, гл. 1 и 6): на 1 уровне героя — максимум кости хитов первого класса, на каждом следующем —
+        выброшенное на кости класса, взятого на этом уровне (`level_order`, `level_rolls`), а без броска — её среднее
+        (половина граней + 1); модификатор Телосложения — за каждый уровень героя, но уровень даёт не меньше 1 хита (слово
+        игрока 20.11.2026: бросок 1 или среднее при отрицательном Телосложении); поверх — прибавка к хитам (`hp_plus`).
+        Без класса (кости нет) — 0; броски сверяются и тогда (ошибки `hp_rolls…`).
         """
         dice = [грани(d) if d else 0 for d in self.level_dice()]
+        rolls = self.level_rolls()
         if not dice or not dice[0]:
             return {'current': 0, 'max': 0, 'temp': 0}
-        хиты = dice[0] + мод['con'] + sum(h // 2 + 1 + мод['con'] for h in dice[1:]) + self.hp_plus
+        кости = [dice[0]] + [r or h // 2 + 1 for h, r in zip(dice[1:], rolls[1:])]
+        хиты = sum(max(1, n + мод['con']) for n in кости) + self.hp_plus
         return {'current': хиты, 'max': хиты, 'temp': 0}
 
     def _лист_табло(self, надетое, мод, мб, окно_мб, пол, пассивные, броски, проверки):

@@ -85,10 +85,17 @@ class SourceRequires:
             return []
         out = []
         for a, need in abilities.items():
-            have = self.база[a] + sum(n for l, src, aa, n in self.журнал if aa == a and l <= level and src != fid)
+            have = self._ability_value(a, fid, level)
             if have < need:
                 out.append((a, need, have))
         return out
+
+    def _ability_value(self, a, fid, level):
+        """
+        Значение характеристики `a` для требования на уровне героя `level`: рецепт с прибавками журнала не позже этого
+        уровня, кроме прибавок записи `fid`; вещи не в счёт. Характеристики в рецепте должны быть (`база`).
+        """
+        return self.база[a] + sum(n for l, src, aa, n in self.журнал if aa == a and l <= level and src != fid)
 
     def _владел(self, вид, x, fid, ур):
         """

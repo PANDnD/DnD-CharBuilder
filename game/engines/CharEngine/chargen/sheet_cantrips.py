@@ -11,6 +11,7 @@ from .abilities import спасброски
 from .common import знак, ключ
 from .dice import среднее
 from .sheet_html import to_html
+from .spellprops import prop_row
 
 
 class Заговоры:
@@ -36,13 +37,12 @@ class Заговоры:
             props = []
             класс = self._класс_источника(src)
             if б['attack']:
-                props.append({'k': 'Атака', 'v': знак(б['bonus'])})
+                props.append(prop_row('attack', знак(б['bonus'])))
                 окно = self._окно_заклинаний(б['bonus'], 'attack', класс, знак)
             else:
-                props.append({'k': 'Спасбросок',
-                              'v': спасброски(self.refs, б['save'], dc=б['dc'], half=б['half'])})
+                props.append(prop_row('save', спасброски(self.refs, б['save'], dc=б['dc'], half=б['half'])))
                 окно = self._окно_заклинаний(б['dc'], 'dc_bonus', класс)
-            props.append({'k': 'Урон', 'v': to_html(б['damage'])})
+            props.append(prop_row('damage', to_html(б['damage'])))
             # докуда достаёт атака, иначе дистанция заклинания
             props.append({'k': 'Дальность', 'v': to_html(б['reach'] or б['range'])})
             out.append(dict({'name': self.refs.title(x), 'from': x, 'props': props}, **окно))

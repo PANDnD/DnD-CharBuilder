@@ -3,8 +3,10 @@
 Свойства карточки заклинания — одни у листа (`sheet_spells`, `sheet_spell_cards`: карточка и блоки источников) и у
 каталога шага «Заклинания» конструктора (`book_view`: книжная часть, без героя).
 
-- Ключи свойств `props` и их подписи (`PROPS`), строки `props` (`prop_rows`: {id, k, v}): страница рисует свойство по
-  ключу, подпись `k` — для слов и для читателей по подписи (бой `casting.prop`, `sheetauthor`, печать конструктора).
+- Ключи свойств `props` и их подписи (`PROPS`), строки `props` (`prop_row`, `prop_rows`: {id, k, v}) — и у строк атаки
+  оружия и заговоров (`sheet_attacks`, `sheet_cantrips`: «Атака», «Спасбросок», «Урон»): страница и печать
+  конструктора берут свойство по ключу, подпись `k` — для слов и для боя (`sheetfight.prop`, `casting.prop`,
+  `sheetauthor`).
 - Метки и значения: время (`cast_label`), концентрация (`conc_label`), буквы компонентов (`COMPONENT_LETTERS`), «когда»
   реакции (`reaction_when`), материал (`material`), дистанция (`range_words`), атака и спасбросок (`strike_props`),
   цели (`targets_words`), урон (`damage_words`), лечение (`heal_words`). Лист подставляет числа героя (ячейка
@@ -16,14 +18,13 @@
 import re
 
 from .abilities import спасброски
-from .common import знак
+from .common import знак, слово
 from .damage import MOD_WORD, spell_line, spell_parts
 from .dice import add_dice
 from .refs import cost_types, cost_words, costs
 from .sheet_html import to_html
-from .shown import field_text, refs_readers
 from .spellrange import spell_range
-from .upcast import concentration_at, growth_words, part_at
+from .upcast import GROWTH_KEY, STEPS, concentration_at, growth_words, part_at, steps_at
 
 # Книжная строка времени накладывания пишет затрату-действие числом и подписью затраты словаря: «1 действие»,
 # «1 бонусное действие»; у реакции после неё — повод: «1 реакция, совершаемая вами, когда…». Её берёт сверка
@@ -40,14 +41,27 @@ COMPONENT_LETTERS = (('В', 'verbal'), ('С', 'somatic'), ('М', 'material'))
 CONCENTRATION = 'Концентрация'
 # Метка ритуала среди меток (`tags`) карточки.
 RITUAL = 'Ритуал'
+# Формы словаря для «Целей» (`targets_words`): слова и формы числа — `words` формы целей, кто цель — `values`,
+# `genitive`, `genitive_plural` перечня, вид существа — подписи перечня видов.
+TARGETING = 'form.targeting'
+TARGET_KINDS = 'form.target_kinds'
+CREATURE_TYPES = 'form.creature_types'
 # Свойства карточки (`props`): ключ → подпись. Подписи читают бой и печать — слово в слово.
 PROPS = {'casts': 'Наложение', 'reaction': 'Реакция', 'attack': 'Атака', 'save': 'Спасбросок', 'range': 'Дистанция',
          'duration': 'Длительность', 'material': 'Материал', 'targets': 'Цели', 'damage': 'Урон', 'heals': 'Лечение'}
 
 
+def prop_row(key, v):
+    """
+    Строка `props` свойства `key` (`PROPS`): {id, k — подпись, v — значение как есть, уже разметкой листа}. Одна форма у
+    карточки заклинания и у строк атаки оружия и заговоров («Атака», «Спасбросок», «Урон»).
+    """
+    return {'id': key, 'k': PROPS[key], 'v': v}
+
+
 def prop_rows(props):
     """Строки `props` карточки из [(ключ `PROPS`, значение)]: {id, k — подпись, v — значение разметкой листа}."""
-    return [{'id': key, 'k': PROPS[key], 'v': to_html(v)} for key, v in props]
+    return [prop_row(key, to_html(v)) for key, v in props]
 
 
 def conc_label(rec):
@@ -135,9 +149,49 @@ def strike_props(refs, б, число):
 
 
 def targets_words(refs, targets):
-    """Цели заклинания (`mech.targets`, уже на нужной ячейке) словами показа словаря (`shown.field_text`: «3»,
-    «сколько угодно: да»)."""
-    return field_text(refs.dictionary('mech').get('targets'), targets, refs_readers(refs))
+    """
+    Цели заклинания (`mech.targets`, уже на нужной ячейке) словами для игрока: «1 существо», «до 6 согласных существ»,
+    «до 4 существ или предметов», «1 существо (гуманоиды)», «сколько угодно существ», «…, не дальше 30 фт друг от
+    друга». Слова — `words` формы `targeting`, формы числа кто цель — `form.target_kinds` (`values`, `genitive`,
+    `genitive_plural`), вид существа — подписью `form.creature_types`. Рост от ячейки — словами формы (`upcast.growth_words`:
+    «число целей: +1 за уровень ячейки выше»), ступени — словами `slot_steps` с целями на ячейке строки (`upcast.steps_at`).
+    """
+    words = refs.records[TARGETING]['words']
+    line = _targets_line(refs, words, targets)
+    growth = growth_words({GROWTH_KEY: targets[GROWTH_KEY]}, refs.records.get,
+                          refs.records[TARGETING]['keys']) if targets.get(GROWTH_KEY) else ''
+    steps = refs.records[STEPS]['words']
+    steps_line = ', '.join(steps['step' if i else 'step_first'] % (slot, _targets_line(refs, words, at))
+                           for i, (slot, at) in enumerate(steps_at(targets)))
+    return '; '.join(x for x in (line, growth, steps_line) if x)
+
+
+def _targets_line(refs, words, t):
+    """
+    Сколько и кто — без роста: число (`count`) с формой кто цель по числу (`common.слово`: именительный; «до N» —
+    родительный), «сколько угодно» — родительный множественного; «согласные» (`willing`) — прилагательным той же формы;
+    виды существ в скобках, разлёт — после запятой.
+    """
+    kinds = refs.records[TARGET_KINDS]
+    n, unlimited = t.get('count'), t.get('unlimited')
+    # форма по числу: «сколько угодно» — родительный множественного (третья форма), иначе — по `count`
+    pick = (lambda forms: forms[2]) if unlimited else (lambda forms: слово(n, forms))
+    genitive = bool(t.get('up_to') or unlimited)
+    who = words['or'].join(
+        pick((kinds['genitive'][k], kinds['genitive_plural'][k], kinds['genitive_plural'][k]) if genitive
+             else (kinds['values'][k], kinds['genitive'][k], kinds['genitive_plural'][k]))
+        for k in t.get('kind') or [])
+    if who and t.get('willing'):
+        who = pick(words['willing_up_to' if genitive else 'willing']) + ' ' + who
+    if who and t.get('creature_types'):
+        types = refs.records[CREATURE_TYPES]['values']
+        who = words['types'] % (who, ', '.join(types[c] for c in t['creature_types']))
+    if unlimited:
+        out = (words['unlimited'] % who).strip()
+    else:
+        out = ' '.join(x for x in ('' if n is None else str(n), who) if x)
+        out = words['up_to'] % out if t.get('up_to') else out
+    return out + (', ' + words['apart'] % t['apart'] if t.get('apart') else '')
 
 
 def damage_words(lookup, deals, mod, level, slot, base):

@@ -9,6 +9,7 @@
 папке или в её `sheet/`). Папку выбирают в системном окне на этой машине. Готовый лист
 перезаписывается только с явным подтверждением.
 """
+import copy
 import sys
 from pathlib import Path
 
@@ -33,7 +34,7 @@ from chargen.recipe import classes_line  # noqa: E402
 from chargen.ownedline import line_marks, marks_by_name, owned_name  # noqa: E402
 from chargen.personality import GENDERS, личность, тело  # noqa: E402
 from chargen.update import prepared_from_sheet, unprepared_by_class, with_books  # noqa: E402
-from chargen.levelup import check as levelup_check, review as levelup_review  # noqa: E402
+from chargen.levelup import review as levelup_review  # noqa: E402
 from chargen.refs import BOOKS, DEFAULT_BOOKS, RefError, reference_dir, sheet_blank_dir  # noqa: E402
 from chargen.shown import form_values, key_label  # noqa: E402
 from chargen.spellprops import book_view  # noqa: E402
@@ -275,8 +276,11 @@ def catalog(books: str = ""):
     предыстории; правила значений характеристик; книги, которые можно выбрать (`BOOKS`), и книги рецепта без
     своих (`default_books`).
     `books` — книги рецепта через запятую («PHB,VGM»; без них — PHB): записи других книг в
-    каталог не попадают. Словарь заклинаний — все: по нему страница подписывает варианты, а их
-    ядро уже отобрало по книгам.
+    каталог не попадают. Словарь заклинаний — все книги: по нему страница подписывает варианты (их ядро уже отобрало
+    по книгам) и берёт карточку заклинания (`catalog.spells`), а в книге волшебника (`spellbook_copied`, варианты из
+    книги) бывают заклинания невключённых книг. Отбор по книгам не окупается (замер 20.11.2026, [МК-43]): каталог
+    страница берёт раз на загрузку и при смене книг, выигрыш — ~0,29 МБ из ~1,07 МБ подписей и только у героя одной
+    PHB (новый герой — со всеми книгами).
     """
     r = refs()
     books = _books(books)
@@ -336,17 +340,24 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     подсказки его строк, `equip` — окно «Экипировка» по списку и листу ответа (`chargen.equip.board`: ячейки, вердикт
     настройки, КД), `unprepared` — неподготовленные заклинания листа {уровень: {класс: [имена]}}
     (`update.unprepared_by_class`: «Что подготовлено» шага «Заклинания»), `recipe` — рецепт ответа, `classes_line` — его классы строкой (`recipe.classes_line`: шапка, сводка
-    и печать страницы), `class_offers` — классы для «+ уровень» (`build(offers=True)`; при повышении его нет — классы
-    повышения в `levelup.offers`). Открытый герой (`path`) без `items` — список и рецепт его папки
+    и печать страницы), `class_requires` — требования мультикласса классов героя к характеристикам ({характеристика:
+    [{class, min, any, ok, have}]}, у одного класса — {}: отметки шага «Характеристики»), `class_offers` — классы для
+    «+ Класс» с причиной `why` и требованиями `requires` той же формы (`build(offers=True)`; при повышении его нет —
+    классы повышения в `offers` разбора `levelup.review`), `level_dice` — кость хитов каждого уровня героя (`[i]` — уровень
+    `i + 1`, как у поля рецепта `hp_rolls`: ячейки броска хитов). Открытый герой (`path`) без `items` — список и рецепт его папки
     (`_hero`: одна истина — лист, и тогда, когда обновлением его не записать); без листа в папке — стартовый список
     рецепта. Тело без `recipe`, `items` не списком или `was` не рецептом — 400.
+    Шапка печати героя нескольких классов (`recipe.classes_line`, `part`): `first_class_line` — первый класс без
+    подкласса («Колдун 4 ур.», клетка «класс»), `other_classes_line` — классы без первого (строка «Мультикласс: …»; у
+    одного класса — пустая).
     `path` — папка открытого героя: лежит в ней готовый лист с рецептом — лист ответа тот, что
     запишет «Обновить» (снятый в игре доспех снят, хиты и памятка из игры); выборы, несделанное
     и ошибки — по рецепту и списку вещей, как без папки: надето больше положенного — ошибка сборки в `errors`.
     Обновлением не записать по другой причине листа — лист сборки и заметка почему.
     `levelup` — режим «только повышение» героя из папки `path`: в ответе `levelup` —
     `chargen.levelup.review` его рецепта `build.json` и этого (что заперто, что нарушено, какой класс повышен и какие
-    классы можно взять впервые — `offers`).
+    классы можно взять впервые — `offers`) по сборке этого рецепта без вещей, что уже есть (`built`): старый рецепт и
+    этот — по одной сборке без вещей.
     """
     if not isinstance(body.get("recipe"), dict):
         raise HTTPException(400, "тело сборки — {recipe, items?, was?}: рецепт полем recipe")
@@ -358,7 +369,8 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     # ответ, который уже дал источник раньше в сборке (выбрали «Историю» классом, потом предыстория дала её),
     # снимается с заметкой — выбор открывается заново; повышение уровня их не снимает (старый рецепт — отказ)
     recipe, итог = build_without_stale(dict(body["recipe"]), r, given=not levelup, offers=not levelup)
-    # классы для «+ уровень» — от рецепта (вещи в требования к характеристикам не в счёт): и после сборки со списком;
+    без_вещей = итог  # сборка рецепта без списка вещей — её же берёт разбор повышения (`levelup.review`, `built`)
+    # классы для «+ Класс» — от рецепта (вещи в требования к характеристикам не в счёт): и после сборки со списком;
     # при повышении — класс повышения из `offers` разбора (`levelup.review`: от прежнего уровня героя)
     offers = итог.pop("class_offers", None)
     dropped = итог.pop("dropped")  # заметки о снятом — в последнюю сборку: со списком вещей она новая
@@ -375,7 +387,10 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     if offers is not None:
         итог["class_offers"] = offers
     if levelup:
-        итог["levelup"] = levelup_review(_levelup_recipe(path), recipe, r, with_offers=True)
+        итог["levelup"] = levelup_review(_levelup_recipe(path), recipe, r, with_offers=True, built=без_вещей)
+        # выборы `open` разбора — словари сборки `без_вещей`, а это и есть `итог` (без `marked_build`): подписи вариантов
+        # ниже их бы правили — несделанное разбора идёт своей копией, как своей сборкой до неё
+        итог["levelup"]["open"] = copy.deepcopy(итог["levelup"]["open"])
         итог["open"] = итог["levelup"]["open"]  # запертое при повышении (стартовое снаряжение) ответа не ждёт
         locked = set(итог["levelup"]["locked"])
         for c in итог["choices"]:
@@ -426,6 +441,8 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     итог["unprepared"] = unprepared_by_class((итог["sheet"].get("spells") or {}).get("levels"))
     итог["proficiencies"] = {k: [{"id": x, "title": r.title(x), "tip": info.tip(r, x)} for x in ids]
                              for k, ids in итог["proficiencies"].items()}
+    итог["first_class_line"] = classes_line(r, recipe, part="first")
+    итог["other_classes_line"] = classes_line(r, recipe, part="rest")
     # доли набора (`kit` сборки) страница не держит: по рецепту ответа (`was` следующей сборки) их строит сервер
     return {**{k: v for k, v in итог.items() if k != "kit"}, "recipe": recipe, "classes_line": classes_line(r, recipe)}
 
@@ -500,23 +517,22 @@ def save_hero(body: dict = Body(...)):
     `update` — обновить лист (повышение уровня: структура из рецепта, значения игры из листа;
     можно, только если рядом лежит рецепт, из которого лист собран — `changes` есть),
     `overwrite` — заменить целиком. `levelup` — режим «только повышение»: только в папку героя
-    `path`, только если рецепт повышает его рецепт `build.json` по правилам
-    (`chargen.levelup.check`), и только обновлением листа.
+    `path`, только если рецепт повышает его рецепт `build.json` по правилам (нарушений нет —
+    `violations` того же разбора `chargen.levelup.review`, что и несделанное), и только обновлением листа.
     """
     recipe = body.get("recipe") or {}
     items, = _rows(body, "items")
     r = refs()
     итог = build(recipe, r, items=items)
     режим = body.get("mode")
-    # при повышении несделанное — без запертого (`levelup.review`: стартовое снаряжение ответа не ждёт)
-    if режим == "levelup":
-        открыто = levelup_review(_levelup_recipe(body.get("path")), recipe, r)["open"]
-    else:
-        открыто = итог["open"]
+    # при повышении несделанное — без запертого (`levelup.review`: стартовое снаряжение ответа не ждёт); нарушения —
+    # того же разбора
+    разбор = levelup_review(_levelup_recipe(body.get("path")), recipe, r) if режим == "levelup" else None
+    открыто = разбор["open"] if разбор else итог["open"]
     if открыто or итог["errors"]:
         raise HTTPException(400, "сначала все выборы и без ошибок")
-    if режим == "levelup":
-        return _save_levelup(body.get("path"), recipe, r, items)
+    if разбор:
+        return _save_levelup(body.get("path"), recipe, r, items, разбор["violations"])
     path = Path(body["path"]) if body.get("path") else ask_dir("Куда сохранить героя")
     if path is None:
         return {"cancelled": True}
@@ -558,12 +574,12 @@ def _levelup_recipe(path):
     return old
 
 
-def _save_levelup(path, recipe, r, items):
+def _save_levelup(path, recipe, r, items, violations):
     """
     Сохранение в режиме «только повышение»: в папку героя `path` и никуда больше, рецепт —
-    повышение его `build.json` по правилам, лист — обновлением (значения игры из листа).
+    повышение его `build.json` по правилам (`violations` — нарушения разбора `levelup.review`: есть — 400), лист —
+    обновлением (значения игры из листа).
     """
-    violations = levelup_check(_levelup_recipe(path), recipe, r)
     if violations:
         raise HTTPException(400, "повышение: %s" % "; ".join(violations))
     path = Path(path)

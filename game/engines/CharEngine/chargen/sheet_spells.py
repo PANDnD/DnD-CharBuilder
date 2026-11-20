@@ -6,6 +6,7 @@
 from .common import ключ
 from .shown import key_label
 from .sheet_html import to_html
+from .spells import top_circle
 from .spellprops import (RITUAL, cast_label, conc_label, damage_words, prop_rows, range_words, reaction_when,
                          strike_props)
 
@@ -78,14 +79,15 @@ class ЛистЗаклинаний:
             return None
         return self._source_way(x, откуда).get('cast_level') or int(rec.get('spell_level') or 0)
 
-    def _бросок(self, б, откуда, число=None):
+    def _бросок(self, б, откуда):
         """
         Как заклинание достаёт цель (`mech.strike`) — свойствами `attack` и `save` карточки (`spellprops.strike_props`).
         Число (атака, СЛ) — только если не то, что в заголовке «Заклинательство» (слово игрока): у заклинаний
-        особенности (раса, черта) со своей характеристикой или у героя без заклинательства
-        класса; `число=True` — с числом в любом случае (блок источника, у которого строка чисел своя). `б` — `_боевое`.
+        особенности (раса, черта) со своей характеристикой, у вещи со своей строкой чисел или у героя без
+        заклинательства класса (`_own_number_row`); одно правило у карточки и у блока источника (`_source_strike`,
+        слово игрока 20.11). `б` — `_боевое`.
         """
-        return strike_props(self.refs, б, self._own_number_row(откуда) if число is None else число)
+        return strike_props(self.refs, б, self._own_number_row(откуда))
 
     def _доступные(self):
         """
@@ -112,7 +114,8 @@ class ЛистЗаклинаний:
 
     def _по_уровням(self, ячейки, мод, уровень, rows):
         """
-        Карточки уровней блока «Заклинания»: доступные заклинания и каждый уровень ячеек. У карточки 1-го круга и
+        Карточки уровней блока «Заклинания»: доступные заклинания и каждый круг до высшего с ячейками (общими или
+        договора: у колдуна 3 — 1-й и 2-й, хоть ячеек 1-го нет). У карточки 1-го круга и
         выше — `prepare` (`_card_prepare`): подготовлена ли она каждым готовящим классом, который может её подготовить
         или у которого она всегда подготовлена; стол рисует карточки без подготовки ни одним классом плотным блоком
         ниже. `rows` — строки «Заклинательства» (`_заклинательство`).
@@ -126,7 +129,8 @@ class ЛистЗаклинаний:
         усиление = key_label(self.refs.fields['spells'], 'higher_levels', self.refs.records.get)
         усиление = усиление[:1].upper() + усиление[1:]
         out = []
-        for n in sorted(set(range(1, len([k for k in ячейки if k]) + 1)) | set(по)):
+        # круги до высшего с ячейками (`top_circle`): у колдуна 3 ячейки только 2-го круга — карточки 1-го и 2-го
+        for n in sorted(set(range(1, top_circle(ячейки) + 1)) | set(по)):
             lv = {'level': n, 'title': 'Заговоры (0 ур.)'} if n == 0 else {'level': n}
             lv['spells'] = []
             for x in sorted(по.get(n, []), key=lambda x: ключ(self.refs.title(x))):
@@ -161,7 +165,8 @@ class ЛистЗаклинаний:
         строки `spellprops.prop_rows` — с ключом свойства) — наложение, когда (у реакции, `reaction_when`), атака и
         спасбросок, дистанция, длительность, материал (`material`), цели, урон и лечение; описание и «На больших
         уровнях» (`усиление` — подпись ключа `higher_levels`, одна на лист) — `text`, стол прячет его под «текст»; таблицы записи — `tables`. `откуда` — источник:
-        не заклинательство класса — меткой («Тайны магии», «Домен жизни»); оно же — `of` карточки: по нему бой находит
+        не заклинательство класса — подписью `source` («Тайны магии», «Домен жизни», `_card_source`; у героя нескольких
+        классов-заклинателей — и класс), не от характеристики класса — меткой «от ХАР»; оно же — `of` карточки: по нему бой находит
         строку чисел «Заклинательства», когда способ не назван (заговор, обычный путь). `preparable` — {запись
         заклинательства: что этот класс может подготовить} (`_preparable`): у них способ ячейкой класса есть всегда
         (`_от_класса`).
@@ -169,11 +174,12 @@ class ЛистЗаклинаний:
         магии», без «М» за ци у «Техники тени». У заклинания с двумя и более источниками (`_card_sources`: «Адское
         возмездие» тифлинга-колдуна — от расы и от класса) — `blocks`, по блоку на источник (`_block`): что у
         источников расходится — наложение и восстановление, метка времени, компоненты, дистанция и материал по его
-        способу, урон и лечение на его ячейке, «Цели» (`_targets_props`), если у источников расходятся, числа
-        (характеристика, СЛ, атака — из строки «Заклинательства» источника по `of`, `rows`), если строки у источников
-        разные; общее (то, в чём способы всех источников сходятся, длительность, «Цели», одинаковые у всех источников,
-        текст, `casts`) — у карточки один раз; метка времени карточки — затраты всех
-        источников через «или».
+        способу, урон и лечение на его ячейке, «Цели» (`_targets_props`), если у источников расходятся, атака и
+        спасбросок (`_source_strike`: числа из строки «Заклинательства» источника по `of`, `rows`, а пишется число по
+        правилу карточки одного источника — только у своей строки чисел), если у источников они расходятся; «от ХАР»
+        вещи — если строки чисел у источников разные; общее (то, в чём способы всех источников сходятся, длительность,
+        «Цели», атака и спасбросок, одинаковые у всех источников, текст, `casts`) — у карточки один раз; метка времени карточки — затраты всех
+        источников через «или»; у блоков — ключ показа `same` (`_mark_same`), подписи `source` у такой карточки нет.
         """
         rec = self.refs.records[x]
         способы = self._способы(x, rec, откуда, мод, уровень, preparable)
@@ -190,7 +196,7 @@ class ЛистЗаклинаний:
             props = self._casting_props(как, откуда, способы) + ([('reaction', when)] if when else []) \
                 + self._бросок(б, откуда)
             tail = self._targets_props(x, rec, откуда) + self._damage_props(x, rec, б, откуда, мод)
-            source_tags, blocks = self._source_tags(откуда), []
+            source_tags, source, blocks = self._ability_tags(откуда), self._card_source(откуда), []
         else:
             ways = {s: self._source_way(x, s) for s in sources}
             fights = {s: self._боевое(x, s, мод, self._мб(), уровень) for s in sources}
@@ -199,13 +205,17 @@ class ЛистЗаклинаний:
             cast = cast_label(self.refs, self._union([self._way_costs(rec, ways[s]) for s in sources]))
             numbers = {s: self._row_numbers(s, rows) for s in sources}
             differ = any(n != numbers[sources[0]] for n in numbers.values())
-            props = ([('reaction', when)] if when else []) + ([] if differ else self._бросок(б, откуда))
+            strikes = {s: self._source_strike(s, fights[s], numbers[s]) for s in sources}
+            одна_атака = all(v == strikes[sources[0]] for v in strikes.values())
+            props = ([('reaction', when)] if when else []) + (strikes[sources[0]] if одна_атака else [])
             targets = {s: self._targets_props(x, rec, s) for s in sources}
             одни_цели = all(t == targets[sources[0]] for t in targets.values())
-            tail, source_tags = targets[sources[0]] if одни_цели else [], []
-            blocks = [self._block(x, rec, s, мод, способы, numbers[s] if differ else None, ways[s], fights[s],
-                                  self._view_props(views[s], common), [] if одни_цели else targets[s])
-                      for s in sources]
+            tail, source_tags, source = targets[sources[0]] if одни_цели else [], [], None
+            blocks = self._mark_same([
+                self._block(x, rec, s, мод, способы, numbers[s] if differ else None, ways[s], fights[s],
+                            self._view_props(views[s], common), [] if одна_атака else strikes[s],
+                            [] if одни_цели else targets[s])
+                for s in sources])
         tags = common['letters'] + ([RITUAL] if rec.get('ritual') else []) + source_tags
         if x in self.доп_список and откуда in [r for r, _sc, _с in self.колдовство] \
                 and self.record_class(откуда) == self.record_class(self.доп_список[x]):
@@ -227,6 +237,8 @@ class ЛистЗаклинаний:
                                             to_html(rec['higher_levels']))
         out = {'name': self.refs.title(x), 'of': откуда, 'cast': cast, 'tags': tags,
                'props': prop_rows(props), 'text': текст}
+        if source:
+            out['source'] = source
         if blocks:
             out['blocks'] = blocks
         if способы:

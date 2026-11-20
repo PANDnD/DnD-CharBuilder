@@ -48,6 +48,7 @@ from .gearrow import hands_of, magic_item_of, merged_weapon, property_flag, weap
 from .slots import руки as сколько_рук
 from .refs import CRIT_RULE
 from .sheet_html import to_html
+from .spellprops import prop_row
 
 
 def виды_режима(режим, дальнобойное, метательное, одной_рукой, двуручное=False):
@@ -421,7 +422,7 @@ class Атаки:
         """
         d, w = ор.d, ор.w
         атака, урон_строки = self._атака_урон(ор, мб, доп=доп, хвост=хвост)
-        props = [{'k': 'Атака', 'v': атака}, {'k': 'Урон', 'v': урон_строки if d else '—'}]
+        props = [prop_row('attack', атака), prop_row('damage', урон_строки if d else '—')]
         if w.get('versatile') and 'двумя руками' in режимы:
             props.append({'k': 'Двумя руками',
                           'v': self._атака_урон(ор, мб, 'двумя руками', кость=w['versatile'], доп=доп, хвост=хвост)[1]})
@@ -527,8 +528,8 @@ class Атаки:
         d = row['damage']
         кость = self._кость_строки(d)
         вид = вид_урона(self.refs.records.get, d['type'])
-        props = [{'k': 'Атака', 'v': знак(м + мастерство(row.get('proficient'), мб))},
-                 {'k': 'Урон', 'v': урон(кость, м, вид, [])}]
+        props = [prop_row('attack', знак(м + мастерство(row.get('proficient'), мб))),
+                 prop_row('damage', урон(кость, м, вид, []))]
         if row.get('range'):
             props.append({'k': 'Дальность', 'v': дальность(self.refs, row['range'])})
         if row.get('note'):

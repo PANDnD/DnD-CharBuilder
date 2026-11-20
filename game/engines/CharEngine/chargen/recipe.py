@@ -41,6 +41,17 @@ def hero_order(recipe):
     return recipe_order(class_levels(recipe), recipe.get('order'))[0]
 
 
+def hp_rolls(recipe, level):
+    """
+    Выброшенное на кости хитов по уровням героя 1…`level` — поле рецепта `hp_rolls` (`[i]` — уровень героя `i + 1`, как
+    у `order`; без модификатора Телосложения), ровно `level` значений: поля нет, оно `null` или короче — None (уровень
+    средним), длиннее — обрезано. Без проверки значений (её делает сборка, `Лист.level_rolls`). Одно приведение на
+    хиты листа и повышение (`levelup.raised`, `levelup.review`): нет поля и хвост из `null` — одно и то же.
+    """
+    rolls = recipe.get('hp_rolls')
+    return ((list(rolls) if isinstance(rolls, list) else []) + [None] * level)[:level]
+
+
 def class_levels(recipe):
     """Классы рецепта с уровнями: [(класс, уровень)], уровень — от 1 до 20 (класс без уровня — 1)."""
     return [(k.get('class'), max(1, min(20, int(k.get('level') or 1)))) for k in recipe.get('classes') or []]
@@ -62,12 +73,20 @@ def classes_of(recipe):
             for k in recipe.get('classes') or [] if k.get('class')]
 
 
-def classes_line(refs, recipe):
+def classes_line(refs, recipe, part=None):
     """
     Классы рецепта строкой (`classes_text`). Одна на подзаголовок листа (`sheet._лист_шапка`), строку «Класс»
     биографии (`personality`) и ответ сборки сервера конструктора (`classes_line`: сводка и печать страницы).
+    `part` — часть для шапки печати героя нескольких классов: `first` — первый класс без подкласса («Колдун 4 ур.»:
+    клетка «класс», подкласс — своей клеткой; `first_class_line` сервера), `rest` — без первого (строка
+    «Мультикласс: …», `other_classes_line`; у одного класса — '').
     """
-    return classes_text(classes_of(recipe), refs.title)
+    classes = classes_of(recipe)
+    if part == 'first':
+        classes = [(kk, None, n) for kk, _pp, n in classes[:1]]
+    elif part == 'rest':
+        classes = classes[1:]
+    return classes_text(classes, refs.title)
 
 
 class Рецепт:
@@ -143,10 +162,9 @@ class Рецепт:
         """
         Шкала уровней героя (`level_order`) — до расы и предыстории: черта, взятая ими (вариант человека), и числа
         расы видят итоговый уровень героя. Порядок — поле рецепта `order` (`levelscale.recipe_order`: неверный —
-        ошибки и порядок по умолчанию); у двух классов и больше без `order` — открытый выбор «порядок уровней» (как
-        нет расы), лист — по умолчанию (классы подряд), этот порядок — в `default` выбора (страница принимает его в
-        рецепт). Класс без записи или вне книг рецепта — ошибка, его уровней в
-        шкале нет; уровень класса вне 1–20 — ошибка, к краю.
+        ошибки и порядок по умолчанию); без `order` — порядок по умолчанию (классы подряд, с первого), молча, без
+        выбора (слово игрока 20.11): `order` пишет повышение (`levelup.raised`) — порядок, как повышали. Класс без
+        записи или вне книг рецепта — ошибка, его уровней в шкале нет; уровень класса вне 1–20 — ошибка, к краю.
         """
         found = set()
         for k in классы:
@@ -159,9 +177,6 @@ class Рецепт:
         order, faults = recipe_order(class_levels(self.r), self.r.get('order'))
         self.ошибки += faults
         self.level_order = [cls for cls in order if cls in found]
-        if len(классы) > 1 and self.r.get('order') is None:
-            self.открыто.append({'path': 'order', 'title': 'порядок уровней', 'kind': 'order',
-                                 'default': list(self.level_order)})
 
     def _class_events(self, кл, ур, подкласс):
         """

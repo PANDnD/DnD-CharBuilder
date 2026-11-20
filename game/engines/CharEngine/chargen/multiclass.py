@@ -6,6 +6,8 @@
 """
 from .abilities import ability_titles
 from .kinds import class_head
+from .levelscale import hero_level_at
+from .refs import RefError
 
 # Поля `build` головы класса, которые класс, взятый не первым, даёт сверх `build.multiclass`: кость хитов и пометки к
 # строкам владений («не из металла» друида). Прочие поля головы (спасброски, владения, выбор навыков, стартовое
@@ -16,6 +18,18 @@ SECOND_CLASS_FIELDS = ('hit_die', 'marks')
 FIRST_CLASS_FIELDS = ('saves', 'armor', 'weapons', 'tools', 'choices', 'equipment', 'multiclass')
 # Место `build.multiclass` в `build` класса — часть пути выборов: `"Плут#multiclass/choices/0"`.
 MULTICLASS_ROOT = 'multiclass/'
+
+
+def requires_by_ability(rows):
+    """
+    Строки требований мультикласса (`Multiclass._requirement_rows`) → {характеристика: [{class, min, any, ok, have}]}:
+    форма `class_requires` сборки и `requires` кандидата `class_offers` — состояние требований героя, не форма данных
+    `build.multiclass.requires`.
+    """
+    out = {}
+    for row in rows:
+        out.setdefault(row['ability'], []).append({k: v for k, v in row.items() if k != 'ability'})
+    return out
 
 
 class Multiclass:
@@ -33,57 +47,105 @@ class Multiclass:
 
     def _check_multiclass_requires(self, n, cls):
         """
-        Требования к характеристикам при взятии класса `cls` на уровне героя `n` (`_multiclass_faults` классов героя к
-        этому уровню, новый среди них). Не выполнено — ошибка сборки с классом и характеристиками; класс всё равно взят:
-        лист собирается. Путь `order/<i>` — и когда `order` в рецепте нет (порядок по умолчанию): так и сказано.
+        Требования к характеристикам при взятии класса `cls` на уровне героя `n` (`_multiclass_faults` строк классов героя
+        к этому уровню, новый среди них). Не выполнено — ошибка сборки с классом и характеристиками; класс всё равно
+        взят: лист собирается. Путь `order/<i>` — место в порядке уровней, и когда `order` в рецепте нет (классы подряд).
         """
-        default = '' if 'order' in self.r else ' (порядок по умолчанию — `order` в рецепте нет)'
-        for fault in self._multiclass_faults(n, self.hero_classes(n)):
-            self.ошибки.append('order/%d: «%s» на %d уровне героя — %s%s' % (n - 1, cls, n, fault, default))
+        for fault in self._multiclass_faults(self._entry_rows(n, self.hero_classes(n))):
+            self.ошибки.append('order/%d: «%s» на %d уровне героя — %s' % (n - 1, cls, n, fault))
 
-    def _multiclass_faults(self, n, classes):
+    def _entry_rows(self, n, classes):
         """
-        Невыполненные требования к характеристикам при взятии нового класса на уровне героя `n` (PHB, гл. 6):
-        `build.multiclass.requires` каждого из классов `classes` (классы героя и новый) — на значениях с прибавками до
-        него (журнал не позже `n − 1`; вещи не в счёт). → [«требование «Плут»: Ловкость 13, у героя 12»]. Одна фраза на
-        ошибку сборки (`_check_multiclass_requires`) и причину в списке классов страницы (`class_offers`).
+        Строки требований (`_requirement_rows`) классов `classes` (классы героя и новый) при взятии нового класса на
+        уровне героя `n` (PHB, гл. 6: требования всех классов героя и нового) — по порядку `classes`.
         """
-        out = []
-        for other in classes:
-            req = (self.refs.build(other).get('multiclass') or {}).get('requires') or {}
-            if not self._выполнено(req, None, n - 1):
-                out.append('требование «%s»: %s' % (other, self._requires_words(req, n - 1)))
-        return out
+        return [row for cls in classes for row in self._requirement_rows(cls, n)]
 
-    def class_offers(self):
+    def _multiclass_faults(self, rows):
         """
-        Классы, которые герой может взять следующим уровнем впервые, — для страницы конструктора («+ уровень»): головы
-        классов книг рецепта (тем же отбором, что каталог сервера), ещё не взятые. → [{id, why, unchecked}]: `why` —
-        невыполненные требования (`_multiclass_faults` на уровне героя + 1: классов героя и нового) через «; » или None;
-        `unchecked` — характеристик в рецепте нет, требования проверит сборка ошибкой `order/…`. Ещё уровень взятого
-        класса — без требований, его здесь нет. Без класса или на 20 уровне героя — пусто.
+        Невыполненные требования к характеристикам строками `rows` (`_entry_rows`): класс, у которого есть строка с `ok`
+        False. → [«требование «Плут»: Ловкость 13, у героя 12»]. Одна фраза на ошибку сборки
+        (`_check_multiclass_requires`) и причину в списке классов страницы (`class_offers`).
+        """
+        by_class = {}
+        for row in rows:
+            by_class.setdefault(row['class'], []).append(row)
+        return ['требование «%s»: %s' % (cls, self._requirement_words(own))
+                for cls, own in by_class.items() if any(row['ok'] is False for row in own)]
+
+    def class_requires(self):
+        """
+        Требования мультикласса классов героя для страницы (шаг «Характеристики») — {характеристика: [{class, min, any,
+        ok, have}]} (`requires_by_ability` строк `_requirement_rows`), классы — по порядку первого взятия. Класс, взятый
+        не первым, — на уровне героя своего 1-го уровня; первый — на уровне взятия второго класса (там его проверяет
+        сборка; значения потом только растут). Герой одного класса — {}: требования мультикласса к нему не относятся.
+        """
+        classes = self.hero_classes()
+        if len(classes) < 2:
+            return {}
+        entry = {cls: hero_level_at(self.level_order, cls, 1) for cls in classes[1:]}
+        entry[classes[0]] = entry[classes[1]]
+        return requires_by_ability(row for cls in classes for row in self._requirement_rows(cls, entry[cls]))
+
+    def _requirement_rows(self, cls, n):
+        """
+        Требование к характеристикам класса `cls` (`build.multiclass.requires`) при взятии нового класса на уровне героя
+        `n` — строками, одна на характеристику: {ability, class, min, any, ok, have}. Значения — с прибавками до этого
+        уровня (журнал не позже `n − 1`, `_ability_value`). `any` — характеристики группы «или» (воин: Сила или
+        Ловкость) или None. `ok` у «и» — эта характеристика (`_ability_faults`), у «или» — вся группа (`_выполнено`);
+        характеристик в рецепте нет — `ok` и `have` None. Ключ требования не `abilities` (или группа `any` из
+        `abilities`) — RefError: строками его не проверить, молча выполненным он не считается.
+        """
+        req = (self.refs.build(cls).get('multiclass') or {}).get('requires') or {}
+        unknown = sorted(set(req) - {'any' if 'any' in req else 'abilities'}
+                         | {k for part in req.get('any') or [] for k in part if k != 'abilities'})
+        if unknown:
+            raise RefError('«%s»: в build.multiclass.requires ключ %s — требование мультикласса знает только '
+                           '`abilities` и `any` из `abilities`' % (cls, ', '.join(unknown)))
+        parts = req.get('any') or [req]
+        group = [a for part in parts for a in part.get('abilities') or {}] if 'any' in req else None
+        checked = self.база is not None
+        whole = self._выполнено(req, None, n - 1) if checked and group else None
+        rows = []
+        for part in parts:
+            for a, need in (part.get('abilities') or {}).items():
+                ok = (whole if group else not self._ability_faults({a: need}, None, n - 1)) if checked else None
+                rows.append({'ability': a, 'class': cls, 'min': need, 'any': group, 'ok': ok,
+                             'have': self._ability_value(a, None, n - 1) if checked else None})
+        return rows
+
+    def class_offers(self, books=None):
+        """
+        Классы, которые герой может взять следующим уровнем впервые, — для страницы конструктора («+ Класс»): головы
+        классов книг `books` (без них — книг рецепта; тем же отбором, что каталог сервера), ещё не взятые. `books` —
+        повышение уровня: книги рецепта уровнем выше (`levelup.offers`). → [{id, why, unchecked, requires}]:
+        строки требований (`_entry_rows`) на уровне героя + 1 — классов героя и нового; `why` — невыполненные из них
+        (`_multiclass_faults`) через «; » или None; `requires` — те же строки формы `class_requires` ({характеристика:
+        [{class, min, any, ok, have}]}, `requires_by_ability`), и у выполненных; `unchecked` — характеристик в рецепте
+        нет, требования проверит сборка ошибкой `order/…`. Ещё уровень взятого класса — без требований, его здесь нет.
+        Без класса или на 20 уровне героя — пусто.
         """
         n = self.hero_level()
         if not n or n >= 20:
             return []
         taken = self.hero_classes()
+        books = self.books if books is None else books
         out = []
         for rid, rec in self.refs.records.items():
             if (self.refs.file.get(rid) != 'classes' or not rec.get('build') or not class_head(rid, rec)
-                    or rid in taken or self.refs.hidden(rid, self.books)):
+                    or rid in taken or self.refs.hidden(rid, books)):
                 continue
-            faults = self._multiclass_faults(n + 1, taken + [rid])
-            out.append({'id': rid, 'why': '; '.join(faults) or None, 'unchecked': self.база is None})
+            rows = self._entry_rows(n + 1, taken + [rid])
+            out.append({'id': rid, 'why': '; '.join(self._multiclass_faults(rows)) or None,
+                        'unchecked': self.база is None, 'requires': requires_by_ability(rows)})
         return out
 
-    def _requires_words(self, req, level):
+    def _requirement_words(self, rows):
         """
-        Невыполненное требование к характеристикам `req` на уровне героя `level` словами: «Ловкость 13, у героя 12»;
-        «или» (`any`) — через «или».
+        Невыполненное требование строками `_requirement_rows` одного класса словами: «Ловкость 13, у героя 12»;
+        у «и» — невыполненные характеристики через «, », у «или» (`any`) — через «или».
         """
         titles = ability_titles(self.refs)
-        words = []
-        for part in req.get('any') or [req]:
-            faults = self._ability_faults(part.get('abilities'), None, level)
-            words.append(', '.join('%s %d, у героя %d' % (titles[a], need, have) for a, need, have in faults))
-        return ' или '.join(w for w in words if w)
+        words = ['%s %d, у героя %d' % (titles[row['ability']], row['min'], row['have'])
+                 for row in rows if row['ok'] is False]
+        return (' или ' if rows[0]['any'] else ', ').join(words)

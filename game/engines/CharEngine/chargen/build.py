@@ -191,7 +191,9 @@ def build(recipe, refs=None, items=None, offers=False):
     снаряжение листа — он сам (копиями, таблицы — из записей), а не стартовый набор; КД и строки атаки — по нему
     (повышение уровня готового героя, страница конструктора); КД — по надетым, а если отметок `worn` нет ни у
     одной (лист до них), — по лучшему, как у нового героя. Пустой список — снаряжения нет. `offers` — в итоге и
-    `class_offers`: проход по головам классов справочника нужен только странице конструктора (сервер, `/api/build`).
+    `class_offers`: проход по головам классов справочника нужен только странице конструктора (сервер, `/api/build`) и
+    повышению уровня; True — классы книг рецепта, список книг — классы этих книг (повышение: книги рецепта уровнем выше,
+    `levelup.offers`).
 
     {'sheet': пять блоков листа, 'choices': все выборы героя с ответами (value),
     'open': несделанные, 'errors': ошибки, 'notes': заметки,
@@ -206,18 +208,22 @@ def build(recipe, refs=None, items=None, offers=False):
     проверено, lifted — что сняли умения}],
     'kit': доли стартового набора по выборам (`kit_shares`) — по ним сервер конструктора ведёт список при смене
     набора,
-    'class_offers' (с `offers`): классы, которые можно взять следующим уровнем впервые, и почему нельзя
-    (`Multiclass.class_offers`)}.
-    У выбора записи — `class` (класс героя записи-источника, `choices._откуда`); открытый «порядок уровней»
-    (`kind: order`) — с `default`, порядком, по которому собран лист.
+    'class_requires': требования мультикласса классов героя к характеристикам {характеристика: [{class, min, any, ok,
+    have}]}, у одного класса — {} (`Multiclass.class_requires`),
+    'level_dice': кость хитов каждого уровня героя [«к10», …], `[i]` — уровень `i + 1`, как у поля `hp_rolls` (у класса
+    без кости — None; `Лист.level_dice`): ячейки броска хитов страницы,
+    'class_offers' (с `offers`): классы, которые можно взять следующим уровнем впервые, почему нельзя и требования той
+    же формы (`Multiclass.class_offers`)}.
+    У выбора записи — `class` (класс героя записи-источника, `choices._откуда`).
     """
     с, лист = assembled(recipe, refs, items)
     return {'sheet': лист, 'choices': с.все, 'open': с.открыто, 'errors': с.ошибки,
             'notes': с.заметки, 'stale': с.устарело, 'given': с.given_before,
             'worn': [v['name'] for v in с.боевые if v.get('worn')],
             'proficiencies': {k: list(v) for k, v in с.владения.items()},
-            'attunement': с.условия_настройки, 'kit': с.kit_shares(),
-            **({'class_offers': с.class_offers()} if offers else {})}
+            'attunement': с.условия_настройки, 'kit': с.kit_shares(), 'class_requires': с.class_requires(),
+            'level_dice': с.level_dice(),
+            **({'class_offers': с.class_offers(None if offers is True else offers)} if offers else {})}
 
 
 def build_without_stale(recipe, refs, given=False, offers=False):

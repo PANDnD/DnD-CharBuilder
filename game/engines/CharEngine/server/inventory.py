@@ -67,7 +67,8 @@ def tips(r, items):
     основы (урон, КД), за ней плашка записи («КД 16 · КД +1»), и подсказка основы последним абзацем: «Основа —
     Кольчуга: …»; основа доспеха без недостатков (`armor_no_drawbacks`: «Мифрильный доспех») — без требования Силы и
     помехи Скрытности (`info.item`). Заклинание в свитке или татуировке (`ref.spell`) — абзацем перед подсказкой
-    записи: «Заклинание — Огненный шар: 3 круг, воплощение: …» (`info.brief`). `count` — «×N» строки. Своё описание —
+    записи: «Заклинание — Огненный шар: 3 круг, воплощение: …» (`info.brief` целиком: подсказка страницы не режется,
+    длинная прокручивается). `count` — «×N» строки. Своё описание —
     текстом (`sheet_html.from_html`): в листе оно разметкой.
     """
     out = []
@@ -78,7 +79,7 @@ def tips(r, items):
         base = (info.item(r, of, no_drawbacks=bool(r.build(ref["id"]).get("armor_no_drawbacks")))
                 if of in r.records else {"short": "", "tip": ""})
         spell = (x.get("ref") or {}).get("spell")
-        parts = (from_html(own_part(r, x)[0]), spell and "Заклинание — %s: %s" % (spell, info.brief(r, spell)),
+        parts = (from_html(own_part(r, x)[0]), spell and "Заклинание — %s: %s" % (spell, info.brief(r, spell, None)),
                  about["tip"], base["tip"] and "Основа — %s: %s" % (of, base["tip"]))
         out.append({"short": " · ".join(s for s in (base["short"], about["short"]) if s),
                     "tip": "\n\n".join(t for t in parts if t), "count": вещь_листа(x)[1]})

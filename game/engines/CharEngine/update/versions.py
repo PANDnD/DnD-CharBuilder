@@ -16,8 +16,9 @@ from http.client import HTTPException
 from urllib.request import urlopen
 
 VERSION_FILE = 'version.json'
+REPO_URL = 'https://github.com/PANDnD/DnD-CharBuilder'   # страница проекта: её открывает медальон лаунчера
 RAW_URL = 'https://raw.githubusercontent.com/PANDnD/DnD-CharBuilder/main/version.json'
-ZIP_URL = 'https://github.com/PANDnD/DnD-CharBuilder/archive/refs/heads/main.zip'
+ZIP_URL = REPO_URL + '/archive/refs/heads/main.zip'
 MAX_DOWNLOAD = 200 * 1024 * 1024
 MAX_VERSION_BYTES = 4096
 BUILT_FORMAT = '%Y-%m-%dT%H:%M:%SZ'

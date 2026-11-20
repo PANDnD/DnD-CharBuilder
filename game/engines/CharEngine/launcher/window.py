@@ -96,13 +96,16 @@ class Window:
     # --- интерфейс -------------------------------------------------------------------------
 
     def build(self):
-        """Холст под масштаб экрана: фон, медальон, полоса сервера, кнопки, строка сообщения, сборка."""
+        """
+        Холст под масштаб экрана: фон, медальон (кнопка без рамки — открывает страницу проекта на GitHub), полоса
+        сервера, кнопки, строка сообщения, сборка.
+        """
         L = layout
         root = self.root
         scale = L.pick_scale(root.winfo_fpixels("1i"), (root.winfo_screenwidth(), root.winfo_screenheight()))
         s = self.scene = Scene(root, ART, scale)
         s.picture("background", 0, 0)
-        s.picture("logo", L.LOGO.x, L.LOGO.y)
+        ArtButton(s, L.LOGO, lambda: self.browse(versions.REPO_URL), icon="logo")
         s.picture("band", L.BAND.x, L.BAND.y)
         mid = L.BAND.y + L.BAND.h / 2
         self.dot = s.picture("dot_stopped", L.STATUS_DOT.x, L.STATUS_DOT.y)

@@ -64,21 +64,35 @@ class SpellCards:
             out += [x for x in xs if x not in out]
         return out
 
-    def _source_tags(self, откуда):
+    def _card_source(self, откуда, block=False):
         """
-        Метки источника у заклинания: не заклинательство класса — его название («Тайны магии», «Магия дроу
-        (дроу)»), не от характеристики класса при классе-заклинателе — «от МДР»; заклинательство класса у героя
-        нескольких классов-заклинателей — название класса («Жрец»): его строка «Заклинательства».
+        Подпись источника (`source`, стол — рамочкой у названия) карточки одного источника или блока (`block`): не
+        заклинательство класса — его название («Тайны магии», «Магия дроу (дроу)»); заклинательство класса у героя
+        нескольких классов-заклинателей и у блока — название класса («Жрец»): его строка «Заклинательства»; у карточки
+        героя одного класса — None.
         """
-        out = []
         if откуда not in [rid for rid, _sc, _с in self.колдовство]:
-            out.append(self._чьё_заклинание(откуда))
-        elif len(self.колдовство) > 1:
-            out.append(self.refs.title(self.record_class(откуда)))
+            return self._чьё_заклинание(откуда)
+        return self.refs.title(self.record_class(откуда)) if block or len(self.колдовство) > 1 else None
+
+    def _ability_tags(self, откуда):
+        """Метка карточки одного источника: не от характеристики класса при классе-заклинателе — «от МДР»; иначе []."""
         своя = self._не_от_класса(откуда) if self.колдовство else None
-        if своя:
-            out.append('от ' + подписи_характеристик(self.refs)[своя])
-        return out
+        return ['от ' + подписи_характеристик(self.refs)[своя]] if своя else []
+
+    @staticmethod
+    def _mark_same(blocks):
+        """
+        Ключ показа блоков карточки (`same`): номер первого блока с той же меткой времени (`cast`), метками (`tags`) и
+        свойствами (`props`); источник (`of`, `title`, `source`) в ключ не входит. Стол (`spellView`, `spellways.js`)
+        сливает блоки с одним ключом среди источников, у которых заклинание подготовлено (у неподготовленного блока
+        на столе нет — его рамочка у названия зачёркнута); остался один — карточка без блоков. Только показ: бой
+        читает блоки по `of` и заголовку, как прежде.
+        """
+        looks = [(b['cast'], b['tags'], b['props']) for b in blocks]
+        for b, look in zip(blocks, looks):
+            b['same'] = looks.index(look)
+        return blocks
 
     def _casting_props(self, как, откуда, способы):
         """
@@ -147,7 +161,8 @@ class SpellCards:
         """
         Свойство «Цели» заклинания из источника `откуда` (`mech.targets`; решения чата 2, Б1, шаг 3): на его ячейке
         (`_ячейка`: особенность «как заклинание N уровня») — итог (`upcast.at_slot`), ячейкой героя — с ростом словами
-        формы; словами показа словаря (`spellprops.targets_words`: «3», «сколько угодно: да»). Целей у записи нет — [].
+        формы; словами для игрока (`spellprops.targets_words`: «3 существа», «сколько угодно существ»). Целей у записи
+        нет — [].
         """
         targets = (rec.get('mech') or {}).get('targets')
         if not isinstance(targets, dict):
@@ -190,21 +205,33 @@ class SpellCards:
         row = next((r for r in rows if s in (r.get('of') or [])), None)
         return {k: row.get(k) for k in ('ability', 'dc', 'attackMod')} if row else None
 
-    def _block(self, x, rec, s, мод, способы, numbers, как, б, own, targets):
+    def _source_strike(self, s, б, numbers):
         """
-        Блок источника `s` карточки с несколькими источниками: {of, title, cast, tags, props}. `как` — способ источника
-        (`_source_way`), `б` — его `_боевое`, `own` — его своё против общего карточки (`_view_props`: буквы компонентов,
-        дистанция, материал). `cast` — метка времени по способу источника; `tags` — его буквы компонентов и, если строки
-        чисел у источников разные (`numbers` — строка источника), «от ХАР»; `props` — его наложение (`_casting_props`:
+        Атака и спасбросок источника `s` карточки с несколькими источниками — по правилу карточки одного источника
+        (`_бросок`: число только у своей строки «Заклинательства», `_own_number_row`; слово игрока 20.11), числа — из его
+        строки (`numbers`, `_row_numbers`); строки нет — его `_боевое` `б` как есть.
+        """
+        return self._бросок(dict(б, bonus=int(numbers['attackMod']), dc=numbers['dc']) if numbers else б, s)
+
+    def _block(self, x, rec, s, мод, способы, numbers, как, б, own, strike, targets):
+        """
+        Блок источника `s` карточки с несколькими источниками: {of, title, source, cast, tags, props}. `как` — способ
+        источника (`_source_way`), `б` — его `_боевое`, `own` — его своё против общего карточки (`_view_props`: буквы
+        компонентов, дистанция, материал). `source` — подпись источника для стола (`_card_source`: у класса — «Колдун»);
+        `cast` — метка времени по способу источника; `tags` — его буквы компонентов и «от ХАР»: у расы или черты — по
+        правилу карточки одного источника (`_ability_tags`: не от характеристики класса), у вещи — характеристика её
+        строки чисел (`numbers`), если строки у источников разные, у класса метки нет — её даёт класс, и блоки двух
+        классов с одними числами совпадают, `same` (слово игрока 20.11); `props` — его наложение (`_casting_props`:
         «или ячейкой заклинаний» у `or_slot` — по его способам: ячейка черты — его способ рядом с ячейкой класса),
-        дистанция и материал, атака и спасбросок с его числами, «Цели» на его ячейке (`targets` — его `_targets_props`,
-        [], если у всех источников цели одни: тогда они у карточки), урон и лечение на его ячейке (`_damage_props`).
+        дистанция и материал, атака и спасбросок (`strike` — его `_source_strike`: число только у своей строки чисел;
+        [], если у всех источников они одни: тогда они у карточки), «Цели» на его ячейке (`targets` — его
+        `_targets_props`, [], если у всех источников цели одни), урон и лечение на его ячейке (`_damage_props`).
         """
         letters, view_props = own
-        tags, props = list(letters), self._casting_props(как, s, [w for w in способы if w['of'] == s]) + view_props
-        if numbers:
-            tags += ['от ' + подписи_характеристик(self.refs)[numbers['ability']]] if numbers['ability'] else []
-            props += self._бросок(dict(б, bonus=int(numbers['attackMod']), dc=numbers['dc']), s, число=True)
-        props += targets + self._damage_props(x, rec, б, s, мод)
-        return {'of': s, 'title': self._чьё_заклинание(s), 'cast': cast_label(self.refs, self._way_costs(rec, как)),
-                'tags': tags, 'props': prop_rows(props)}
+        tags = list(letters) + self._ability_tags(s)
+        if numbers and numbers['ability'] and s in self.item_spells:
+            tags.append('от ' + подписи_характеристик(self.refs)[numbers['ability']])
+        props = self._casting_props(как, s, [w for w in способы if w['of'] == s]) + view_props + strike + targets \
+            + self._damage_props(x, rec, б, s, мод)
+        return {'of': s, 'title': self._чьё_заклинание(s), 'source': self._card_source(s, block=True),
+                'cast': cast_label(self.refs, self._way_costs(rec, как)), 'tags': tags, 'props': prop_rows(props)}
