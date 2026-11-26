@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Лист героя: расходуемые ресурсы — строки `resources` и ячейки заклинаний (`_лист_ресурсы`), строка ресурса и её
-название, добавки восстановления (`regain`), ресурс героя по id и единица затраты (`_ресурс_героя`, `_единица`,
-`_затрата`). Методы примеси зовут другие разделы листа через `Сборка`.
+Лист героя: расходуемые ресурсы — строки `resources` и ячейки заклинаний (`_sheet_resources`), строка ресурса и её
+название, добавки восстановления (`regain`), ресурс героя по id и единица затраты (`_hero_resource`, `_unit`,
+`_spend`). Методы примеси зовут другие разделы листа через `Builder`.
 """
 from . import spending
-from .common import на_уровне
+from .common import at_level
 from .hitdice import HIT_DICE, hit_dice_row
-from .refs import PACT_SLOT, SLOT_BLOCKS, regain_replaces, resource_title
+from .refbuild import regain_replaces, resource_title
+from .refcosts import PACT_SLOT, SLOT_BLOCKS
 
 
 def _slot_levels(slots):
@@ -16,7 +17,7 @@ def _slot_levels(slots):
 
 
 class SheetResources:
-    def _лист_ресурсы(self, s, мод, мб):
+    def _sheet_resources(self, s, modifier, pb):
         """
         Расходуемые ресурсы (`resources`): ресурсы умений с ростом по уровню, ресурсы магических вещей
         снаряжения (`_item_resources`: заряды; `_item_part_resources`: свои счётчики свойств — раз до рассвета на
@@ -30,62 +31,62 @@ class SheetResources:
         """
         refs = self.refs
         # ресурсы: умений, вещей, кости хитов и вдохновение из бланка
-        бланк_рес = {x['id']: x for x in s['resources']}
-        рес = []
-        for rid, res in self.ресурсы:
+        blank_resources = {x['id']: x for x in s['resources']}
+        resource_rows = []
+        for rid, res in self.resources:
             # рост по уровню класса записи (`progression`, `sheet_axis_level`); `unlimited` — с этого уровня не ресурс
             # (Архидруид: «Дикий облик» без ограничения)
-            рост = на_уровне(res.get('progression'), self.sheet_axis_level(rid))
-            if рост.get('unlimited'):
+            progression = at_level(res.get('progression'), self.sheet_axis_level(rid))
+            if progression.get('unlimited'):
                 continue
-            всего = self._own_total(rid, res, мод, мб)
+            total_count = self._own_total(rid, res, modifier, pb)
             # прибавленные к запасу (`adds_to`: кость «Воинского адепта» у мастера) — его единицы сверху
-            всего += sum(self._число(x, мод, мб, r) for r, x in self.pool_adds.get(res['id'], []))
-            кость, восст = рост.get('die', res.get('die')), рост.get('restore', res['restore'])
-            имя = self._resource_name(rid, res)
-            рес.append(self._resource_row(res['id'], '%s (%s)' % (имя, кость) if кость else имя, res, всего, восст,
+            total_count += sum(self._number(x, modifier, pb, r) for r, x in self.pool_adds.get(res['id'], []))
+            die, restore = progression.get('die', res.get('die')), progression.get('restore', res['restore'])
+            res_name = self._resource_name(rid, res)
+            resource_rows.append(self._resource_row(res['id'], '%s (%s)' % (res_name, die) if die else res_name, res, total_count, restore,
                                           rid))
         # заряды вещей и свои счётчики их свойств (по копиям): всего — той же формулой, что у умения; когда
         # восстанавливаются — своей записью (у ресурса вещи кода может не быть: отдых его не возвращает)
         for sid, name, res, _item, rid, _v in self._item_resources() + self._item_part_resources():
-            рес.append(self._resource_row(sid, name, res, self._число(res, мод, мб, rid), res.get('restore'), rid))
+            resource_rows.append(self._resource_row(sid, name, res, self._number(res, modifier, pb, rid), res.get('restore'), rid))
         self._stock_notes()
         # кости хитов — частями по виду кости уровней героя (`hitdice.hit_dice_row`); ячейки — по уровню героя
-        уровень = self.sheet_axis_level()
-        кости = hit_dice_row(refs, бланк_рес[HIT_DICE], [d for d in self.level_dice() if d])
-        рес += [кости, бланк_рес['inspiration']]
-        s['resources'] = рес
+        level = self.sheet_axis_level()
+        dice = hit_dice_row(refs, blank_resources[HIT_DICE], [x['die'] for x in self.levels if x['die']])
+        resource_rows += [dice, blank_resources['inspiration']]
+        s['resources'] = resource_rows
         # общие ячейки (`common_slots`) — блок бланка с его сроком; нет — без блока
-        общие = self.common_slots(уровень)
-        if any(общие):
+        common = self.common_slots(level)
+        if any(common):
             s['spellSlots'] = dict(s['spellSlots'], **refs.restore_fields(s['spellSlots']['restore']),
-                                   levels=_slot_levels(общие))
+                                   levels=_slot_levels(common))
         else:
             s.pop('spellSlots', None)
         # ячейки договора колдуна (`pact_slots`) — свой блок той же формы: название и срок — таблицы магии договора
-        договор = self.pact_slots(уровень)
-        if any(договор):
-            табл = refs.build(self._pact_caster(уровень)[1]['slots'])
-            s[SLOT_BLOCKS[PACT_SLOT]] = {'title': табл['slots_name'], **refs.restore_fields(табл['slots_restore']),
-                              'levels': _slot_levels(договор)}
-        return self.hero_slots(уровень)
+        pact = self.pact_slots(level)
+        if any(pact):
+            table = refs.build(self._pact_caster(level)[1]['slots'])
+            s[SLOT_BLOCKS[PACT_SLOT]] = {'title': table['slots_name'], **refs.restore_fields(table['slots_restore']),
+                              'levels': _slot_levels(pact)}
+        return self.hero_slots(level)
 
-    def _own_total(self, rid, res, мод, мб):
+    def _own_total(self, rid, res, modifier, pb):
         """
         Свой запас ресурса умения `res` записи `rid`, без прибавленных к нему (`pool_adds`): ступень роста по уровню оси
         записи (`progression`, `sheet_axis_level`), иначе числом (`total`), по модификатору характеристики (`total_mod`,
-        не меньше 1: Вдохновение барда), от уровня (`level_part`: Магическая защита) — одна формула `_число`. Одно число у
+        не меньше 1: Вдохновение барда), от уровня (`level_part`: Магическая защита) — одна формула `_number`. Одно число у
         строки листа и у выбора лучшего из «не складывается» (`sources._join_no_stack`).
         """
-        рост = на_уровне(res.get('progression'), self.sheet_axis_level(rid))
-        return рост.get('total', self._число(res, мод, мб, rid))
+        progression = at_level(res.get('progression'), self.sheet_axis_level(rid))
+        return progression.get('total', self._number(res, modifier, pb, rid))
 
     def _resource_row(self, sid, name, res, total, restore, rid):
         """
         Строка ресурса листа: id `sid`, название, вид (`kind: counter` — число с кнопками −/+, как запас хитов
         «Наложения рук», иначе кружки), полный запас `total`, когда восстанавливается — код `restore` действующей
         ступени и подпись, при `dawn` — и сколько на рассвете: замена `build.regain` записи `rid`, которая даёт ресурс
-        (`refs.regain_replaces`), — на ступени с тем же кодом (`refs.restore_fields`); `ref` — id записи `rid`, что даёт
+        (`refbuild.regain_replaces`), — на ступени с тем же кодом (`refs.restore_fields`); `ref` — id записи `rid`, что даёт
         ресурс (бой по нему находит запись вещи — её цену, копию под `<id>_N`, переименованную героем). Одна строка у
         ресурса умения и вещи. Добавки — `_regain_rows`.
         """
@@ -101,7 +102,7 @@ class SheetResources:
     def _resource_name(self, rid, res):
         """
         Название ресурса героя в листе: своё (`name`), иначе заголовок записи, которая его даёт, с подписью свойства
-        (`refs.resource_title`).
+        (`refbuild.resource_title`).
         """
         return resource_title(res, self.refs.title(rid))
 
@@ -109,7 +110,7 @@ class SheetResources:
         """
         Событие, которым умение героя восполняет ресурс (`build.regain`: «Совершенство» — 4 ци при броске инициативы,
         если не осталось), — элементом списка `regain` у строки ресурса листа (`_regain_entry`; бой восполняет по нему в
-        `combat add`). Кроме замены (`refs.regain_replaces`: свой ресурс записи в событие его кода восстановления) — её
+        `combat add`). Кроме замены (`refbuild.regain_replaces`: свой ресурс записи в событие его кода восстановления) — её
         берёт строка (`_resource_row`), на ступени с другим кодом её нет. `resource` — id (список — первый: что
         восполнять; запас из разных источников — одна строка, `adds_to`). Умения — из готового листа: заменённые и
         скрытые не в счёт. Строки ресурса у героя нет — ничего.
@@ -144,31 +145,31 @@ class SheetResources:
         elif (e.get('amount') or 0) > (rows[old].get('amount') or 0):
             rows[old] = e
 
-    def _ресурс_героя(self, ids):
+    def _hero_resource(self, ids):
         """
         Ресурс героя по id или списку id по порядку — первый, что есть у героя: (источник,
         `build.resource`), нет ни одного — (None, {}). Одно правило для затраты `spend.resource`
         и кости `die.resource`: один запас из разных источников (кости превосходства).
         """
-        return next(((r, res) for i in spending.ids(ids) for r, res in self.ресурсы if res['id'] == i), (None, {}))
+        return next(((r, res) for i in spending.ids(ids) for r, res in self.resources if res['id'] == i), (None, {}))
 
-    def _единица(self, spend, ресурс=None):
+    def _unit(self, spend, resource=None):
         """
         Единица затраты `build.spend`: `unit` ресурса героя, иначе его название в листе
-        («за 1 Совет предков» — ресурс без своего имени); ресурса у героя нет — id. `ресурс` — (id записи,
-        `build.resource`) уже известного ресурса (заряды вещи, `_траты_вещей`), иначе — по `spend.resource`
-        (`_ресурс_героя`).
+        («за 1 Совет предков» — ресурс без своего имени); ресурса у героя нет — id. `resource` — (id записи,
+        `build.resource`) уже известного ресурса (заряды вещи, `_item_spends`), иначе — по `spend.resource`
+        (`_hero_resource`).
         """
-        rid, res = ресурс or self._ресурс_героя(spend['resource'])
+        rid, res = resource or self._hero_resource(spend['resource'])
         if res.get('unit'):
             return res['unit']
         if rid:
             return self._resource_name(rid, res)
         return spending.ids(spend['resource'])[0]
 
-    def _затрата(self, spend, потолок=None, ресурс=None):
+    def _spend(self, spend, ceiling=None, resource=None):
         """
         `build.spend` → «2 ци», «1 кость превосходства», «1–3 ци»: цена строкой (`spending.words`) в единице героя
-        (`_единица`, `ресурс` — её); `потолок` — рост цены способов заклинания («Кто тратит»: «2–4 ци»).
+        (`_unit`, `resource` — её); `ceiling` — рост цены способов заклинания («Кто тратит»: «2–4 ци»).
         """
-        return spending.words(spend, self._единица(spend, ресурс), потолок)
+        return spending.words(spend, self._unit(spend, resource), ceiling)

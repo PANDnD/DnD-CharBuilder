@@ -29,15 +29,13 @@ ART = start.ROOT / "launcher" / "art"
 ERROR_LOG = start.ROOT / "launcher.log"
 POLL_MS = 2000
 PUMP_MS = 100
-VERSION_COLOR = "#bea078"
-MESSAGE_COLOR = "#e0cfae"
-LOOK = {state.Status.RUNNING: "running", state.Status.STOPPED: "stopped",  # цвет и точка: layout.STATUS_COLORS
+LOOK = {state.Status.RUNNING: "running", state.Status.STOPPED: "idle",  # цвет и точка: layout.STATUS_COLORS
         state.Status.FOREIGN: "other", state.Status.TAKEN: "other"}
-SHORT = {state.Status.RUNNING: "работает", state.Status.STOPPED: "остановлен",  # полное — строкой сообщения
-         state.Status.FOREIGN: "чужой", state.Status.TAKEN: "порт занят"}
 MENU_RESTART = "Перезапустить сервер"
 MENU_LOG = "Журнал сервера"
 MENU_UNINSTALL = "Удалить конструктор…"
+MENU_GITHUB = "Из GitHub"
+MENU_ZIP = "Из ZIP-архива…"
 DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR = 34, 35, 36
 
 
@@ -98,7 +96,7 @@ class Window:
     def build(self):
         """
         Холст под масштаб экрана: фон, медальон (кнопка без рамки — открывает страницу проекта на GitHub), полоса
-        сервера, кнопки, строка сообщения, сборка.
+        состояния, кнопки, полоса сообщения, большая кнопка, сборка.
         """
         L = layout
         root = self.root
@@ -108,32 +106,45 @@ class Window:
         ArtButton(s, L.LOGO, lambda: self.browse(versions.REPO_URL), icon="logo")
         s.picture("band", L.BAND.x, L.BAND.y)
         mid = L.BAND.y + L.BAND.h / 2
-        self.dot = s.picture("dot_stopped", L.STATUS_DOT.x, L.STATUS_DOT.y)
-        s.text(L.STATUS_TEXT, mid, "Сервер:", L.TEXT_PX)
-        self.state_text = s.text(L.STATUS_TEXT + s.measure("Сервер: ")(L.TEXT_PX), mid, "…", L.TEXT_PX)
+        self.dot = s.picture("dot_idle", L.STATUS_DOT.x, L.STATUS_DOT.y)
+        s.text(L.STATUS_TEXT, mid, L.STATUS_LABEL, L.TEXT_PX, family=L.PLAIN_FONT)
+        self.state_text = s.text(L.STATUS_TEXT + s.measure(L.STATUS_LABEL + " ", L.PLAIN_FONT)(L.TEXT_PX), mid, "…",
+                                 L.TEXT_PX, family=L.PLAIN_FONT)
         st = L.STOP
         self.stop_btn = ArtButton(s, st, self.stop_server, "button_small", "icon_stop",
                                   (st.x + L.STOP_ICON_X, st.y + (st.h - L.STOP_ICON) / 2),
                                   L.LABELS["stop"], (st.x + L.STOP_TEXT_X, st.y + st.h / 2))
-        commands = {"levelup": self.levelup, "folder": self.open_heroes,
-                    "github": self.update_github, "zip": self.update_zip}
-        self.grid = {name: ArtButton(s, pl, commands[name], "button", f"icon_{name}",
-                                     (pl.x + L.GRID_ICON_X, pl.y + (pl.h - L.GRID_ICON) / 2),
-                                     L.LABELS[name], (pl.x + L.GRID_TEXT_X, pl.y + pl.h / 2))
-                     for name, pl in L.GRID.items()}
+        self.levelup_btn = self.column_button("levelup", self.levelup)
+        up = L.BUTTONS["update"]
+        self.update_btn = self.column_button(
+            "update", self.choose_update, mark="icon_caret",
+            mark_at=(up.x + up.w - L.CARET_RIGHT - L.CARET, up.y + (up.h - L.CARET) / 2))
+        self.update_menu = self.build_update_menu()
+        mb, mg = L.MESSAGE_BAND, L.MESSAGE
+        self.message_band = s.picture("band_message", mb.x, mb.y)
+        self.message = s.text(mg.x + mg.w / 2, mg.y + mg.h / 2, "", L.TEXT_PX, fill=hex_color(L.MESSAGE_COLOR),
+                              anchor="center", width=mg.w, family=L.PLAIN_FONT, justify="center")
         m = L.MAIN
-        px, icon_x, text_x = L.main_label(s.measure(L.LABELS["main"]))
+        self.main_label = L.LABELS["main"]
+        px, icon_x, text_x = L.main_label(s.measure(self.main_label))
         self.main_btn = ArtButton(s, m, self.open_constructor, "button_main", "icon_play",
                                   (icon_x, m.y + (m.h - L.MAIN_ICON) / 2),
-                                  L.LABELS["main"], (text_x, m.y + m.h / 2), px)
+                                  self.main_label, (text_x, m.y + m.h / 2), px)
         ArtButton(s, L.SETTINGS, self.settings, icon="icon_settings")
         self.menu = self.build_menu()
-        mg = L.MESSAGE
-        self.message = s.text(mg.x, mg.y + mg.h / 2, "", L.SMALL_PX, fill=MESSAGE_COLOR, width=mg.w)
-        s.text(*L.VERSION, self.version_text(), L.SMALL_PX, fill=VERSION_COLOR, anchor="e")
+        s.text(*L.VERSION, self.version_text(), L.SMALL_PX, fill=hex_color(L.VERSION_COLOR), anchor="e",
+               family=L.PLAIN_FONT, justify="right")
+        self.tell("")
         self.show_status(self.status)
         if not self.installation:
             self.tell(updating.NOT_INSTALLED)
+
+    def column_button(self, name, command, **mark):
+        """Кнопка столбика под строкой состояния: рамка, иконка слева, подпись."""
+        L, pl = layout, layout.BUTTONS[name]
+        return ArtButton(self.scene, pl, command, "button", f"icon_{name}",
+                         (pl.x + L.BUTTON_ICON_X, pl.y + (pl.h - L.BUTTON_ICON) / 2),
+                         L.LABELS[name], (pl.x + L.BUTTON_TEXT_X, pl.y + pl.h / 2), **mark)
 
     def build_menu(self):
         """Меню шестерёнки: реже нужные дела."""
@@ -144,40 +155,63 @@ class Window:
         menu.add_command(label=MENU_UNINSTALL, command=self.uninstall)
         return menu
 
+    def build_update_menu(self):
+        """Список кнопки «Обновить»: откуда брать обновление."""
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label=MENU_GITHUB, command=self.update_github)
+        menu.add_command(label=MENU_ZIP, command=self.update_zip)
+        return menu
+
     def settings(self):
         self.menu.tk_popup(*self.root.winfo_pointerxy())
 
+    def choose_update(self):
+        """Список открывается под кнопкой «Обновить», по её левому краю."""
+        up, c = layout.BUTTONS["update"], self.scene.canvas
+        self.update_menu.tk_popup(c.winfo_rootx() + self.scene.p(up.x), c.winfo_rooty() + self.scene.p(up.y + up.h))
+
     def version_text(self):
         version = versions.read_installed(self.root_dir) if self.installation else None
-        return f"сборка {updating.day(version)}" if version else ""
+        return f"сборка\n{updating.day(version)}" if version else ""
 
     def refresh_buttons(self):
         """Кнопки и меню по состоянию: во время действия и закрытия заблокировано всё."""
         free = not (self.busy or self.closing)
         running = free and self.status is state.Status.RUNNING
         installed = free and self.installation
-        for b in (self.main_btn, self.grid["levelup"], self.grid["folder"]):
+        for b in (self.main_btn, self.levelup_btn):
             b.set_enabled(free)
-        for b in (self.grid["github"], self.grid["zip"]):
-            b.set_enabled(installed)
+        self.update_btn.set_enabled(installed)
         self.stop_btn.set_enabled(running)
         for label, on in ((MENU_RESTART, running), (MENU_LOG, free), (MENU_UNINSTALL, installed)):
             self.menu.entryconfigure(label, state="normal" if on else "disabled")
 
     def show_status(self, status):
-        """Точка и слово в полосе сервера; чужой порт — полным текстом в строке сообщения."""
+        """
+        Точка и слово в полосе состояния; чужой порт — полным текстом в строке сообщения. Запущенный
+        конструктор большая кнопка не запускает, а открывает — так и называется.
+        """
         changed = status is not self.status
         self.status = status
         look = LOOK[status]
         self.scene.canvas.itemconfigure(self.dot, image=self.scene.image(f"dot_{look}"))
-        self.scene.set_text(self.state_text, SHORT[status], hex_color(layout.STATUS_COLORS[look]))
+        self.scene.set_text(self.state_text, layout.STATUS_WORDS[status.name.lower()],
+                            hex_color(layout.STATUS_COLORS[look]))  # полное — строкой сообщения
+        label = layout.LABELS["main_running" if status is state.Status.RUNNING else "main"]
+        if label != self.main_label:
+            self.main_label = label
+            self.main_btn.relabel(label, *layout.main_label(self.scene.measure(label)))
         if changed and look == "other":
-            self.tell(f"Сервер: {status.value}.")
+            self.tell(f"{status.value[:1].upper()}{status.value[1:]}.")
         self.refresh_buttons()
 
     def tell(self, line):
-        """Последнее сообщение — одной строкой под кнопками (ход обновления, ошибки, «Отменено»)."""
-        self.scene.set_text(self.message, text=line)
+        """
+        Последнее сообщение — по центру окна над большой кнопкой (ход обновления, ошибки, «Отменено»); тёмная
+        полоса под ним видна, пока сообщение есть. Длиннее двух строк — хвост отрезается.
+        """
+        self.scene.fit_text(self.message, line, layout.MESSAGE.h)
+        self.scene.canvas.itemconfigure(self.message_band, state="normal" if line else "hidden")
 
     # --- потоки ----------------------------------------------------------------------------
 
@@ -288,9 +322,6 @@ class Window:
     def open_log(self):
         self.run(lambda say: state.open_path(start.LOG_FILE, say))
 
-    def open_heroes(self):
-        self.run(lambda say: state.open_path(state.heroes_folder(), say))
-
     def ask(self, offer):
         return messagebox.askyesno(TITLE, offer.text, icon="warning" if offer.warning else "question")
 
@@ -337,7 +368,7 @@ class Window:
 
     def announce(self, version):
         self.tell(f"Доступна новая версия ({updating.day(version)}).")
-        self.grid["github"].set_label(layout.NEW_VERSION_MARK + layout.LABELS["github"])
+        self.update_btn.set_label(layout.NEW_VERSION_MARK + layout.LABELS["update"])
 
     # --- закрытие --------------------------------------------------------------------------
 

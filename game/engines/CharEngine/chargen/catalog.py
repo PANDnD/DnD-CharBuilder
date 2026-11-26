@@ -2,8 +2,8 @@
 """
 Окно «Добавить вещь» конструктора (шаг 7.9в): что можно положить в снаряжение героя (`entries`), поля фильтров каждой
 записи — готовыми значениями (страница только сравнивает их с выбранным), подписи значений (`filters`) и подходит ли
-вещь герою (`fits` — одно правило, его зовёт сервер; страница не считает). Описания вещей для подсказок, названия
-новой вещи на основе и заклинания, которые можно записать в свиток или татуировку, — отдельно (`texts`): от героя
+вещь герою (`fits` — одно правило, его зовёт сервер; страница не считает). Описания вещей для подсказок, столбцы
+таблицы (что это, цена, вес), названия новой вещи на основе и заклинания, которые можно записать в свиток или татуировку, — отдельно (`texts`): от героя
 не зависят.
 
 В окне: снаряжение разделов-вещей (`GEAR_SECTIONS`) с ценой без записей-групп («Воинское рукопашное оружие»), вещи
@@ -19,10 +19,10 @@ import re
 
 from . import info, kinds
 from .build import assembled
-from .gearrow import is_weapon
+from .gearrow import is_weapon, table_cell
 from .itemref import base_options, default_name, held_spell_level, spell_options, stock_roll
-from .refs import BOOKS
-from .slots import GEAR_FILES, TOOLS_FILE, found_resources, kind_label, magic_build, место
+from .refs import BOOKS, COINS
+from .slots import GEAR_FILES, TOOLS_FILE, found_resources, kind_label, kit_contents, magic_build, place_of
 
 # Разделы `equipment.json`, записи которых (с ценой) — вещи сумки; еда, товары, постой, пропитание — нет.
 GEAR_SECTIONS = ('снаряжение', 'оружие', 'доспехи', 'наборы')
@@ -30,14 +30,20 @@ GEAR_SECTIONS = ('снаряжение', 'оружие', 'доспехи', 'на
 # Временно: пока данные держат вещи приключений в «пояснениях»; уйдёт с переносом их в «снаряжение» (7.9в, замечено 3).
 ADVENTURE_SECTION = 'пояснения'
 BASIC_BOOK = 'PHB'
-# Начало строки `unchecked` условия настройки с условием словами (`items._условие_настройки`): у пометки окна — «решает
+# Начало строки `unchecked` условия настройки с условием словами (`items._attune_condition`): у пометки окна — «решает
 # мастер: …» вместо него.
 UNCHECKED_HEAD = 'проверь сам: '
-# Подписи полей фильтров окна (заголовки выпадающих списков).
-FILTER_TITLES = {'kind': 'Тип', 'rarity': 'Редкость', 'attunement': 'Настройка', 'slot': 'Место на теле',
+# Подписи полей фильтров окна (заголовки выпадающих списков; `section` страница ставит разделами, `kind` — видами раздела).
+FILTER_TITLES = {'section': 'Тип', 'kind': 'Вид', 'rarity': 'Редкость', 'attunement': 'Настройка', 'slot': 'Место на теле',
                  'properties': 'Свойства оружия', 'damage': 'Урон', 'armor': 'Доспех', 'book': 'Источник'}
 ATTUNEMENT = {'none': 'не нужна', 'needed': 'нужна', 'requires': 'с условием'}
 ARMOR = {'stealth': 'помеха Скрытности', 'strength': 'требует Силы'}
+# Разделы окна по порядку (`_sections`): магическое оружие — и в «Оружии», и в «Магических предметах».
+SECTIONS = {'weapon': 'оружие', 'armor': 'доспехи и щиты', 'gear': 'снаряжение', 'ammo': 'боеприпасы',
+            'tools': 'инструменты', 'kits': 'наборы', 'potions': 'зелья и свитки', 'magic': 'магические предметы'}
+# Вид DMG магического предмета → раздел окна кроме «магических».
+MAGIC_SECTIONS = {'weapon': 'weapon', 'armor': 'armor', 'potion': 'potions', 'scroll': 'potions'}
+AMMO_SLOT = 'ammo'   # место боеприпасов: код словаря `slot` («наготове»)
 NO_SLOT = 'none'   # вещь без места на теле: код словаря `slot` («без места»)
 # Редкость вещи не из справочника магических предметов (снаряжение, инструменты): своё значение фильтра «Редкость»,
 # первым; в перечне `form.rarity` его нет («обычный» — редкость `common` магического предмета).
@@ -60,8 +66,7 @@ def _variants(refs):
 
 
 def book(refs, rid):
-    """Книга записи вещи — первый код её `source` («PHB, глава 5 …» — PHB, «DMG, глава 7 …» — DMG, «PHB; XGE гл. 2» —
-    PHB)."""
+    """Книга записи вещи — первый код её `source` («PHB, XGE» — PHB)."""
     return re.split(r'[\s,;]+', str((refs.records.get(rid) or {}).get('source') or '').strip())[0]
 
 
@@ -123,6 +128,24 @@ def _kind(refs, rid):
     return rec.get('category') or refs.section.get(rid)
 
 
+def _sections(refs, rid, slot):
+    """Разделы окна записи `rid` с местом `slot` (`SECTIONS`): боеприпасы — по месту, оружие, доспехи, зелья и свитки —
+    по записи или виду DMG, наборы — по составу; магический предмет — ещё `magic`."""
+    rec = refs.records[rid]
+    if refs.file[rid] == 'magic-items':
+        own = 'ammo' if slot == AMMO_SLOT else MAGIC_SECTIONS.get(rec['magic_category'])
+        return [own, 'magic'] if own else ['magic']
+    if refs.file[rid] == TOOLS_FILE:
+        return ['tools']
+    if slot == AMMO_SLOT:
+        return ['ammo']
+    if is_weapon(rec):
+        return ['weapon']
+    if kinds.is_armor(rec, refs.build(rid)):
+        return ['armor']
+    return ['kits' if kit_contents(refs, rid) else 'gear']
+
+
 def _attunement(refs, rid):
     rec = refs.records[rid]
     if not rec.get('attunement'):
@@ -131,13 +154,13 @@ def _attunement(refs, rid):
 
 
 def _slot(refs, rid, bases):
-    """Место на теле (`slots.место`); у магического оружия и доспеха на любой основе — место основ («в руках»,
+    """Место на теле (`slots.place_of`); у магического оружия и доспеха на любой основе — место основ («в руках»,
     «доспех»), если у всех одно; инструменты и вещи без места — `NO_SLOT`."""
     if refs.file[rid] not in GEAR_FILES:
         return NO_SLOT
-    slot = место(refs, {'name': rid})
+    slot = place_of(refs, {'name': rid})
     if not slot and bases:
-        found = {место(refs, {'name': b}) for b in bases}
+        found = {place_of(refs, {'name': b}) for b in bases}
         slot = found.pop() if len(found) == 1 else None
     return slot or NO_SLOT
 
@@ -161,16 +184,17 @@ def _armor_fields(refs, bases):
 
 def entry(refs, rid, variants=()):
     """
-    Строка окна по записи `rid`: поля фильтров готовыми значениями — `kind`, `rarity` (коды; у вещи не из магических
-    предметов — `NONMAGICAL`), `attunement`, `slot`, `properties`, `damage`, `armor`, `book`; выбор основы `bases`
-    (`_options`) и разновидности `variants`; `file` — справочник; `stock` — поле «запас» (`_stock`).
+    Строка окна по записи `rid`: поля фильтров готовыми значениями — `section` (`_sections`), `kind`, `rarity` (коды; у
+    вещи не из магических предметов — `NONMAGICAL`), `attunement`, `slot`, `properties`, `damage`, `armor`, `book`; выбор
+    основы `bases` (`_options`) и разновидности `variants`; `file` — справочник; `stock` — поле «запас» (`_stock`).
     """
     rec, bases = refs.records[rid], _bases_of(refs, rid, variants)
     props, damage = _weapon_fields(refs, bases)
     rarity = list(rec.get('rarity') or []) if refs.file[rid] == 'magic-items' else list(NONMAGICAL)
-    return {'id': rid, 'file': refs.file[rid], 'kind': _kind(refs, rid), 'rarity': rarity,
-            'attunement': _attunement(refs, rid),
-            'slot': _slot(refs, rid, bases),
+    slot = _slot(refs, rid, bases)
+    return {'id': rid, 'file': refs.file[rid], 'section': _sections(refs, rid, slot), 'kind': _kind(refs, rid),
+            'rarity': rarity, 'attunement': _attunement(refs, rid),
+            'slot': slot,
             'properties': props, 'damage': damage, 'armor': _armor_fields(refs, bases), 'book': book(refs, rid),
             'bases': _options(refs, rid, variants),
             'variants': list(variants), 'stock': _stock(refs, rid, variants)}
@@ -227,10 +251,16 @@ def texts(refs, books):
     татуировки заклинания — `itemref.spell_options` по книгам: что можно в неё записать; окно выбирает заклинание из
     них, вещь — по нему). От героя не зависят: сервер отдаёт их отдельно от каталога (`/api/items/texts`), страница
     берёт один раз на набор книг, а каталог, который перечитывается на каждую пересборку, их не возит.
+    `lines` — {id строки: {what, price, weight}} — столбцы таблицы окна: что за вещь словами (`info.line`, у предмета на
+    одной основе — с её строкой), цена и вес книги; чего у записи нет — пусто. `coins` — монеты цены своей вещи [{id,
+    label}] по курсу записи «Монеты» (`server/inventory._own_words`).
     """
     rows = entries(refs, books)
     ids = [rid for x in rows for rid in (x['id'], *x['variants'])]
     return {'tips': {rid: info.item(refs, rid)['tip'] for rid in ids},
+            'lines': {x['id']: {'what': info.line(refs, x['id'], x['bases'].get('fixed')),
+                                **{k: table_cell(refs.records[x['id']], k) for k in ('price', 'weight')}} for x in rows},
+            'coins': [{'id': c['id'], 'label': c['label'].lower()} for c in refs.field(COINS, 'coins')],
             'names': {k: v for x in rows for k, v in _names(refs, x).items()},
             'spells': {rid: spell_options(refs, rid, books) for rid in ids if held_spell_level(refs, rid) is not None}}
 
@@ -240,10 +270,10 @@ def filters(refs, rows):
     Выпадающие списки окна: {поле: {'title', 'values': [{id, label}]}} — значения, которые есть у строк `rows`: у поля
     со словарём (редкость, настройка, доспех, место) — по его порядку, иначе по порядку первой встречи; подписи — из
     словарей справочника (вид DMG, редкость, место, вид урона), с заглавной. У редкости первым — «Не магическое»
-    (`NONMAGICAL`).
+    (`NONMAGICAL`). Разделы — по порядку `SECTIONS`.
     """
     slot = (refs.dictionary().get('slot') or {}).get('values') or {}
-    forms = {'kind': (refs.get('form.magic_category') or {}).get('values') or {},
+    forms = {'section': SECTIONS, 'kind': (refs.get('form.magic_category') or {}).get('values') or {},
              'rarity': dict(NONMAGICAL, **((refs.get('form.rarity') or {}).get('values') or {})),
              'attunement': ATTUNEMENT, 'armor': ARMOR,
              'slot': slot}
@@ -267,13 +297,13 @@ def _capital(text):
     return text[:1].upper() + text[1:]
 
 
-def fits(с, rid, variants=()):
+def fits(builder, rid, variants=()):
     """
-    Подходит ли вещь `rid` (у основы разновидностей — её `variants`) герою сборки `с` → {'hide': причина или None,
+    Подходит ли вещь `rid` (у основы разновидностей — её `variants`) герою сборки `builder` → {'hide': причина или None,
     'marks': [пометки], 'bases': {основа: причины}}. `hide` — переключатель «Подходит герою» прячет (снятый —
     показывает с причиной):
     - оружие, доспех, щит снаряжения без владения (`proficient_weapon`, `proficient_armor` — те же, что у листа);
-    - магический предмет с невыполненным условием настройки (`_условие_настройки`, `build.requires`); что сборка не
+    - магический предмет с невыполненным условием настройки (`_attune_condition`, `build.requires`); что сборка не
       проверяет (условие словами, мировоззрение не указано — его `unchecked`) — пометкой «решает мастер», не прячется;
     - магическое оружие, доспех, щит, у которого ни одна основа не подходит по владению.
     Нехватка Силы для доспеха (`strength_note`) — пометкой. У вещи с несколькими основами то и другое — у основы
@@ -281,16 +311,16 @@ def fits(с, rid, variants=()):
     свитки, боеприпасы, чудесные предметы без условия.
     """
     out = {'hide': None, 'marks': [], 'bases': {}}
-    refs = с.refs
+    refs = builder.refs
     if refs.file.get(rid) == 'magic-items':
-        у = с._условие_настройки(rid)
-        if у['refused']:
-            out['hide'] = 'настройка: %s' % у['refused']
-        out['marks'] += ['решает мастер: %s' % x.removeprefix(UNCHECKED_HEAD) for x in у['unchecked']]
-    магия, bases = _magic(refs, rid, variants), _bases_of(refs, rid, variants)
-    сила = с._значения()['str']
-    why = {b: _no_proficiency(с, b, магия) for b in bases}
-    weak = {b: с.strength_note(b, магия, сила)[0] for b in bases}
+        uu = builder._attune_condition(rid)
+        if uu['refused']:
+            out['hide'] = 'настройка: %s' % uu['refused']
+        out['marks'] += ['решает мастер: %s' % x.removeprefix(UNCHECKED_HEAD) for x in uu['unchecked']]
+    magic, bases = _magic(refs, rid, variants), _bases_of(refs, rid, variants)
+    strength = builder._values()['str']
+    why = {b: _no_proficiency(builder, b, magic) for b in bases}
+    weak = {b: builder.strength_note(b, magic, strength)[0] for b in bases}
     if len(bases) == 1:
         out['hide'] = out['hide'] or why[bases[0]]
         out['marks'] += [weak[bases[0]]] if weak[bases[0]] else []
@@ -301,14 +331,14 @@ def fits(с, rid, variants=()):
     return out
 
 
-def _no_proficiency(с, основа, магия):
-    """Почему герой не владеет основой `основа` (оружие, доспех, щит) или None; не оружие и не доспех — None."""
-    refs, rec = с.refs, с.refs.records.get(основа) or {}
+def _no_proficiency(builder, base_id, magic):
+    """Почему герой не владеет основой `base_id` (оружие, доспех, щит) или None; не оружие и не доспех — None."""
+    refs, rec = builder.refs, builder.refs.records.get(base_id) or {}
     if is_weapon(rec):
-        if с.proficient_weapon(rec, основа, магия.get('magic_weapon')):
+        if builder.proficient_weapon(rec, base_id, magic.get('magic_weapon')):
             return None
-    elif kinds.is_armor(rec, refs.build(основа)):
-        if с.proficient_armor(основа, магия):
+    elif kinds.is_armor(rec, refs.build(base_id)):
+        if builder.proficient_armor(base_id, magic):
             return None
     else:
         return None
@@ -320,8 +350,8 @@ def catalog(recipe, refs, items=None):
     Окно «Добавить вещь» для героя рецепта `recipe` с вещами `items`: одна сборка (`build.assembled`), строки окна
     (`entries` по книгам рецепта) с вердиктом `fit` (`fits`) и выпадающие списки (`filters`). → {entries, filters}.
     """
-    с, _лист = assembled(recipe, refs, items)
-    rows = entries(refs, с.books)
+    builder, _sheet = assembled(recipe, refs, items)
+    rows = entries(refs, builder.books)
     for x in rows:
-        x['fit'] = fits(с, x['id'], x['variants'])
+        x['fit'] = fits(builder, x['id'], x['variants'])
     return {'entries': rows, 'filters': filters(refs, rows)}

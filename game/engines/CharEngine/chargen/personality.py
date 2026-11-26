@@ -4,21 +4,26 @@
 биография» из рецепта (`bio`, `personality`).
 """
 
-from .common import слово
+from .common import word
 from .recipe import classes_line
 from .sheet_html import to_html
 
 
-# Личность героя (рецепт `personality`): ключ рецепта, он же роль таблицы предыстории (`role`), и
-# строка блока «Черты и биография» → «Характер и черты».
-ЛИЧНОСТЬ = (('traits', 'Черты характера'), ('ideal', 'Идеал'), ('bond', 'Привязанность'), ('flaw', 'Слабость'))
-EXTRA = 'extra'           # роль своей таблицы предыстории
+# Разделы блока «Черты и биография» — по `id` бланка (`system/templates/sheet/traits.json`, подписи — его): текст
+# рецепта (ключ `bio`), личность, строки о герое.
+PROSE = ('appearance', 'backstory')
+CHARACTER = 'personality'
+IDENTITY = 'identity'
+# Личность героя (рецепт `personality`): ключ рецепта, он же роль таблицы предыстории (`role`) и `id` строки раздела
+# `CHARACTER`.
+PERSONALITY = ('traits', 'ideal', 'bond', 'flaw')
+EXTRA = 'extra'           # роль своей таблицы предыстории; `id` её строки — с записью таблицы (`extra_row_id`)
 TRAITS = 'bg.traits'      # правило «черты характера»: сколько берётся — поле `count`
-# Биография (рецепт `bio`) — строки раздела «Раса, предыстория, мировоззрение» по порядку.
-# Строка размера героя в том же разделе (из одного счёта `given.size`); по ней размер героя берёт бой
-# (`dmlib.sheet.SheetCharacter.size`).
-SIZE_ROW = 'Размер'
-ВНЕШНОСТЬ = (('gender', 'Пол'), ('age', 'Возраст'), ('height', 'Рост'), ('weight', 'Вес'),
+# Строки раздела `IDENTITY` сверх бланка: (`id`, подпись). Размер героя (из одного счёта `given.size`) — по нему размер
+# берёт бой (`dmlib.sheet.SheetCharacter.size`); биография (рецепт `bio`, `id` — его ключ) — по порядку.
+SIZE = 'size'
+SIZE_ROW = (SIZE, 'Размер')
+APPEARANCE = (('gender', 'Пол'), ('age', 'Возраст'), ('height', 'Рост'), ('weight', 'Вес'),
              ('eyes', 'Глаза'), ('skin', 'Кожа'), ('hair', 'Волосы'))
 # Пол героя (рецепт `bio.gender`; слово игрока 13.11: пока два): значение рецепта → слово шапки листа после расы
 # («Полуорк (Мужчина) · Воин 5 ур.»). Список окна «Личность» — отсюда (`/api/catalog` → `genders`); подзаголовок с ним
@@ -26,55 +31,105 @@ SIZE_ROW = 'Размер'
 GENDERS = {'мужской': 'Мужчина', 'женский': 'Женщина'}
 IDEAL = 'bg.ideal'        # правило «идеал»: мировоззрения пометок — поле `alignment_groups`
 GROUPS = 'form.alignment_groups'     # подписи пометок идеала: слово заметки
+# Оси таблицы мировоззрений (`alignment_table`) группами мировоззрений, по порядку: строки, столбцы. Средняя — чего нет
+# в крайних: в `alignment_groups` она значит другое («хоть одна ось нейтральная», PHB)
+ALIGNMENT_AXES = {'rows': ('good', 'neutral', 'evil'), 'cols': ('lawful', 'neutral', 'chaotic')}
 
 
-def личность(refs, rid):
+def alignment_table(refs):
+    """
+    Мировоззрения таблицей три на три для страницы: ([{id, short, text, row, col}], {'rows'|'cols': [{id, title}]}).
+    Место записи — её группы правила «идеал» (`alignment_groups`), подписи осей — слова формы `GROUPS`.
+    """
+    groups = refs.field(IDEAL, 'alignment_groups')
+    titles = refs.field(GROUPS, 'values')
+
+    def place(rid, axis):
+        low, middle, high = ALIGNMENT_AXES[axis]
+        return next((g for g in (low, high) if rid in groups[g]), middle)
+
+    return ([{'id': rid, 'short': rec.get('abbr', ''), 'text': rec.get('text', ''),
+              'row': place(rid, 'rows'), 'col': place(rid, 'cols')} for rid, rec in refs.alignments()],
+            {axis: [{'id': g, 'title': titles[g]} for g in ids] for axis, ids in ALIGNMENT_AXES.items()})
+
+
+def personality(refs, rid):
     """
     Таблицы личности предыстории по роли (`role`): {'traits'|'ideal'|'bond'|'flaw': [строки],
     'extra': {title, rows} | None, 'ideal_alignments': [код пометки на строку идеала]} — «Амплуа»,
     «Специализация» и прочие свои таблицы предыстории; страница читает строки, сверка — коды.
-    Разновидность (гладиатор) — таблицами основы (`base`). Запись не из справочника предысторий —
+    Разновидность (гладиатор) — таблицами основы (`Refs.tables_owner`). Запись не из справочника предысторий —
     пустой словарь: об ошибке рецепта говорит сборка, здесь ролей у её таблиц нет.
     """
     if refs.file.get(rid) != 'backgrounds':
         return {}
-    out = {k: [] for k, _с in ЛИЧНОСТЬ}
+    out = {k: [] for k in PERSONALITY}
     out[EXTRA], out['ideal_alignments'] = None, []
     for t in refs.tables(rid):
-        строки = [row[1] for row in t['rows'] if len(row) > 1]
-        out[t['role']] = {'title': t['columns'][1], 'rows': строки} if t['role'] == EXTRA else строки
+        lines = [row[1] for row in t['rows'] if len(row) > 1]
+        out[t['role']] = {'title': t['columns'][1], 'rows': lines} if t['role'] == EXTRA else lines
         out['ideal_alignments'] += t.get('alignments') or []
     return out
 
 
-def _строки_идеала(идеал):
+def _ideal_lines(ideal):
     """Идеал рецепта — строками таблицы: список, как в блоке листа, и по строке текста, без пустых."""
-    значения = идеал if isinstance(идеал, list) else [идеал]
-    return [x.strip() for v in значения if v for x in str(v).split('\n') if x.strip()]
+    values = ideal if isinstance(ideal, list) else [ideal]
+    return [x.strip() for v in values if v for x in str(v).split('\n') if x.strip()]
 
 
-def тело(refs, race, subrace):
+def body(refs, race, subrace):
     """Таблица роста и веса (`build.height`): разновидности, иначе расы; нет — None."""
     return refs.build(subrace).get('height') if subrace and refs.build(subrace).get('height') \
         else (refs.build(race).get('height') if race else None)
 
 
-def рост_строкой(дюймы):
+def height_text(inches):
     """68 → «5 футов 8 дюймов (173 см)» — как в PHB."""
-    фт, дм = divmod(int(дюймы), 12)
-    части = ['%d %s' % (фт, слово(фт, ('фут', 'фута', 'футов')))] if фт else []
-    if дм:
-        части.append('%d %s' % (дм, слово(дм, ('дюйм', 'дюйма', 'дюймов'))))
-    return '%s (%d см)' % (' '.join(части), round(int(дюймы) * 2.54))
+    feet, inches_left = divmod(int(inches), 12)
+    parts = ['%d %s' % (feet, word(feet, ('фут', 'фута', 'футов')))] if feet else []
+    if inches_left:
+        parts.append('%d %s' % (inches_left, word(inches_left, ('дюйм', 'дюйма', 'дюймов'))))
+    return '%s (%d см)' % (' '.join(parts), round(int(inches) * 2.54))
 
 
-def вес_строкой(фунты):
+def weight_text(pounds):
     """146 → «146 фунтов (66 кг)»."""
-    return '%d %s (%d кг)' % (int(фунты), слово(фунты, ('фунт', 'фунта', 'фунтов')), round(int(фунты) * 0.4536))
+    return '%d %s (%d кг)' % (int(pounds), word(pounds, ('фунт', 'фунта', 'фунтов')), round(int(pounds) * 0.4536))
 
 
-class Биография:
-    def _биография(self, bl):
+# Рост и вес рецепта (`bio`): строка листа, наибольшее число и слова ошибки, когда там не оно. Предел — выше всего, что
+# бывает: по таблицам рас — до 98 дюймов и 496 фунтов, «Увеличение» — ещё вдвое и в восемь раз.
+MEASURES = {'height': (height_text, 1000, 'рост — числом дюймов'),
+            'weight': (weight_text, 10000, 'вес — числом фунтов')}
+
+
+def extra_row_id(refs, background):
+    """
+    `id` строки своей таблицы предыстории — с id записи таблицы («extra:Артист», у гладиатора тот же): таблица другой
+    предыстории — другая строка листа.
+    """
+    return '%s:%s' % (EXTRA, refs.tables_owner(background))
+
+
+def _identity_row(row, value):
+    """Строка раздела `IDENTITY` сверх бланка: `row` — (`id`, подпись)."""
+    return {'id': row[0], 'k': row[1], 'v': value}
+
+
+class Biography:
+    def _measure(self, k, v):
+        """
+        Рост или вес `k` рецепта строкой листа; не число (строка цифрами — тоже), меньше 1 или больше предела
+        (`MEASURES`) — ошибка и None.
+        """
+        text, most, need = MEASURES[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 1 <= v <= most:
+            self.fault('%s от 1 до %d, а не %r' % (need, most, v), 'bio/%s' % k, where='')
+            return None
+        return text(v)
+
+    def _biography(self, bl):
         """
         Блок «Черты и биография» из рецепта: «Внешность» и «Биография» — текстом (`bio.appearance`,
         `bio.backstory`), «Характер и черты» — черты характера, идеал, привязанность, слабость и
@@ -84,91 +139,82 @@ class Биография:
         (`sheet_html.to_html`).
         """
         r = self.r
-        био, лич = r.get('bio') or {}, r.get('personality') or {}
-        разделы = bl['traits'].get('sections') or []
-        for x in разделы:
-            if x.get('type') == 'prose' and x.get('title') in ('Внешность', 'Биография'):
-                текст = био.get('appearance' if x['title'] == 'Внешность' else 'backstory')
-                if текст:
-                    x['text'] = to_html(текст)
-            elif x.get('type') == 'list' and x.get('title') == 'Характер и черты':
-                self._характер(x, лич)
-        раздел = next((x for x in разделы if x.get('type') == 'kv'), None)
-        if not раздел:
-            return
-        знач = {'Раса': r.get('subrace') or r.get('race'),
-                'Класс': classes_line(self.refs, r),
-                'Предыстория': r.get('background'),
-                'Мировоззрение': r.get('alignment'),
-                'Языки': self.owned_text('languages', items=False)}
-        if self.size:
-            знач[SIZE_ROW] = self.refs.label('size', [], self.size)
-        for k, подпись in ВНЕШНОСТЬ:
-            v = био.get(k)
-            if k == 'height' and v:
-                v = рост_строкой(v)
-            elif k == 'weight' and v:
-                v = вес_строкой(v)
-            знач[подпись] = to_html(str(v).strip()) if v not in (None, '') else None
-        # строки бланка — всегда (прочерком), пол, возраст и прочее — только заполненные
-        items = [dict(i, v=знач[i['k']] or '—') if i.get('k') in знач else i for i in раздел['items']]
-        есть = {i.get('k') for i in items}
-        # «Размер» — сразу после «Расы» (слово игрока 17.10.2026), прочее новое — в конец
-        if знач.get(SIZE_ROW) and SIZE_ROW not in есть:
-            после = next((n + 1 for n, i in enumerate(items) if i.get('k') == 'Раса'), len(items))
-            items.insert(после, {'k': SIZE_ROW, 'v': знач[SIZE_ROW]})
-            есть.add(SIZE_ROW)
-        items += [{'k': k, 'v': v} for k, v in знач.items() if k not in есть and v]
-        раздел['items'] = items
+        bio = r.get('bio') or {}
+        sections = {x['id']: x for x in bl['traits']['sections']}
+        for k in PROSE:
+            if bio.get(k):
+                sections[k]['text'] = to_html(bio[k])
+        self._character(sections[CHARACTER], r.get('personality') or {})
+        val = {'race': to_html(r.get('subrace') or r.get('race')),
+               'class': to_html(classes_line(self.refs, r)),
+               'background': to_html(r.get('background')),
+               'alignment': to_html(r.get('alignment')),
+               'languages': self.owned_text('languages', items=False)}
+        # строки бланка — всегда (прочерком); «Размер» — сразу после «Расы» (слово игрока 17.10.2026)
+        items = []
+        for i in sections[IDENTITY]['items']:
+            items.append(dict(i, v=val[i['id']] or '—'))
+            if i['id'] == 'race' and self.size:
+                items.append(_identity_row(SIZE_ROW, self.refs.label('size', [], self.size)))
+        # пол, возраст и прочее — только заполненные, в конец
+        for row in APPEARANCE:
+            k, v = row[0], bio.get(row[0])
+            if k in MEASURES and v not in (None, ''):
+                v = self._measure(k, v)
+            v = to_html(str(v).strip()) if v not in (None, '') else None
+            if v:
+                items.append(_identity_row(row, v))
+        sections[IDENTITY]['items'] = items
 
-    def _характер(self, раздел, лич):
+    def _character(self, section, persona):
         """
         «Характер и черты»: строки бланка «Черты характера», «Идеал», «Привязанность», «Слабость» —
         из рецепта (черты — каждая с новой строки); своя таблица предыстории («Амплуа: Акробат»)
-        — строкой после слабости. Мировоззрение и сверка с ним идеала — `_сверка_идеала`.
+        — строкой после слабости. Мировоззрение и сверка с ним идеала — `_check_ideal`.
         """
-        знач = {}
-        for k, имя in ЛИЧНОСТЬ:
-            v = лич.get(k)
+        val = {}
+        for k in PERSONALITY:
+            v = persona.get(k)
             v = '\n'.join(x for x in v if x) if isinstance(v, list) else v
             if v:
-                знач[имя] = to_html(v)
-        items = [dict(i, text=знач[i['name']]) if i.get('name') in знач else i for i in раздел['items']]
-        есть = {i.get('name') for i in items}
-        items += [{'name': k, 'text': v} for k, v in знач.items() if k not in есть]
-        таблицы = личность(self.refs, self.r['background']) if self.r.get('background') else {}
-        своя = таблицы.get('extra')
-        if лич.get('extra') and своя:
-            после = next((n + 1 for n, i in enumerate(items) if i.get('name') == 'Слабость'), len(items))
-            items.insert(после, {'name': своя['title'], 'text': to_html(лич['extra'])})
-        раздел['items'] = items
-        traits = len([x for x in лич['traits'] if x]) if isinstance(лич.get('traits'), list) else 0
+                val[k] = to_html(v)
+        tables = personality(self.refs, self.r['background']) if self.r.get('background') else {}
+        own_ = tables.get(EXTRA)
+        items = []
+        for i in section['items']:
+            items.append(dict(i, text=val[i['id']]) if i['id'] in val else i)
+            if i['id'] == 'flaw' and persona.get(EXTRA) and own_:
+                items.append({'id': extra_row_id(self.refs, self.r['background']), 'name': own_['title'],
+                              'text': to_html(persona[EXTRA])})
+        section['items'] = items
+        traits = len([x for x in persona['traits'] if x]) if isinstance(persona.get('traits'), list) else 0
         allowed = self.refs.field(TRAITS, 'count')
         if traits > allowed:
-            self.заметки.append('черт характера %d — по PHB их %d' % (traits, allowed))
-        self._сверка_идеала(_строки_идеала(лич.get('ideal')), таблицы)
+            self.remarks.append('черт характера %d — по PHB их %d' % (traits, allowed))
+        self._check_ideal(_ideal_lines(persona.get('ideal')), tables)
 
-    def _сверка_идеала(self, идеалы, таблицы):
+    def _check_ideal(self, ideals, tables):
         """
-        Мировоззрение героя и его идеал. Мировоззрение указано, а не из справочника (`_мировоззрение`) —
+        Мировоззрение героя и его идеал. Мировоззрение указано, а не из справочника (`_alignment_ok`) —
         ошибка сборки со строкой рецепта и тем, что выбрать; сверять идеал не с чем. Идеал — заметками,
         не ошибкой: строка таблицы своей предыстории, группа пометки (`alignment_groups` правила) без
         мировоззрения героя — заметка («(Злой)» у законно-доброго); не строка таблицы (страница
-        разрешает дописывать) — заметка, что не сверен. `идеалы` — строки идеала героя, `таблицы` —
-        таблицы его предыстории (`личность`).
+        разрешает дописывать) — заметка, что не сверен. `ideals` — строки идеала героя, `tables` —
+        таблицы его предыстории (`personality`).
         """
-        мир = self.r.get('alignment')
-        if мир and not self._мировоззрение():
-            есть = ', '.join(x for x, _rec in self.refs.alignments())
-            self.ошибки.append('мировоззрение «%s» — нет в справочнике; выбрать одно из: %s' % (мир, есть))
+        alignment = self.r.get('alignment')
+        if alignment and not self._alignment_ok():
+            present = ', '.join(x for x, _rec in self.refs.alignments())
+            self.fault('«%s» — нет в справочнике; выбрать одно из: %s' % (alignment, present),
+                       'alignment', where='мировоззрение')
             return
-        строки = таблицы.get('ideal')
-        if not (мир and идеалы and строки):
+        lines = tables.get('ideal')
+        if not (alignment and ideals and lines):
             return
-        if any(x not in строки for x in идеалы):
-            self.заметки.append('идеал не из таблицы предыстории: мировоззрение не сверено')
-        for идеал in (x for x in идеалы if x in строки):
-            код = таблицы['ideal_alignments'][строки.index(идеал)]
-            if мир not in self.refs.field(IDEAL, 'alignment_groups')[код]:
-                self.заметки.append('идеал «%s» — для мировоззрения «%s», а у героя %s'
-                                    % (идеал.split('.')[0], self.refs.field(GROUPS, 'values')[код], мир.lower()))
+        if any(x not in lines for x in ideals):
+            self.remarks.append('идеал не из таблицы предыстории: мировоззрение не сверено')
+        for ideal in (x for x in ideals if x in lines):
+            code = tables['ideal_alignments'][lines.index(ideal)]
+            if alignment not in self.refs.field(IDEAL, 'alignment_groups')[code]:
+                self.remarks.append('идеал «%s» — для мировоззрения «%s», а у героя %s'
+                                    % (ideal.split('.')[0], self.refs.field(GROUPS, 'values')[code], alignment.lower()))

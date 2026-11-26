@@ -6,15 +6,15 @@
 словаря; в записи строки не хранятся. Одна сборка на всех: строка листа, подсказка конструктора,
 показ записи (`chargen.shown`: `dm get`, подача в сцене, `lore get`, `lore gear`, поиск `lore`).
 Что запись — оружие: `is_weapon`, одно на лист, бой и `dm char item`. Правила свойств оружия — флаги
-`build` записей свойств: читают `property_flag`, `hands_of`. Оружие с правкой магического предмета и
+`build` записей свойств: читают `property_flag`, `hands_of`, `reach_feet` (досягаемость атаки). Оружие с правкой магического предмета и
 его вид: `merged_weapon`, `weapon_kinds`, одни на строку листа и бой; действует ли предмет — `magic_works`,
 настройка — `needs_attunement`, `is_attuned`; бьёт ли вещь как магическое оружие — `weapon_magic`, магический ли
 она предмет — `magic_item_of`.
 Импортирует только сборку части урона (`chargen.damage`), слово при числе (`chargen.common`) и текст с основой
 (`chargen.refs.record_texts`); записи по id даёт читатель (`lookup`).
 """
-from .common import слово
-from .damage import часть
+from .common import word
+from .damage import part
 from .refs import form_labels, record_field, record_texts
 
 FORM = 'form.gear_row'
@@ -36,16 +36,23 @@ def rule_text(rec):
 
 
 def property_flag(properties, key, lookup):
-    """Свойство оружия из `properties` с флагом `build.key` (`thrown`, `heavy`, `dual_wield`, `reach_bonus` — его бой
-    читает в `attackwith.weapon_reach_feet`) — его id (первое такое),
-    нет — None: у флага с числами правила (`heavy.sizes`) их берут у этого свойства."""
+    """Свойство оружия из `properties` с флагом `build.key` (`thrown`, `heavy`, `dual_wield`, `reach_bonus`) — его id
+    (первое такое), нет — None: у флага с числами правила (`heavy.sizes`, `reach_bonus`) их берут у этого свойства."""
     return next((p for p in properties if ((lookup(p) or {}).get('build') or {}).get(key)), None)
+
+
+def reach_feet(properties, book, lookup):
+    """Досягаемость рукопашной атаки оружием со свойствами `properties` (`merged_weapon`) в футах: книга `book` (правило
+    `refs.REACH_RULE`, `build.reach`) и прибавка свойства с флагом `reach_bonus` («Досягаемость» — глефа, 10 фт). Одно
+    правило у строки атаки листа (`sheet_attacks._weapon_row`) и боя (`attackwith.weapon_reach_feet`)."""
+    prop = property_flag(properties, 'reach_bonus', lookup)
+    return book + (((lookup(prop) or {}).get('build') or {}).get('reach_bonus') if prop else 0)
 
 
 def heavy_hinders(properties, size, lookup):
     """Помеха тяжёлого оружия: у свойства из `properties` с флагом `heavy` («Тяжёлое») размер `size` среди его
     `build.heavy.sizes` (Маленький, Крошечный) — id этого свойства, иначе None. Одно правило у листа конструктора
-    (`sheet_weapon_marks._броски_оружия`) и боя (`attackwith.heavy_mark`). У свойства с флагом нет `build.heavy.sizes` или
+    (`sheet_weapon_marks._weapon_rolls`) и боя (`attackwith.heavy_mark`). У свойства с флагом нет `build.heavy.sizes` или
     список пуст — `RefError` (`refs.record_field`): правило без своих чисел молча не считается."""
     prop = property_flag(properties, 'heavy', lookup) if size else None
     return prop if prop and size in record_field(prop, lookup(prop), 'build.heavy.sizes') else None
@@ -93,7 +100,7 @@ def weapon_magic(build, rec, item, magic_item):
     """
     Правка магического оружия вещи, если она бьёт как магическое оружие: магический предмет (`magic_item`) и действует
     (`magic_works`: настроен или настройки не требует) — `build.magic_weapon` записи, без поля — {} (магическое
-    без прибавок: «Булава ужаса»); иначе None. Одно правило у листа (`Атаки._магия`) и боя (`attackwith._row_magic`).
+    без прибавок: «Булава ужаса»); иначе None. Одно правило у листа (`Attacks._magic`) и боя (`attackwith._row_magic`).
     """
     return (build.get('magic_weapon') or {}) if magic_item and magic_works(rec, item) else None
 
@@ -107,8 +114,25 @@ def magic_item_of(v):
 
 
 # Почему вещь при себе не действует — код `inactive` способа заклинания вещи (поле карточки `casts`, его пишет
-# `items._inactive_reason`) и его слова; словами — `inactive_words`.
+# `inactive_reason`) и его слова; словами — `inactive_words`.
 INACTIVE = {'worn': 'не надета и не в руках', 'attuned': 'не настроена'}
+# Признак условия `if` сборки магического предмета (`build.if`) и его значения, которые сборка проверяет
+# (`inactive_reason`): при себе и настроен. Без него предмет действует надетым.
+ITEM_CHECKED = {'item': ('carried', 'attuned')}
+
+
+def inactive_reason(rec, build, item):
+    """
+    Почему магический предмет `rec` (сборка `build` с основой), вещь листа `item`, при себе не действует — код
+    `INACTIVE`: требует настройки и не настроен (`magic_works`) — `attuned`; не надет и не в руках, а условие записи этого
+    требует (`ITEM_CHECKED`) — `worn`. Действует — None. Одно правило у сборки листа (`items._inactive_reason`) и способа
+    вещи листа без рецепта (`dmlib.commands.castway._gear_ways`).
+    """
+    if not magic_works(rec, item):
+        return 'attuned'
+    if item.get('worn') or (build.get('if') or {}).get('item') in ITEM_CHECKED['item']:
+        return None
+    return 'worn'
 
 
 def inactive_words(code):
@@ -149,25 +173,44 @@ def gear_row(rec, lookup):
     return out
 
 
-def item_text(rec, lookup, no_drawbacks=False):
+def row_parts(rec, lookup, no_drawbacks=False):
     """
-    Описание вещи снаряжения листа по записи `rec`: строка таблицы книги (у щита КД — прибавкой) и вес. Его же
-    сверяет `dm char item --ref`: совпало — описание не мастера, его можно заменить. Набора снаряжения в листе нет —
-    он ложится своими вещами (`slots.kit_contents`). `no_drawbacks` — доспех как основа магического без его
-    недостатков (`armor_no_drawbacks`: «Мифрильный доспех»): без требования Силы и Скрытности.
+    {столбец: слова} строки таблицы книги по записи `rec` (у щита КД — прибавкой), нет строки — пусто: «1к8 рубящий» и
+    «Универсальное (1к10)»; «КД 16», «Сил 13» и «Скрытность: помеха». Начало описания вещи листа (`item_text`), столбец
+    окна «Добавить вещь» и строка окна «Экипировка» (`info.line`). `no_drawbacks` — доспех как основа магического без
+    его недостатков (`armor_no_drawbacks`: «Мифрильный доспех»): без требования Силы и Скрытности.
     """
     b = rec.get('build') or {}
     row = gear_row(rec, lookup)
-    parts = [row[k] for k in ('damage', 'properties') if k in row]
+    parts = {k: row[k] for k in ('damage', 'properties') if k in row}
     if 'ac' in row:
-        parts.append(('КД +%s' if 'bonus' in (b.get('ac') or {}) else 'КД %s') % row['ac'])
+        parts['ac'] = ('КД +%s' if 'bonus' in (b.get('ac') or {}) else 'КД %s') % row['ac']
     if 'strength' in row and not no_drawbacks:
-        parts.append(row['strength'])
+        parts['strength'] = row['strength']
     if 'stealth' in row and not no_drawbacks:
-        parts.append('Скрытность: %s' % row['stealth'].lower())
-    if rec.get('weight') and rec['weight'] != EMPTY_CELL:
-        parts.append(rec['weight'])
-    return ', '.join(parts)
+        parts['stealth'] = 'Скрытность: %s' % row['stealth'].lower()
+    return parts
+
+
+def item_text(rec, lookup, no_drawbacks=False):
+    """
+    Описание вещи снаряжения листа по записи `rec`: строка таблицы книги (`row_parts`) и вес. Его же
+    сверяет `dm char item --ref`: совпало — описание не мастера, его можно заменить. Набора снаряжения в листе нет —
+    он ложится своими вещами (`slots.kit_contents`). `no_drawbacks` — как у `row_parts`.
+    """
+    weight = table_cell(rec, 'weight')
+    return ', '.join([*row_parts(rec, lookup, no_drawbacks).values(), *([weight] if weight else [])])
+
+
+def table_cell(rec, key):
+    """Ячейка таблицы книги `key` («price», «weight») записи `rec`; нет её или она пустая («—») — пусто."""
+    return rec[key] if rec.get(key) and rec[key] != EMPTY_CELL else ''
+
+
+def magic_words(rec):
+    """Вид, редкость и настройка магического предмета по записи `rec`: «Оружие (любой меч), легендарное, требуется
+    настройка паладином» — начало его строки в листе (`magic_item_text`) и столбец окна «Добавить вещь» (`info.line`)."""
+    return ', '.join(x for x in (rec.get('category_text'), rec.get('rarity_text'), rec.get('attunement')) if x)
 
 
 def magic_item_text(rec, lookup, with_base=False):
@@ -180,9 +223,9 @@ def magic_item_text(rec, lookup, with_base=False):
     (`refs.record_texts`): свой текст называет только отличие, правила — у основы. `with_base` — подсказка
     конструктора: за текстом ещё текст основы и без наследования, обрезает подсказка.
     """
-    вид = ', '.join(x for x in (rec.get('category_text'), rec.get('rarity_text'), rec.get('attunement')) if x)
-    тексты = [text for _rid, text in record_texts(rec, lookup, every_base=with_base)]
-    return ' '.join([вид + '.'] * bool(вид) + тексты)
+    kind = magic_words(rec)
+    texts = [text for _rid, text in record_texts(rec, lookup, every_base=with_base)]
+    return ' '.join([kind + '.'] * bool(kind) + texts)
 
 
 def _weapon(w, form, lookup):
@@ -190,7 +233,7 @@ def _weapon(w, form, lookup):
     out = {}
     d = w.get('damage')
     if d:
-        out['damage'] = часть(lookup, d)
+        out['damage'] = part(lookup, d)
     parts = []
     for i, p in enumerate(w.get('properties') or []):
         word = p if i == 0 else p.lower()
@@ -216,7 +259,7 @@ def _note(key, value, form):
 def shots_words(shots, form):
     """Выстрелы боекомплекта словами: «6 выстрелов», «2 выстрела» (`weapon.shots`; слово при числе — `words.shot` формы
     строки `form`). Одно для пометки строки таблицы и подсказки конструктора (`info.item`)."""
-    return '%d %s' % (shots, слово(shots, form['words']['shot']))
+    return '%d %s' % (shots, word(shots, form['words']['shot']))
 
 
 def _armor(rec, b, form, lookup):

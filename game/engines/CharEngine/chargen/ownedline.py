@@ -1,21 +1,26 @@
 # -*- coding: utf-8 -*-
 """
-Строка владения листа («Доспехи», «Оружие», «Инструменты», «Языки»): названия через запятую, у каждого — пометки в
-скобках («Первичный (Ауран)», «Воровские инструменты (компетентность)», «Средний доспех (не из металла)»), пометки ко
-всей строке — после названий через «; » («…; говорит только «Имитированием»» кенку). Одно правило на лист, строку «Языки»
-биографии и карточку расы конструктора.
+Строка владения листа («Доспехи», «Оружие», «Языки»): названия через запятую, у каждого — пометки в скобках
+(«Первичный (Ауран)», «Средний доспех (не из металла)»), пометки ко всей строке — после названий через «; » («…; говорит
+только «Имитированием»» кенку). Одно правило на лист, строку «Языки» биографии и карточку расы конструктора.
+Инструменты — не строкой, а списком листа `tools` (`OwnedLines.tool_rows`): название, бонус мастерства, компетентность,
+пометки проверок.
 """
+from .common import check_bonuses, signed
 from .shown import EMPTY
 
-# Строки блока «Владение снаряжением» листа по порядку: подпись → вид владения сборки (`владения`).
-OWNED_LINES = (('Доспехи', 'armor'), ('Оружие', 'weapons'), ('Инструменты', 'tools'), ('Языки', 'languages'))
-LINE_TITLES = {kind: title for title, kind in OWNED_LINES}   # вид владения → подпись строки
+# Вид владения сборки (`proficiencies`) → его подпись: строки владения и сообщения сверки пометок.
+LINE_TITLES = {'armor': 'Доспехи', 'weapons': 'Оружие', 'tools': 'Инструменты', 'languages': 'Языки'}
+# Блок «Владение снаряжением» листа (`spells.extra`): ключ `id`, по которому его находят «Обновить», итог и печать
+# конструктора (среди блоков `extra` бывают свои блоки листа — «Как играть …»), и заголовок.
+OWNED_BLOCK_ID = 'owned'
+OWNED_BLOCK_TITLE = 'Владение снаряжением'
+# Строки этого блока по порядку: вид владения, он же `id` строки (подпись — `LINE_TITLES`). Инструментов строкой нет —
+# они списком `tools` блока листа (`OwnedLines.tool_rows`).
+OWNED_LINES = ('armor', 'weapons', 'languages')
 # Пометки не к строке владения, а к плитке табло (вид → «к чему» в ошибке сборки): оговорка к чувству — в окне плитки
-# чувства, к скорости — в окне «Скорости» (`Лист._оговорки`); `of` — вид, который даёт сама запись (`own_kinds`).
+# чувства, к скорости — в окне «Скорости» (`Sheet._provisos`); `of` — вид, который даёт сама запись (`own_kinds`).
 TILE_MARKS = {'senses': 'чувству', 'speed': 'скорости'}
-# Пометка компетентности у инструмента строки «Инструменты»: по ней `dm check` удваивает бонус мастерства
-# (`sheetfind.owned_tools`).
-EXPERT_MARK = 'компетентность'
 
 
 def owned_name(name, marks=()):
@@ -41,8 +46,8 @@ def line_marks(marks):
     """
     Пометки записи к строкам владения, чувствам и скоростям — из её `build.marks` (`marks`) те, что с `field`
     (`is_line_mark`; прочие — пометки к умению): [(вид строки, название или None — ко всей строке, [пометки])] по
-    порядку. Одно чтение формы на сборку (`Источники.источник`, `Предметы._предметы_в_деле`) и карточку расы сервера;
-    оговорки к чувству и скорости (`TILE_MARKS`) читают окна их плиток (`Лист._оговорки`), строк владения у них нет.
+    порядку. Одно чтение формы на сборку (`Sources.source`, `MagicItems._magic_items_in_play`) и карточку расы сервера;
+    оговорки к чувству и скорости (`TILE_MARKS`) читают окна их плиток (`Sheet._provisos`), строк владения у них нет.
     """
     return [(m['field'], m.get('of'), m.get('marks') or []) for m in marks or [] if is_line_mark(m)]
 
@@ -61,42 +66,67 @@ def marks_by_name(marks, kind):
 
 
 class OwnedLines:
-    """Строки владения героя — часть сборки (`Сборка`)."""
+    """Строки владения героя — часть сборки (`Builder`)."""
+
+    def proficiency_sources(self):
+        """
+        {вид: {id: [{id, title, source_owner, class}]}} — кто дал каждое владение (`proficiencies`), по порядку
+        получения, запись — один раз (`_giver`: `class` — класс героя; раса, предыстория, черта — None). Владение только
+        от вещи (`_magic_items_in_play`) — [].
+        """
+        return {kind: {x: [self._giver(rid) for rid in dict.fromkeys(self.origin.get((kind, x), []))] for x in names}
+                for kind, names in self.proficiencies.items()}
 
     def owned_text(self, kind, items=True):
         """
         Строка владения вида `kind` (`OWNED_LINES`): чем герой владеет, языки — и от действующих вещей
-        (`языки_вещей`). Пометки в скобках: компетентность в инструменте (воровские инструменты плута; во всех,
-        которыми владеет, — `expertise_tools_all` изобретателя), затем пометки записей к строке (`line_marks`:
-        диалект языка — «Первичный (Акван)», доспех друида — «Средний доспех (не из металла)»; от вещи — только к
-        тому, что дала вещь, `Предметы._предметы_в_деле`), пометки ко всей строке — после названий.
-        `items=False` — без языков вещей: строка «Языки» биографии (`Биография`) — её `update` сверяет со сборкой
+        (`item_languages`). Пометки записей к строке в скобках (`line_marks`: диалект языка — «Первичный (Акван)»,
+        доспех друида — «Средний доспех (не из металла)»; от вещи — только к тому, что дала вещь,
+        `MagicItems._magic_items_in_play`), пометки ко всей строке — после названий.
+        `items=False` — без языков вещей: строка «Языки» биографии (`Biography`) — её `update` сверяет со сборкой
         без вещей листа, язык надетой вещи там выглядел бы правкой игрока, и строка больше не обновлялась бы.
         """
-        names = self.владения[kind] + (self.языки_вещей if kind == 'languages' and items else [])
-        marks = {}
-        if kind == 'tools':
-            doubled = set(self.удвоено) | (set(names) if self._данное('expertise_tools_all') else set())
-            marks = {x: [EXPERT_MARK] for x in names if x in doubled}
-        for x, texts in marks_by_name(self._данное('line_marks'), kind).items():
-            marks.setdefault(x, []).extend(t for t in texts if t not in marks[x])
-        return owned_line(names, marks)
+        names = self.proficiencies[kind] + (self.item_languages if kind == 'languages' and items else [])
+        return owned_line(names, marks_by_name(self._granted('line_marks'), kind))
+
+    def tool_rows(self, pb, proficient_marks):
+        """
+        Инструменты, которыми герой владеет, — список листа `tools`, по строке на инструмент, как навыки:
+        {name — название с пометками записей в скобках (`line_marks` к инструменту), proficiency — бонус мастерства к
+        проверке им знаком (`common.check_bonuses`: при компетентности — дважды), exp — компетентность (воровские
+        инструменты плута; все, которыми владеет, — `expertise_tools_all` изобретателя), rolls — пометки проверок с
+        владением (`proficient_marks`: нижняя граница «Надёжного таланта»)}. Полного числа проверки нет:
+        характеристику по задаче называет мастер. Нет инструментов — []. Оба бонуса инструмента (с владением, с
+        компетентностью) — `tool_checks` ответа сборки.
+        """
+        marks = marks_by_name(self._granted('line_marks'), 'tools')
+        mods = {k: signed(n) for k, n in check_bonuses(pb).items()}
+        out = []
+        for x in self.proficiencies['tools']:
+            experts = self.expert_from('tools', x)
+            self.tool_checks[x] = {'mods': mods, 'expert_from': experts}
+            row = {'name': owned_name(x, marks.get(x)), 'proficiency': mods['expert' if experts else 'proficient']}
+            if experts:
+                row['exp'] = True
+            if proficient_marks:
+                row['rolls'] = list(proficient_marks)
+            out.append(row)
+        return out
 
     def check_line_marks(self):
         """
         Пометка к названию строки владения (`line_marks` с `of`) — к тому, чем герой владеет: иначе ошибка сборки
         (разновидность заменила языки основы, а пометка основы осталась). Пометки вещей сюда не доходят без своего
-        названия в строке (`Предметы._предметы_в_деле`). Оговорка к чувству или скорости (`field: senses`, `speed`;
+        названия в строке (`MagicItems._magic_items_in_play`). Оговорка к чувству или скорости (`field: senses`, `speed`;
         `of` — вид) — к виду, который даёт сама запись-источник (`own_kinds`): её строка в окне плитки.
         """
-        for rid, (kind, name, _texts) in self.дано.get('line_marks', []):
+        for rid, (kind, name, _texts) in self.granted.get('line_marks', []):
             if name is None:
                 continue
             if kind in TILE_MARKS:
                 if name not in self.own_kinds(rid, kind):
-                    self.ошибки.append('%s: оговорка к %s «%s» — запись этого не даёт' % (rid, TILE_MARKS[kind], name))
+                    self.fault('%s: оговорка к %s «%s» — запись этого не даёт' % (rid, TILE_MARKS[kind], name))
                 continue
-            names = self.владения[kind] + (self.языки_вещей if kind == 'languages' else [])
+            names = self.proficiencies[kind] + (self.item_languages if kind == 'languages' else [])
             if name not in names:
-                self.ошибки.append('%s: пометка к «%s» строки «%s» — герой этим не владеет'
-                                   % (rid, name, LINE_TITLES[kind]))
+                self.fault('%s: пометка к «%s» строки «%s» — герой этим не владеет' % (rid, name, LINE_TITLES[kind]))

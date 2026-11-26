@@ -6,7 +6,7 @@
 героя (`dice_parts`) и перенос остатка при «Обновить» (`carried_parts`) — здесь; движок берёт суммы этой же функцией
 (`mechanics.chargen_module('hitdice')`).
 """
-from .dice import грани
+from .dice import die_faces
 from .refs import REST_LONG, RefError
 
 # Id строки костей хитов бланка листа (`system/templates/sheet/sheet.json`); движок знает её по своему имени
@@ -22,7 +22,7 @@ def dice_parts(dice):
     counts = {}
     for d in dice:
         counts[d] = counts.get(d, 0) + 1
-    return [{'die': d, 'left': n, 'total': n} for d, n in sorted(counts.items(), key=lambda x: -грани(x[0]))]
+    return [{'die': d, 'left': n, 'total': n} for d, n in sorted(counts.items(), key=lambda x: -die_faces(x[0]))]
 
 
 def with_sums(row):
@@ -40,15 +40,16 @@ def hit_dice_row(refs, blank, dice):
     """
     Строка костей хитов листа: бланк `blank` (ресурс `HIT_DICE`), части по костям уровней героя `dice`
     (`dice_parts`), остаток и всего — суммы (`with_sums`); восполнение — по правилу длинного отдыха `REST_LONG`
-    (`build.regain` с этим ресурсом: доля всего запаса `fraction`, не меньше `min`) элементом `regain` и подписью
-    «длинный отдых: половина, с округлением вниз, не меньше 1»; движок возвращает её по частям, от большей кости
-    (`dmlib.hitdice`). Правила нет — `RefError`.
+    (`build.regain` с этим ресурсом: доля всего запаса `fraction`, не меньше `min`) элементом `regain`, словами
+    `restoreAmount` и подписью «длинный отдых: половина, с округлением вниз, не меньше 1»; движок возвращает её по
+    частям, от большей кости (`dmlib.hitdice`). Правила нет — `RefError`.
     """
     x = next((x for x in refs.field(REST_LONG, 'build.regain') if x.get('resource') == blank['id']), None)
     if x is None or not x.get('fraction'):
         raise RefError('у записи «%s» нет build.regain ресурса «%s» с долей `fraction`' % (REST_LONG, blank['id']))
     row = with_sums(dict(blank, parts=dice_parts(dice), **refs.restore_fields(x['when'])))
-    row['restoreLabel'] = '%s: %s' % (row['restoreLabel'], refs.regain_amount_words(x))
+    row['restoreAmount'] = refs.regain_amount_words(x)
+    row['restoreLabel'] = '%s: %s' % (row['restoreLabel'], row['restoreAmount'])
     row['regain'] = [{k: x[k] for k in ('when', 'fraction', 'min') if k in x}]
     return row
 

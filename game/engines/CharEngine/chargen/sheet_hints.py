@@ -5,151 +5,154 @@
 что действует всегда и без условия: что включается на время, в числа не входит.
 
 Окна: «СЛ спасброска» и «Атака заклинанием» «Заклинательства», строка заклинаний особенности и строки
-заговоров-атак — бонусы вещей к заклинаниям (`build.spell_bonus`, `_от_вещей`); строка оружия и заговора-клинка —
+заговоров-атак — бонусы вещей к заклинаниям (`build.spell_bonus`, `_from_items`); строка оружия и заговора-клинка —
 бонус магического оружия (`magic_weapon.bonus`) и прибавки вещей и умений (`build.weapon_bonus`: «Наручи стрельбы из
 лука», «Дуэлянт»); «Инициатива» — `build.initiative` («Бдительный»); пассивные — `build.passive` («Внимательный»);
 к проверкам — половина мастерства без владения (`half_proficiency`) и бонусы ко всем проверкам (`build.check_bonus`);
 к спасброскам — бонусы ко всем (`build.save_bonus`). В окне блока, кроме чисел, — что герой может включить на время
-(`_можно_включить`: «Ярость»): строка подписана сама и в числа не входит.
+(`_can_include`: «Ярость»): строка подписана сама и в числа не входит.
 """
-from .abilities import ИНИЦИАТИВА, подписи_характеристик
-from .common import знак
-from .refs import cost_words, costs
-from .sheet_attacks import виды_режима, мастерство
+from .abilities import INITIATIVE_ABILITY, ability_captions
+from .common import signed
+from .refs import costs
+from .refcosts import cost_words
+from .sheet_attacks import mode_kinds, proficiency_bonus
+from .sheet_html import name_html
 
 # Правило пассивных проверок (PHB, гл. 7): основа — `build.passive_base` этой записи.
 PASSIVE_RULE = 'skill.passive'
 
 
-def вклад(n, имя, к_чему=''):
-    """Строка окна на источник: «+2 — Указка», «+1 ко всем — Камень удачи», «+1 к атаке и урону — Оружие, +1»."""
-    return '%s%s — %s' % (знак(n), ' ' + к_чему if к_чему else '', имя)
+def contribution(n, name, to_what=''):
+    """Строка окна на источник: «+2 — Указка», «+1 ко всем — Камень удачи», «+1 к атаке и урону — Оружие, +1»;
+    название (вещи листа, записи) — полем показа (`name_html`)."""
+    return '%s%s — %s' % (signed(n), ' ' + to_what if to_what else '', name_html(name))
 
 
-class ОкнаЧисел:
-    def _окно_заклинаний(self, число, поле, класс, показ=str):
+class NumberWindows:
+    def _spells_window(self, num, field, class_, display=str):
         """
-        Поле окна числа заклинаний: {'hint': [основа, строка на вещь]} — когда в числе `число` бонусы вещей к
-        заклинаниям класса `класс` (`поле`: `attack` или `dc_bonus`); `показ` — как писать основу (СЛ — числом,
+        Поле окна числа заклинаний: {'hint': [основа, строка на вещь]} — когда в числе `num` бонусы вещей к
+        заклинаниям класса `class_` (`field`: `attack` или `dc_bonus`); `display` — как писать основу (СЛ — числом,
         атаку — со знаком). Без вещей — пусто.
         """
-        вещи = self._от_вещей(поле, класс)
-        if not вещи:
+        items = self._from_items(field, class_)
+        if not items:
             return {}
-        return {'hint': ['основа %s' % показ(число - sum(n for n, _имя in вещи))]
-                + [вклад(n, имя) for n, имя in вещи]}
+        return {'hint': ['основа %s' % display(num - sum(n for n, _name in items))]
+                + [contribution(n, name) for n, name in items]}
 
-    def _окно_строки_заклинаний(self, dc, атака, класс):
+    def _spell_row_window(self, dc, attack, class_):
         """
         Поле окна строки заклинаний особенности («Дьявольское наследие (тифлинг) — ХАР +0, СЛ 11, атака +5»): основа
         обоих чисел и строка на вещь — «+2 к атаке — Указка»; без бонусов вещей — пусто.
         """
-        к_сл, к_атаке = self._от_вещей('dc_bonus', класс), self._от_вещей('attack', класс)
-        if not (к_сл or к_атаке):
+        dc_bonuses, attack_bonus = self._from_items('dc_bonus', class_), self._from_items('attack', class_)
+        if not (dc_bonuses or attack_bonus):
             return {}
-        основа = 'основа — СЛ %d, атака %s' % (dc - sum(n for n, _и in к_сл), знак(атака - sum(n for n, _и in к_атаке)))
-        return {'hint': [основа] + [вклад(n, имя, 'к СЛ') for n, имя in к_сл]
-                + [вклад(n, имя, 'к атаке') for n, имя in к_атаке]}
+        base_text = 'основа — СЛ %d, атака %s' % (dc - sum(n for n, _i in dc_bonuses), signed(attack - sum(n for n, _i in attack_bonus)))
+        return {'hint': [base_text] + [contribution(n, name, 'к СЛ') for n, name in dc_bonuses]
+                + [contribution(n, name, 'к атаке') for n, name in attack_bonus]}
 
-    def _окно_всем(self, бонусы):
+    def _all_window(self, bonus_rows):
         """Строки окна бонусов ко всем проверкам или спасброскам ([(число, название)]): «+1 ко всем — Камень удачи»;
         бонус в ноль (у «Души изобретения» нет настроенных вещей) окну не нужен."""
-        return [вклад(n, имя, 'ко всем') for n, имя in бонусы if n]
+        return [contribution(n, name, 'ко всем') for n, name in bonus_rows if n]
 
-    def _половины(self, мб, только=None):
+    def _halves(self, pb, only=None):
         """
         [(число, строка окна)] половины мастерства к проверкам без владения (`half_proficiency`): «+1 к проверкам без
         владения — Мастер на все руки», «+2 к проверкам СИЛ, ЛОВ, ТЕЛ без владения — Выдающийся атлет». Источников
-        несколько — у характеристики идёт больший (`_полмастерства`), при равных — первый по порядку; строка — только за
-        то, что источник дал. `только` — одна характеристика (инициатива, пассивная): «+1 половина мастерства — …».
+        несколько — у характеристики идёт больший (`_half_proficiency`), при равных — первый по порядку; строка — только за
+        то, что источник дал. `only` — одна характеристика (инициатива, пассивная): «+1 половина мастерства — …».
         """
-        пол, взято, out = self._полмастерства(мб), set(), []
-        подписи = подписи_характеристик(self.refs)
-        for rid, x in self.дано.get('half_proficiency', []):
-            n = self._половина(x, мб)
-            свои = [a for a in x['abilities'] if (только is None or a == только) and a not in взято and пол.get(a) == n]
-            if not (n and свои):
+        half_pb, taken_, out = self._half_proficiency(pb), set(), []
+        captions = ability_captions(self.refs)
+        for rid, x in self.granted.get('half_proficiency', []):
+            n = self._half(x, pb)
+            own = [a for a in x['abilities'] if (only is None or a == only) and a not in taken_ and half_pb.get(a) == n]
+            if not (n and own):
                 continue
-            взято.update(свои)
-            if только:
-                к_чему = 'половина мастерства'
-            elif len(свои) == len(подписи):
-                к_чему = 'к проверкам без владения'
+            taken_.update(own)
+            if only:
+                to_what = 'половина мастерства'
+            elif len(own) == len(captions):
+                to_what = 'к проверкам без владения'
             else:
-                к_чему = 'к проверкам %s без владения' % ', '.join(подписи[a] for a in свои)
-            out.append((n, вклад(n, self.refs.title(rid), к_чему)))
+                to_what = 'к проверкам %s без владения' % ', '.join(captions[a] for a in own)
+            out.append((n, contribution(n, self.refs.title(rid), to_what)))
         return out
 
-    def _можно_включить(self, заменены, бросок):
+    def _can_include(self, superseded, roll_kind):
         """
-        Строки окна блока о том, что герой может включить на время (`_постоянная_механика` с `на_время`: срок `until`
-        или `duration`), — преимущество и помеха его `rolls` броска `бросок` (`save` или `check`) на себя: «Можно
+        Строки окна блока о том, что герой может включить на время (`_standing_mech` с `temporary`: срок `until`
+        или `duration`), — преимущество и помеха его `rolls` броска `roll_kind` (`save` или `check`) на себя: «Можно
         включить: преимущество СИЛ — Ярость (бонусное действие)»; к чему — навык правила (он первым, как у постоянных
-        пометок `_броски`), его характеристики или ничего (ко всем). Строка целиком, с подписью: и в окне стола, и в
+        пометок `_rolls`), его характеристики или ничего (ко всем). Строка целиком, с подписью: и в окне стола, и в
         строке `dm sheet` читается сама.
         """
-        подписи, out = подписи_характеристик(self.refs), []
-        for _rid, имя, m in self._постоянная_механика(заменены, на_время=True):
-            затраты = cost_words(costs(m), lambda key, value: self.refs.label('cost', [key], value, field='mech'),
+        captions, out = ability_captions(self.refs), []
+        for _rid, name, m in self._standing_mech(superseded, temporary=True):
+            cost_text = cost_words(costs(m), lambda key, value: self.refs.label('cost', [key], value, field='mech'),
                                  sep=', ')
             for r in m.get('rolls') or []:
-                if r.get('roll') != бросок or r.get('whose') != 'self' \
+                if r.get('roll') != roll_kind or r.get('whose') != 'self' \
                         or r.get('effect') not in ('advantage', 'disadvantage'):
                     continue
-                к_чему = self.refs.short(r['skill']) if r.get('skill') \
-                    else ', '.join(подписи[a] for a in r['ability']) if r.get('ability') else ''
+                to_what = self.refs.short(r['skill']) if r.get('skill') \
+                    else ', '.join(captions[a] for a in r['ability']) if r.get('ability') else ''
                 out.append('Можно включить: %s%s — %s%s%s' % (
-                    'преимущество' if r['effect'] == 'advantage' else 'помеха', ' ' + к_чему if к_чему else '',
-                    имя, ' (%s)' % затраты if затраты else '',
+                    'преимущество' if r['effect'] == 'advantage' else 'помеха', ' ' + to_what if to_what else '',
+                    name, ' (%s)' % cost_text if cost_text else '',
                     ', ' + self.refs.if_words(r['if']) if r.get('if') else ''))
         return out
 
-    def _окно_проверок(self, мб, проверки, заменены):
+    def _checks_window(self, pb, checks, superseded):
         """
         Окно блока «Характеристики и навыки» (`checksHint`, на столе — «Проверки»): прибавки к проверкам — половина
-        мастерства без владения и бонусы ко всем проверкам, — и что герой может включить на время (`_можно_включить`:
+        мастерства без владения и бонусы ко всем проверкам, — и что герой может включить на время (`_can_include`:
         «Ярость» — преимущество СИЛ).
         """
-        return [s for _n, s in self._половины(мб)] + self._окно_всем(проверки[1]) + self._можно_включить(заменены, 'check')
+        return [s for _n, s in self._halves(pb)] + self._all_window(checks[1]) + self._can_include(superseded, 'check')
 
-    def _прибавки_проверки(self, мб, a, владеет, проверки):
+    def _check_bonus_parts(self, pb, a, is_proficient, checks):
         """[(число, строка окна)] прибавок к проверке характеристики `a` сверх модификатора и мастерства: половина
-        мастерства (только без владения, `владеет`) и бонусы ко всем проверкам (`_к_проверкам`)."""
-        return ([] if владеет else self._половины(мб, a)) + [(n, вклад(n, имя, 'ко всем')) for n, имя in проверки[1] if n]
+        мастерства (только без владения, `is_proficient`) и бонусы ко всем проверкам (`_check_bonuses`)."""
+        return ([] if is_proficient else self._halves(pb, a)) + [(n, contribution(n, name, 'ко всем')) for n, name in checks[1] if n]
 
     @staticmethod
-    def _окно_суммы(основа, прибавки):
+    def _sum_window(base_text, bonuses):
         """Окно числа из основы и прибавок [(число, строка)]: строка основы и строки прибавок; прибавок нет — пусто."""
-        return [основа] + [s for _n, s in прибавки] if прибавки else []
+        return [base_text] + [s for _n, s in bonuses] if bonuses else []
 
-    def _окно_инициативы(self, мод, мб, проверки):
+    def _initiative_window(self, modifier, pb, checks):
         """
-        Окно плитки «Инициатива»: основа — модификатор Ловкости, прибавки умений (`прибавки_инициативы`: «Бдительный»
+        Окно плитки «Инициатива»: основа — модификатор Ловкости, прибавки умений (`initiative_bonuses`: «Бдительный»
         +5), половина мастерства к проверке Ловкости, бонусы ко всем проверкам; прибавок нет — пусто.
         """
-        прибавки = [(n, вклад(n, self.refs.title(rid))) for rid, n in self.прибавки_инициативы(мод, мб) if n]
-        прибавки += self._прибавки_проверки(мб, ИНИЦИАТИВА, False, проверки)
-        return self._окно_суммы('основа %s' % знак(мод[ИНИЦИАТИВА]), прибавки)
+        bonuses = [(n, contribution(n, self.refs.title(rid))) for rid, n in self.initiative_bonuses(modifier, pb) if n]
+        bonuses += self._check_bonus_parts(pb, INITIATIVE_ABILITY, False, checks)
+        return self._sum_window('основа %s' % signed(modifier[INITIATIVE_ABILITY]), bonuses)
 
-    def _основа_пассивной(self):
+    def _passive_base(self):
         """Основа пассивного значения — `build.passive_base` правила `PASSIVE_RULE` (PHB: 10); нет — `RefError`. Одно
-        число у пассивных листа (`_лист_навыки`) и их окна (`_окно_пассивной`)."""
+        число у пассивных листа (`_sheet_skills`) и их окна (`_passive_window`)."""
         return self.refs.field(PASSIVE_RULE, 'build.passive_base')
 
-    def _окно_пассивной(self, навык, пассивная, мб, проверки):
+    def _passive_window(self, skill, passive, pb, checks):
         """
-        Окно пассивного значения навыка `навык` (`пассивная` — его число): основа — основа правила (`_основа_пассивной`)
+        Окно пассивного значения навыка `skill` (`passive` — его число): основа — основа правила (`_passive_base`)
         + навык без прибавок, прибавки
         умений (`build.passive`: «Внимательный» +5), половина мастерства (навык без владения) и бонусы ко всем
         проверкам; прибавок нет — пусто.
         """
-        прибавки = [(n, вклад(n, self.refs.title(rid))) for rid, (k, n) in self.дано.get('passive', []) if k == навык and n]
-        прибавки += self._прибавки_проверки(мб, self.refs.records[навык]['ability'],
-                                            навык in self.владения['skills'], проверки)
-        return self._окно_суммы('основа %d (%d + навык)' % (пассивная - sum(n for n, _s in прибавки),
-                                                             self._основа_пассивной()), прибавки)
+        bonuses = [(n, contribution(n, self.refs.title(rid))) for rid, (k, n) in self.granted.get('passive', []) if k == skill and n]
+        bonuses += self._check_bonus_parts(pb, self.refs.records[skill]['ability'],
+                                            skill in self.proficiencies['skills'], checks)
+        return self._sum_window('основа %d (%d + навык)' % (passive - sum(n for n, _s in bonuses),
+                                                             self._passive_base()), bonuses)
 
-    def _окно_оружия(self, ор, мб):
+    def _weapon_window(self, wpn, pb):
         """
         Поле окна строки оружия: {'hint': [основа, строка на источник]} — когда в атаке и уроне есть прибавки сверх
         характеристики и мастерства: бонус магического оружия (у безоружного удара — предмета, что его правит:
@@ -158,21 +161,21 @@ class ОкнаЧисел:
         «Метнуть» свои прибавки умений, потому и сказано, что это основная строка. Кости сверх в окно не идут: они
         видны в уроне. Прибавок нет — пусто.
         """
-        плюс = (ор.магия or {}).get('bonus') or 0
-        виды = виды_режима('одной рукой', ор.дальнобойное, ор.метательное, ор.одной_рукой, ор.двуручное)
-        строки = []
-        if плюс:
-            чья = self._вещь_безоружного() if ор.безоружный else ор.v['id']
-            строки.append(вклад(плюс, self.refs.title(чья), 'к атаке и урону' if ор.d else 'к атаке'))
-        for rid, wb in ор.прибавки:
-            а, у, _сверх = self._прибавки_режима([(rid, wb)], виды, bool(плюс))
-            у = у if ор.d else 0
-            if а and а == у:
-                строки.append(вклад(а, self.refs.title(rid), 'к атаке и урону'))
-            elif а or у:
-                строки.append('%s — %s' % (', '.join('%s к %s' % (знак(n), что) for n, что in ((а, 'атаке'), (у, 'урону'))
+        plus = (wpn.magic or {}).get('bonus') or 0
+        kinds = mode_kinds('одной рукой', wpn.ranged, wpn.thrown, wpn.one_handed, wpn.two_handed)
+        lines = []
+        if plus:
+            whose_item = self._unarmed_item() if wpn.unarmed else wpn.v['id']
+            lines.append(contribution(plus, self.refs.title(whose_item), 'к атаке и урону' if wpn.d else 'к атаке'))
+        for rid, wb in wpn.bonuses:
+            aa, uu, _beyond = self._mode_bonuses([(rid, wb)], kinds, bool(plus))
+            uu = uu if wpn.d else 0
+            if aa and aa == uu:
+                lines.append(contribution(aa, self.refs.title(rid), 'к атаке и урону'))
+            elif aa or uu:
+                lines.append('%s — %s' % (', '.join('%s к %s' % (signed(n), what) for n, what in ((aa, 'атаке'), (uu, 'урону'))
                                                      if n), self.refs.title(rid)))
-        if not строки:
+        if not lines:
             return {}
-        основа = 'основная строка без прибавок — атака %s' % знак(мастерство(ор.владеет, мб) + ор.м)
-        return {'hint': [основа + (', к урону %s' % знак(ор.м) if ор.d else '')] + строки}
+        base_text = 'основная строка без прибавок — атака %s' % signed(proficiency_bonus(wpn.is_proficient, pb) + wpn.ab_mod)
+        return {'hint': [base_text + (', к урону %s' % signed(wpn.ab_mod) if wpn.d else '')] + lines}

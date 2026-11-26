@@ -3,42 +3,42 @@
 Сборка, раздел «источники»: повтор уже данного — замена на другое того же вида, условные варианты,
 прибавка к накопителю и пометка записи.
 """
-from .abilities import спасброски
-from .sources import КОМПЕТЕНТНОСТЬ, ЛЮБЫЕ
+from .abilities import save_words
+from .sources import EXPERTISE_FIELDS, ANY_OF
 
 
 class SourceRepeats:
-    def _вместо_повтора(self, вид, i, x, rid, при, b, root=''):
+    def _instead_of_repeat(self, kind, i, x, rid, at, b, root=''):
         """
         Повтор навыка, инструмента или спасброска `x` (`build.<вид>[i]` записи `rid`) — выбор другого того же вида,
         кроме имеющихся: `"Народный герой#skills/0"`; из названного записью на повтор (`build.on_repeat.<вид>`,
-        категория — её записи: инструменты изобретателя — только ремесленника), без него — из любых (`ЛЮБЫЕ`).
+        категория — её записи: инструменты изобретателя — только ремесленника), без него — из любых (`ANY_OF`).
         Спасбросок — выбором характеристики (ключ выбора `abilities`, без прибавки), ответ — владение спасброском
         (`"…Железный разум#saves/0"`). Выбирать не из чего — заметка, открытого выбора нет. Выбранное — владение от
-        этой записи; сам повтор второй раз в `откуда` не пишется. `root` — место сборки `b` в `build` записи
-        (`"Плут#multiclass/tools/0"`, `источник`).
+        этой записи; сам повтор второй раз в `origin` не пишется. `root` — место сборки `b` в `build` записи
+        (`"Плут#multiclass/tools/0"`, `source`).
         """
-        названо = (b.get('on_repeat') or {}).get(вид)
-        if вид == 'saves':
-            что = 'спасбросок ' + спасброски(self.refs, [x])
-            ключ, варианты, уже = 'abilities', названо, self.saves
+        named_on_repeat = (b.get('on_repeat') or {}).get(kind)
+        if kind == 'saves':
+            what = 'спасбросок ' + save_words(self.refs, [x])
+            key, options, already = 'abilities', named_on_repeat, self.saves
         else:
-            что = self.refs.short(x)
-            ключ, варианты = вид, self.refs.expand(вид, названо) if названо else ЛЮБЫЕ[вид](self.refs)
-            уже = self._уже(rid, None, {вид: варианты}, b)
-        if not [y for y in варианты if y not in уже]:
-            self.заметки.append('%s: «%s» уже есть, вместо повтора выбирать не из чего' % (self.refs.short(rid), что))
+            what = self.refs.short(x)
+            key, options = kind, self.refs.expand(kind, named_on_repeat) if named_on_repeat else ANY_OF[kind](self.refs)
+            already = self._already(rid, None, {kind: options}, b)
+        if not [y for y in options if y not in already]:
+            self.remarks.append('%s: «%s» уже есть, вместо повтора выбирать не из чего' % (self.refs.short(rid), what))
             return
-        значение = self.выбор('%s%s#%s%s/%d' % (rid, при, root, вид, i), {ключ: варианты, 'title': 'Вместо повтора: ' + что},
-                              уже, доп={'instead': x})
-        for y in значение or []:
-            if вид == 'saves':
-                self._дать('saves', rid, y)
+        value = self.choice('%s%s#%s%s/%d' % (rid, at, root, kind, i), {key: options, 'title': 'Вместо повтора: ' + what},
+                              already, extra_={'instead': x})
+        for y in value or []:
+            if kind == 'saves':
+                self._grant('saves', rid, y)
             else:
-                self._владение(вид, y, rid)
+                self._add_proficiency(kind, y, rid)
 
     @staticmethod
-    def _даёт_владение(ch):
+    def _gives_proficiency(ch):
         """
         Выбор оружия даёт владение — кроме выбора строки атаки (`attack_row`: оружие договора —
         не владение, а строка) и выбора из известного (`known_weapons: only`: оружие «Проклятого
@@ -47,44 +47,44 @@ class SourceRepeats:
         """
         return not (ch.get('attack_row') or ch.get('known_weapons') == 'only')
 
-    def _с_условными(self, ch):
+    def _with_conditional(self, ch):
         """
         Варианты по условию (`options_if`: луки и арбалеты договора — с «Улучшенным оружием
-        договора») — в списки выбора; условие проверяет `_проверить_условия` в конце сборки.
+        договора») — в списки выбора; условие проверяет `_check_conditions` в конце сборки.
         """
-        for группа in ch.get('options_if') or []:
-            for k, v in группа.items():
+        for group in ch.get('options_if') or []:
+            for k, v in group.items():
                 if k != 'requires':
-                    было = list(ch.get(k) or [])
-                    ch = dict(ch, **{k: было + [x for x in v if x not in было]})
+                    before = list(ch.get(k) or [])
+                    ch = dict(ch, **{k: before + [x for x in v if x not in before]})
         return ch
 
-    def _другое_при_повторе(self, ch, уже):
+    def _other_on_repeat(self, ch, already):
         """
         PHB, гл. 4 «Предыстории»: владение одним и тем же из двух разных источников — можно
         выбрать другое того же вида. Выбор навыков или инструментов, где без имеющихся у героя
         вариантов меньше, чем `pick` («Низкорослое проворство» у того, кто владеет и Акробатикой,
-        и Атлетикой), — из любых навыков (инструментов), как у повтора в `_вместо_повтора`.
+        и Атлетикой), — из любых навыков (инструментов), как у повтора в `_instead_of_repeat`.
         Свободные варианты считаются по всем видам выбора вместе: «навык или язык» самурая, где
         все навыки уже есть, — из языков, без раскрытия навыков (XGE: «или вместо этого язык»).
         Выбор с компетентностью (`expert`) не раскрывается: повтора владения у него нет, имеющиеся
-        навыки остаются в вариантах (`_уже`).
+        навыки остаются в вариантах (`_already`).
         """
-        if ch.get('expert') or not any(вид in ch for вид in ЛЮБЫЕ):
+        if ch.get('expert') or not any(kind in ch for kind in ANY_OF):
             return ch
-        ключи = self._ключи_выбора()
-        свободно = [x for k in self.виды(ch) if k in ключи
-                    for x in self.refs.expand(ключи[k], ch[k]) if x not in уже]
-        if len(свободно) >= ch.get('pick', 1):
+        keys_ = self._choice_keys()
+        free = [x for k in self.kinds(ch) if k in keys_
+                    for x in self.refs.expand(keys_[k], ch[k]) if x not in already]
+        if len(free) >= ch.get('pick', 1):
             return ch
-        return dict(ch, **{вид: любые(self.refs) for вид, любые in ЛЮБЫЕ.items() if вид in ch})
+        return dict(ch, **{kind: any_of(self.refs) for kind, any_of in ANY_OF.items() if kind in ch})
 
-    def _уже(self, rid, i, ch, b):
+    def _already(self, rid, i, ch, b):
         """
         Что второй раз не предлагается: Полуэльфу — язык кроме Общего и Эльфийского, второй
         боевой стиль — кроме первого, приёмы — кроме изученных, черта — кроме взятых (если её
         нельзя брать снова), оружие — кроме того, которым герой уже владеет (и категорией; что
-        дадут источники позже — класс после расы, — убирает `_проверить_оружие_на_выбор`); с
+        дадут источники позже — класс после расы, — убирает `_check_weapon_choices`); с
         `known_weapons: show` (оружие кенсэя) — кроме выбранного этой записью прежде, известное
         остаётся; заклинание — кроме тех, что уже даёт этот источник (`_own_spells`; другого — с пометкой
         `known_from`), компетентность — кроме выбранной прежде и уже
@@ -95,53 +95,53 @@ class SourceRepeats:
         предлагает и навыки во владении: компетентность — в имеющемся, без второго владения.
         Повторяемая черта во второй раз — без выбранного в первый.
         """
-        виды = self.виды(ch)
-        уже = []
-        for k in виды:
-            if k == 'weapons' and not self._даёт_владение(ch):
+        kinds = self.kinds(ch)
+        already = []
+        for k in kinds:
+            if k == 'weapons' and not self._gives_proficiency(ch):
                 continue
             if k == 'weapons' and ch.get('known_weapons') == 'show':
-                уже += sorted(self._выбранное_оружие(rid))
+                already += sorted(self._chosen_weapons(rid))
             elif k == 'weapons':
-                уже += [x for x in self.refs.expand('equipment', ch[k]) if self._владеет(k, x)]
+                already += [x for x in self.refs.expand('equipment', ch[k]) if self._is_proficient(k, x)]
             elif k == 'skills' and ch.get('expert'):
                 continue
-            elif k in self.владения:
-                уже += self.владения[k]
+            elif k in self.proficiencies:
+                already += self.proficiencies[k]
             elif k == 'feats':
-                уже += [u[0] for u in self.умения if not self.refs.build(u[0]).get('repeatable')]
+                already += [u[0] for u in self.features_ if not self.refs.build(u[0]).get('repeatable')]
             elif k == 'classes':
-                уже += [u[0] for u in self.умения if not self.refs.build(u[0]).get('repeatable')]
+                already += [u[0] for u in self.features_ if not self.refs.build(u[0]).get('repeatable')]
             elif k in ('spell_list', 'spells'):
-                уже += self._own_spells(rid)
-            elif k in КОМПЕТЕНТНОСТЬ:
-                уже += [x for о in self.компетентность for x in о['value'] or []]
-                уже += sorted(self.удвоено)
-        if b.get('repeatable') or any(k in self._значения_выбора() for k in виды):
-            уже += self.взято.get((rid, i), [])
-        return уже
+                already += self._own_spells(rid)
+            elif k in EXPERTISE_FIELDS:
+                already += [x for oo in self.expertise for x in oo['value'] or []]
+                already += sorted(self.with_expertise)
+        if b.get('repeatable') or any(k in self._choice_values() for k in kinds):
+            already += self.taken_.get((rid, i), [])
+        return already
 
-    def _прибавить(self, a, n, rid, предел=None):
+    def _add_bonus(self, a, n, rid, limit=None):
         """
-        Прибавка к характеристике; с `предел` («при максимуме 20») лишнее пропадает — предел
+        Прибавка к характеристике; с `limit` («при максимуме 20») лишнее пропадает — предел
         выше на тома, прочитанные к этому уровню (`asi_max_raise`).
         """
-        if предел is not None and self.база is not None:
-            предел += sum(n for aa, n, l in self._данное('ability_raise') if aa == a and l <= self.ур)
-            n = max(0, min(n, предел - self.база[a] - self.asi[a]))
+        if limit is not None:
+            limit += sum(n for aa, n, l in self._granted('ability_raise') if aa == a and l <= self.lvl)
+            n = max(0, min(n, limit - self._base()[a] - self.asi[a]))
         self.asi[a] += n
-        self.журнал.append((self.ур, rid, a, n))
+        self.journal_.append((self.lvl, rid, a, n))
 
-    def _пометить(self, rid, подписи, текст=None):
+    def _mark(self, rid, captions, text=None):
         """
         «Стихийный адепт» → «Стихийный адепт (огонь)» — у последнего умения этой записи:
         подписи ложатся в его скобки при источнике, помеченное снова — туда же («Избранный
-        враг (драконы, нежить)»). Строку собирает `_с_костью` при листе. `текст` — вместо
+        враг (драконы, нежить)»). Строку собирает `_with_die` при листе. `text` — вместо
         текста записи у этого умения (копия изобретателя — ссылкой на предмет).
         """
-        for u in reversed(self.умения):
+        for u in reversed(self.features_):
             if u[0] == rid:
-                u[3].extend(подписи)
-                if текст:
-                    u[2] = текст
+                u[3].extend(captions)
+                if text:
+                    u[2] = text
                 return

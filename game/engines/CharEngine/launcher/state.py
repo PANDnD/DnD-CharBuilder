@@ -15,8 +15,8 @@ DEFAULT_FOLDER = "Герои DnD"
 
 
 class Status(enum.Enum):
-    RUNNING = "работает"
-    STOPPED = "остановлен"
+    RUNNING = "запущен"
+    STOPPED = "не запущен"
     FOREIGN = "порт занят конструктором другой установки"
     TAKEN = "порт занят другой программой"
 
@@ -87,22 +87,6 @@ def documents() -> Path:
         if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0 and buf.value:
             return Path(buf.value)
     return Path.home() / "Documents"
-
-
-def heroes_folder() -> Path:
-    """
-    Последняя папка героя, выбранная в конструкторе (`server.paths.LAST`), иначе
-    `Документы\\Герои DnD`; нет папки — создаётся.
-    """
-    from server.paths import LAST
-    try:
-        folder = Path(LAST.read_text(encoding="utf-8").strip())
-    except OSError:
-        folder = None
-    if not folder or not folder.name:
-        folder = documents() / DEFAULT_FOLDER
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
 
 
 def open_path(path, say) -> bool:

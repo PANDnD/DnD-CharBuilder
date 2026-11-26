@@ -2,40 +2,40 @@
 """
 Лист героя, снаряжение: КД по доспехам и умениям, описание вещей, грузоподъёмность. Строки
 атаки — `sheet_attacks.py`, пометки к ним — `sheet_weapon_marks.py`, пункты `on_attack` — `sheet_on_hit.py`. Связь
-миксинов в обе стороны: атаки читают отсюда, что надето и что в руках (`_надето_ли`, `_руки`), а КД и его окно зовут из
-`Атаки` оружие в руках (`_оружие_в_руках`, `_рукопашное`: условие `two_melee`) и немонашеское в
-руках (`_немонашеское_в_руках` из `sheet_unarmed.py`: строка окна).
+миксинов в обе стороны: атаки читают отсюда, что надето и что в руках (`_worn_met`, `_held_items`), а КД и его окно зовут из
+`Attacks` оружие в руках (`_held_weapons`, `_is_melee`: условие `two_melee`) и немонашеское в
+руках (`_non_monk_held` из `sheet_unarmed.py`: строка окна).
 """
-from .common import знак
+from .common import signed
 from .ifform import unchecked
 from .refs import SIZES, RefError
-from .sheet_html import to_html
-from .slots import record_text, с_отметками
+from .sheet_html import name_html, to_html
+from .slots import record_text, worn_marked
 
 
 # Правило КД без доспехов (PHB, гл. 1): `build.ac` — основа и характеристики (10 + ЛОВ), обе обязательны.
-БЕЗ_ДОСПЕХОВ = 'Без доспехов'
+NO_ARMOR_TITLE = 'Без доспехов'
 # Признаки условия `if` сборки (`build.if`, `ac.if`, `martial_arts.if`) и их значения, которые
-# сборка проверяет (`_надето_ли`): что надето и два рукопашных в руках. Прочие признаки и значения
+# сборка проверяет (`_worn_met`): что надето и два рукопашных в руках. Прочие признаки и значения
 # условие не гасят.
 WORN_CHECKED = {'wearing': ('none', 'not_heavy', 'heavy'), 'wields': ('two_melee',)}
 # Грузоподъёмность (PHB, гл. 7): числа — `build.carry` правила, порядок размеров — категории
 # размера по порядку (`mech.levels` записи общих правил).
 CARRY = 'move.carry'
-# Навык, проверке которого доспех с `stealth` даёт помеху (PHB, гл. 5) — пометкой у его строки (`_помеха_доспеха`).
-СКРЫТНОСТЬ = 'skill.stealth'
+# Навык, проверке которого доспех с `stealth` даёт помеху (PHB, гл. 5) — пометкой у его строки (`_armor_disadvantage`).
+STEALTH = 'skill.stealth'
 # Правило «доспех без владения» (PHB, гл. 5): ▼ бросков Силы и Ловкости — его `mech.rolls`; действует на героя, пока
-# надет доспех или щит без владения (`_кд`: `self.надето['unproficient']`, `_правила_надетого`).
-БЕЗ_ВЛАДЕНИЯ = 'armor.unproficient'
-# О вещи, которой нет (`_варианты_кд`: о вещах): строк окна нет, штрафа скорости нет, помехи Скрытности нет, владеть нечем.
-НИЧЕГО = ([], 0, False, True)
+# надет доспех или щит без владения (`_ac`: `self.worn_state['unproficient']`, `_worn_rules`).
+UNPROFICIENT = 'armor.unproficient'
+# О вещи, которой нет (`_ac_options`: о вещах): строк окна нет, штрафа скорости нет, помехи Скрытности нет, владеть нечем.
+NOTHING = ([], 0, False, True)
 
 
 def ac_conditional(ac):
     """
     Прибавка КД `ac` (`build.ac` с `bonus`), чьё условие сборка не решает: признаки сверх `WORN_CHECKED`
     («Стойкая магия» — пока концентрируется) → они {признак: значение}; прибавки нет или условие сборки — None. Одно
-    правило «прибавка не в КД листа»: лист пишет её строкой окна КД (`_кд`), бой прибавляет, решив условие
+    правило «прибавка не в КД листа»: лист пишет её строкой окна КД (`_ac`), бой прибавляет, решив условие
     (`dmlib.sheetfight.ac_rules`, `dmlib.modifiers.armor_class`).
     """
     return unchecked(ac.get('if'), WORN_CHECKED) if 'bonus' in ac else None
@@ -47,108 +47,109 @@ def build_conditions(b):
     return [x['if'] for x in (b, b.get('ac') or {}, b.get('martial_arts') or {}) if x.get('if')]
 
 
-class Снаряжение:
-    def _варианты_кд(self, мод, знач, по_отметкам):
+class Gear:
+    def _ac_options(self, modifier, val, by_worn_marks):
         """
         Из чего выбирается КД: (варианты, щиты, о вещах, надетый доспех без КД). Вариант — (КД, в доспехе,
         что, щит к нему можно, категория доспеха, вещь): без доспехов, умения с `ac.base`
         («Защита без доспехов»), доспехи снаряжения. Без отметок `worn` — доспехи и щиты,
         которыми герой владеет; с отметками надетые идут и без владения (КД дают; PHB: помеха — правилом
-        `БЕЗ_ВЛАДЕНИЯ`, его текст — в окне). С `ac.no_armor` («Природный доспех» тортла) доспехи КД не
+        `UNPROFICIENT`, его текст — в окне). С `ac.no_armor` («Природный доспех» тортла) доспехи КД не
         дают и в варианты не идут; надетый — «без КД» (вещь, категория доспеха, вариант самой записи: КД тогда только
-        от него), с заметкой, недостатками носящего и прибавками «в доспехе», что не действуют (`_прибавки_в_доспехе`:
+        от него), с заметкой, недостатками носящего и прибавками «в доспехе», что не действуют (`_armored_bonuses`:
         «Оборона» — тортл выгоды от ношения доспеха не получает).
         Щиты — (бонус, вещь). О вещах — по названию вещи (строки окна, штраф скорости, есть ли
-        помеха Скрытности, владеет ли): нет владения и недостатки ношения (`_недостатки_доспеха`).
+        помеха Скрытности, владеет ли): нет владения и недостатки ношения (`_armor_drawbacks`).
         """
         refs = self.refs
-        варианты, щиты, о_вещах, без_кд, панцирь = [], [], {}, None, None
-        b = refs.field(БЕЗ_ДОСПЕХОВ, 'build.ac', ('base', 'abilities'))
-        варианты.append((b['base'] + sum(мод[a] for a in b['abilities']),
+        options, shields, item_notes, no_ac, shell = [], [], {}, None, None
+        b = refs.field(NO_ARMOR_TITLE, 'build.ac', ('base', 'abilities'))
+        options.append((b['base'] + sum(modifier[a] for a in b['abilities']),
                          False, 'без доспехов', True, None, None))
-        без_доспехов = next((rid for rid, ac in self.ac if ac.get('no_armor')), None)
+        no_armor = next((rid for rid, ac in self.ac if ac.get('no_armor')), None)
         for rid, ac in self.ac:
             if 'base' in ac:
                 # «Защита без доспехов» монаха (`if: {wearing: none}`) — без щита
-                варианты.append((ac['base'] + sum(мод[a] for a in ac.get('abilities') or []),
+                options.append((ac['base'] + sum(modifier[a] for a in ac.get('abilities') or []),
                                  False, refs.title(rid).lower(), (ac.get('if') or {}).get('wearing') != 'none', None, None))
-                панцирь = варианты[-1] if rid == без_доспехов else панцирь
-        for v in self.боевые:
+                shell = options[-1] if rid == no_armor else shell
+        for v in self.combat_items:
             # магический доспех и щит — по основе (`of`), с бонусом предмета, если он действует
-            основа = self._основа(v)
-            rec = refs.records.get(основа) or {}
+            base_id = self._base_item(v)
+            rec = refs.records.get(base_id) or {}
             ac = (rec.get('build') or {}).get('ac') or {}
-            магия = refs.build(v['id']) if v['ref'] == 'magic-items' else {}
-            плюс = (магия.get('ac') or {}).get('bonus', 0) if self._действует(v) else 0
-            владеет = self.proficient_armor(основа, магия)
+            magic = refs.build(v['id']) if v['ref'] == 'magic-items' else {}
+            plus = (magic.get('ac') or {}).get('bonus', 0) if self._active(v) else 0
+            is_proficient = self.proficient_armor(base_id, magic)
             # КД даёт доспех (основа) или щит (бонус); категория («Тяжёлый доспех») — нет
-            if not ('base' in ac or 'bonus' in ac) or not (владеет or (по_отметкам and v.get('worn'))):
+            if not ('base' in ac or 'bonus' in ac) or not (is_proficient or (by_worn_marks and v.get('worn'))):
                 continue
-            # без владения — текст правила (`БЕЗ_ВЛАДЕНИЯ`), его ▼ — пометками бросков (`_правила_надетого`)
-            о, штраф, помеха = ([] if владеет else ['Нет владения. ' + to_html(refs.records[БЕЗ_ВЛАДЕНИЯ]['text'])]), 0, False
+            # без владения — текст правила (`UNPROFICIENT`), его ▼ — пометками бросков (`_worn_rules`)
+            oo, penalty, disadvantage = ([] if is_proficient else ['Нет владения. ' + to_html(refs.records[UNPROFICIENT]['text'])]), 0, False
             if 'bonus' in ac:
-                щиты.append((ac['bonus'] + плюс, v))
-            elif без_доспехов:
+                shields.append((ac['bonus'] + plus, v))
+            elif no_armor:
                 if not v.get('worn'):
                     continue
                 # КД не даёт, а недостатки носящего — есть (PHB, гл. 5: помеха и Сила — «носящему»); надетых
                 # два (ошибка сборки) — первый, как у доспеха с КД
-                без_кд = без_кд or (v, rec.get('category'), панцирь)
-                о, штраф, помеха = self._недостатки_доспеха(основа, магия, знач['str'], о)
-                выпали = self._прибавки_в_доспехе(rec.get('category'))
-                о.insert(0, 'Надет доспех «%s», но КД не даёт (%s)%s.' % (
-                    v['name'], refs.title(без_доспехов).lower(),
-                    '; прибавки в доспехе не действуют: %s' % ', '.join(выпали) if выпали else ''))
+                no_ac = no_ac or (v, rec.get('category'), shell)
+                oo, penalty, disadvantage = self._armor_drawbacks(base_id, magic, val['str'], oo)
+                dropped = self._armored_bonuses(rec.get('category'))
+                oo.insert(0, 'Надет доспех «%s», но КД не даёт (%s)%s.' % (
+                    name_html(v['name']), refs.title(no_armor).lower(),
+                    '; прибавки в доспехе не действуют: %s' % ', '.join(dropped) if dropped else ''))
             else:
-                кат = refs.build(rec.get('category')).get('ac') or {}
-                ловк = sum(мод[a] for a in кат.get('abilities') or [])
+                cat = refs.build(rec.get('category')).get('ac') or {}
+                dex = sum(modifier[a] for a in cat.get('abilities') or [])
                 # Предел Ловкости категории; черта поднимает его (`armor_dex_max`).
-                предел = self.предел_ловкости.get(rec.get('category'), кат.get('max'))
-                if предел is not None:
-                    ловк = min(ловк, предел)
-                варианты.append((ac['base'] + плюс + ловк, True, v['name'].lower(), True, rec.get('category'), v))
-                о, штраф, помеха = self._недостатки_доспеха(основа, магия, знач['str'], о)
-            о_вещах[v['name'].lower()] = (о, штраф, помеха, владеет)
-        return варианты, щиты, о_вещах, без_кд
+                limit = self.armor_dex_max.get(rec.get('category'), cat.get('max'))
+                if limit is not None:
+                    dex = min(dex, limit)
+                options.append((ac['base'] + plus + dex, True, name_html(v['name']).lower(), True,
+                                 rec.get('category'), v))
+                oo, penalty, disadvantage = self._armor_drawbacks(base_id, magic, val['str'], oo)
+            item_notes[v['name'].lower()] = (oo, penalty, disadvantage, is_proficient)
+        return options, shields, item_notes, no_ac
 
-    def _прибавки_кд(self, в_доспехе, надето, условные=False):
+    def _ac_bonuses(self, armored, worn_state, conditional=False):
         """
         Прибавки КД умений и вещей (`build.ac` с `bonus`), что идут к варианту КД, — [(запись, ac)] по порядку: «в
-        доспехе» (`armored`) — только если доспех варианта даёт КД (`в_доспехе`), условие `ac.if` выполнено при надетом
-        `надето` (`_надето_ли`: «Душа кузницы» — в тяжёлом, «Наручи защиты» — без доспеха). `условные` — те, чьё условие
+        доспехе» (`armored`) — только если доспех варианта даёт КД (`armored`), условие `ac.if` выполнено при надетом
+        `worn_state` (`_worn_met`: «Душа кузницы» — в тяжёлом, «Наручи защиты» — без доспеха). `conditional` — те, чьё условие
         решает бой (`ac_conditional`: строки окна КД), иначе — те, что в КД листа. Одно правило у КД варианта
-        (`_кд`), строк окна с условием (`_кд_с_условием`) и выпавших у доспеха без выгоды (`_прибавки_в_доспехе`).
+        (`_ac`), строк окна с условием (`_conditional_ac`) и выпавших у доспеха без выгоды (`_armored_bonuses`).
         """
         return [(rid, ac) for rid, ac in self.ac
-                if 'bonus' in ac and bool(ac_conditional(ac)) == условные and (в_доспехе or not ac.get('armored'))
-                and self._надето_ли(ac.get('if'), надето)]
+                if 'bonus' in ac and bool(ac_conditional(ac)) == conditional and (armored or not ac.get('armored'))
+                and self._worn_met(ac.get('if'), worn_state)]
 
-    def _прибавки_в_доспехе(self, категория):
+    def _armored_bonuses(self, category):
         """
-        Названия прибавок КД, что действовали бы, если бы доспех категории `категория` давал КД (`_прибавки_кд` «в
+        Названия прибавок КД, что действовали бы, если бы доспех категории `category` давал КД (`_ac_bonuses` «в
         доспехе» без тех, что идут и так), — у надетого доспеха «без КД» (`ac.no_armor`) их нет: выгоды от ношения
         доспеха тортл не получает (TTP, XGE). «Оборона», «Душа кузницы» — в тяжёлом.
         """
-        надето = {'armor': категория, 'shield': False}
-        и_так = {rid for rid, _ac in self._прибавки_кд(False, надето)}
-        return [self.refs.title(rid) for rid, _ac in self._прибавки_кд(True, надето) if rid not in и_так]
+        worn_state = {'armor': category, 'shield': False}
+        already_on = {rid for rid, _ac in self._ac_bonuses(False, worn_state)}
+        return [self.refs.title(rid) for rid, _ac in self._ac_bonuses(True, worn_state) if rid not in already_on]
 
-    def _недостатки_доспеха(self, основа, магия, сила, о):
+    def _armor_drawbacks(self, base_id, magic, strength, oo):
         """
-        Недостатки ношения доспеха `основа` (запись снаряжения; `магия` — `build` магического предмета на ней) при Силе
-        `сила` — к строкам окна `о` (там уже «Нет владения», если его нет) → (строки, штраф скорости, есть ли помеха
+        Недостатки ношения доспеха `base_id` (запись снаряжения; `magic` — `build` магического предмета на ней) при Силе
+        `strength` — к строкам окна `oo` (там уже «Нет владения», если его нет) → (строки, штраф скорости, есть ли помеха
         Скрытности): помеха Скрытности первой строкой (её снимают категория `armor_no_stealth` — «Мастер средних
         доспехов» — и флаг `armor_no_drawbacks`: «Мифрильный доспех»), нехватка Силы со штрафом (`strength_note`)
         последней. Одно правило для доспеха с КД и для надетого без выгоды (`ac.no_armor`).
         """
-        rec = self.refs.records.get(основа) or {}
-        no_drawbacks = магия.get('armor_no_drawbacks')
-        помеха = (bool((rec.get('build') or {}).get('stealth')) and not no_drawbacks
-                  and rec.get('category') not in self.без_помехи)
-        слабо, штраф = self.strength_note(основа, магия, сила)
-        return (['Скрытность с помехой.'] if помеха else []) + о + ([слабо] if слабо else []), штраф, помеха
+        rec = self.refs.records.get(base_id) or {}
+        no_drawbacks = magic.get('armor_no_drawbacks')
+        disadvantage = (bool((rec.get('build') or {}).get('stealth')) and not no_drawbacks
+                  and rec.get('category') not in self.no_disadvantage)
+        too_weak, penalty = self.strength_note(base_id, magic, strength)
+        return (['Скрытность с помехой.'] if disadvantage else []) + oo + ([too_weak] if too_weak else []), penalty, disadvantage
 
-    def _кд(self, мод, знач):
+    def _ac(self, modifier, val):
         """
         (КД, [строки окна у плитки КД], штраф скорости). С отметками листа (`worn`) — по
         надетому: надетый доспех, а без него лучший из вариантов без доспехов, и надетый щит,
@@ -157,110 +158,110 @@ class Снаряжение:
         равенстве КД — без щита; выбранные доспех и щит отмечаются надетыми. Окно: как считается
         КД, о надетом доспехе (и о надетом без выгоды у `ac.no_armor`: его недостатки — те же) и щите,
         другие варианты с их КД. Надетый доспех без выгоды (тортл в латах) — надетый: КД только от варианта самой
-        записи (не «Защита без доспехов» монаха), для условий `wearing` он — доспех своей категории (`self.надето`:
+        записи (не «Защита без доспехов» монаха), для условий `wearing` он — доспех своей категории (`self.worn_state`:
         нет «Боевых искусств», «Движения без доспехов», «Быстрого передвижения» в тяжёлом, «Наручей защиты»), а
         прибавки «в доспехе» (`armored`: «Оборона») — нет: выгоды от ношения тортл не получает.
         """
         refs = self.refs
-        по_отметкам = self.в_руках is not None and с_отметками(self.в_руках)
-        варианты, щиты, о_вещах, без_кд = self._варианты_кд(мод, знач, по_отметкам)
-        вещь_без_кд, кат_без_кд, панцирь = без_кд or (None, None, None)
-        if по_отметкам:
-            щит = next(((n, v) for n, v in щиты if v.get('worn')), None)
-            надет = next((x for x in варианты if x[5] and x[5].get('worn')), None)
-            можно = [надет or панцирь] if надет or панцирь else [x for x in варианты
-                                                                if not x[1] and (x[3] or not щит)]
+        by_worn_marks = self.on_hand is not None and worn_marked(self.on_hand)
+        options, shields, item_notes, no_ac = self._ac_options(modifier, val, by_worn_marks)
+        no_ac_item, no_ac_category, shell = no_ac or (None, None, None)
+        if by_worn_marks:
+            shield = next(((n, v) for n, v in shields if v.get('worn')), None)
+            worn_one = next((x for x in options if x[5] and x[5].get('worn')), None)
+            allowed = [worn_one or shell] if worn_one or shell else [x for x in options
+                                                                if not x[1] and (x[3] or not shield)]
         else:
-            щит = max(щиты, key=lambda x: x[0], default=None)
-            можно = варианты
+            shield = max(shields, key=lambda x: x[0], default=None)
+            allowed = options
 
-        def итог(вариант):
+        def variant_total(option):
             """
             (КД, что его даёт) варианта: со щитом, где он к варианту идёт, и с прибавками умений,
             чьё условие `ac.if` выполнено в этом варианте («Душа кузницы» — в тяжёлом).
             """
-            кд, в_доспехе, что, щит_можно, кат, _v = вариант
+            armor_class, armored, what, shield_ok, cat, _v = option
             # надетый доспех без выгоды — надет только у варианта-панциря; другие варианты — как без него
-            надето = {'armor': кат or (кат_без_кд if вариант is панцирь else None), 'shield': bool(щит) and щит_можно}
-            if щит and щит_можно:
-                кд += щит[0]
-                что += ' и ' + щит[1]['name'].lower()
-            for rid, ac in self._прибавки_кд(в_доспехе, надето):
-                кд += ac['bonus']
-                что += ', ' + refs.title(rid).lower()
-            return кд, что
+            worn_state = {'armor': cat or (no_ac_category if option is shell else None), 'shield': bool(shield) and shield_ok}
+            if shield and shield_ok:
+                armor_class += shield[0]
+                what += ' и ' + name_html(shield[1]['name']).lower()
+            for rid, ac in self._ac_bonuses(armored, worn_state):
+                armor_class += ac['bonus']
+                what += ', ' + refs.title(rid).lower()
+            return armor_class, what
 
-        выбран = max(можно, key=lambda x: (x[0] + (щит[0] if щит and x[3] else 0), not (щит and x[3])))
-        с_щитом = bool(щит) and выбран[3]
-        if not по_отметкам:
+        chosen = max(allowed, key=lambda x: (x[0] + (shield[0] if shield and x[3] else 0), not (shield and x[3])))
+        with_shield = bool(shield) and chosen[3]
+        if not by_worn_marks:
             # новый герой и лист до отметок: надеваются выбранные доспех и щит, прочие доспехи и
             # щиты — нет; остальные вещи — как отмечены раньше (копии изобретателя), иначе нет
-            for v in self.боевые:
-                if any(v is x[5] for x in варианты) or any(v is x[1] for x in щиты):
-                    v['worn'] = v is выбран[5] or (с_щитом and v is щит[1])
+            for v in self.combat_items:
+                if any(v is x[5] for x in options) or any(v is x[1] for x in shields):
+                    v['worn'] = v is chosen[5] or (with_shield and v is shield[1])
                 v.setdefault('worn', False)
         # надетый доспех: дающий КД (вариант) или без выгоды (`ac.no_armor`) — недостатки носящего у обоих
-        носит = выбран[5] or вещь_без_кд
-        о_доспехе, штраф, помеха, владеет = (о_вещах.get(носит['name'].lower()) if носит else None) or НИЧЕГО
-        о_щите, _ш, _п, владеет_щитом = (о_вещах.get(щит[1]['name'].lower()) if с_щитом else None) or НИЧЕГО
-        # `stealth` — надетый доспех с помехой Скрытности: пометкой у навыка (`_помеха_доспеха`); `unproficient` —
-        # надетые доспех и щит без владения: правило `БЕЗ_ВЛАДЕНИЯ` в механике героя (`_правила_надетого`)
-        self.надето = {'armor': выбран[4] or кат_без_кд, 'shield': с_щитом, 'stealth': носит['name'] if помеха else None,
-                       'unproficient': [v['name'] for v, есть in ((носит, владеет), (с_щитом and щит[1], владеет_щитом))
-                                        if v and not есть]}
-        кд, что = итог(выбран)
-        окно = ['КД %d — %s.' % (кд, что)] + self._кд_с_условием(выбран) + о_доспехе
-        окно += [x for x in о_щите if x not in о_доспехе]
+        wearing = chosen[5] or no_ac_item
+        armor_notes, penalty, disadvantage, is_proficient = (item_notes.get(wearing['name'].lower()) if wearing else None) or NOTHING
+        shield_notes, _sh, _p, shield_proficient = (item_notes.get(shield[1]['name'].lower()) if with_shield else None) or NOTHING
+        # `stealth` — надетый доспех с помехой Скрытности: пометкой у навыка (`_armor_disadvantage`); `unproficient` —
+        # надетые доспех и щит без владения: правило `UNPROFICIENT` в механике героя (`_worn_rules`)
+        self.worn_state = {'armor': chosen[4] or no_ac_category, 'shield': with_shield, 'stealth': wearing['name'] if disadvantage else None,
+                       'unproficient': [v['name'] for v, present in ((wearing, is_proficient), (with_shield and shield[1], shield_proficient))
+                                        if v and not present]}
+        armor_class, what = variant_total(chosen)
+        window = ['КД %d — %s.' % (armor_class, what)] + self._conditional_ac(chosen) + armor_notes
+        window += [x for x in shield_notes if x not in armor_notes]
         # прямо — что теряет герой в доспехе или со щитом (монах: защита, искусства, движение)
-        нет = [refs.title(u[0]) for u in self.умения
+        missing = [refs.title(u[0]) for u in self.features_
                if any(x.get('wearing') == 'none' for x in build_conditions(refs.build(u[0])))]
         # надет доспех или щит (и доспех без выгоды — тортл в латах)
-        надет_доспех_или_щит = bool(выбран[1] or с_щитом or вещь_без_кд)
-        if надет_доспех_или_щит and нет:
-            окно.append('Надеты доспех или щит — не действуют: %s.' % ', '.join(dict.fromkeys(нет)))
-        # монах с немонашеским оружием в руках (`_немонашеское_в_руках`) — без боевых искусств
-        чужое = self._немонашеское_в_руках()
+        armor_or_shield_worn = bool(chosen[1] or with_shield or no_ac_item)
+        if armor_or_shield_worn and missing:
+            window.append('Надеты доспех или щит — не действуют: %s.' % ', '.join(dict.fromkeys(missing)))
+        # монах с немонашеским оружием в руках (`_non_monk_held`) — без боевых искусств
+        foreign_ = self._non_monk_held()
         # в доспехе или со щитом «Боевые искусства» уже в строке выше — второй раз не писать
-        if чужое and not (надет_доспех_или_щит and refs.title(self.искусства[0]) in нет):
-            окно.append('В руках не монашеское оружие (%s) — не действуют: %s.'
-                        % (', '.join(чужое), refs.title(self.искусства[0])))
-        прочие = sorted((итог(x) for x in варианты if x is not выбран), key=lambda x: -x[0])
-        if прочие:
-            окно.append('Другие варианты: %s.' % '; '.join('%s — %d' % (ч, n) for n, ч in прочие))
-        return кд, окно, штраф
+        if foreign_ and not (armor_or_shield_worn and refs.title(self.martial_arts[0]) in missing):
+            window.append('В руках не монашеское оружие (%s) — не действуют: %s.'
+                        % (', '.join(map(name_html, foreign_)), refs.title(self.martial_arts[0])))
+        others = sorted((variant_total(x) for x in options if x is not chosen), key=lambda x: -x[0])
+        if others:
+            window.append('Другие варианты: %s.' % '; '.join('%s — %d' % (chunk, n) for n, chunk in others))
+        return armor_class, window, penalty
 
-    def _правила_надетого(self):
+    def _worn_rules(self):
         """
-        Id правил, что действуют на героя от надетого (`_кд`, зовётся после него): доспех или щит без владения —
-        `БЕЗ_ВЛАДЕНИЯ` (его ▼ — пометками бросков, `Лист._броски`, и в бою через `mechRefs`). Ничего — [].
+        Id правил, что действуют на героя от надетого (`_ac`, зовётся после него): доспех или щит без владения —
+        `UNPROFICIENT` (его ▼ — пометками бросков, `SheetRolls._rolls`, и в бою через `mechRefs`). Ничего — [].
         """
-        return [БЕЗ_ВЛАДЕНИЯ] if self.надето['unproficient'] else []
+        return [UNPROFICIENT] if self.worn_state['unproficient'] else []
 
-    def _помеха_доспеха(self, s):
+    def _armor_disadvantage(self, s):
         """
-        Помеха Скрытности надетого доспеха (`_кд`: `self.надето['stealth']`, то же условие, что строка окна КД
+        Помеха Скрытности надетого доспеха (`_ac`: `self.worn_state['stealth']`, то же условие, что строка окна КД
         «Скрытность с помехой.») — пометкой ▼ у навыка «Скрытность» листа `s` (`rolls`: {effect, text — название
         доспеха}); `dm check` берёт её из строки навыка. Нет помехи — навык как есть.
         """
-        доспех = self.надето['stealth']
-        if not доспех:
+        armor = self.worn_state['stealth']
+        if not armor:
             return
-        имя = self.refs.short(СКРЫТНОСТЬ) + ' ('
-        навык = next(x for x in s['skills'] if x['name'].startswith(имя))
-        навык.setdefault('rolls', []).append({'effect': 'disadvantage', 'text': доспех})
+        name = self.refs.short(STEALTH) + ' ('
+        skill = next(x for x in s['skills'] if x['name'].startswith(name))
+        skill.setdefault('rolls', []).append({'effect': 'disadvantage', 'text': armor})
 
-    def _кд_с_условием(self, выбран):
+    def _conditional_ac(self, chosen):
         """
         Строки окна КД о прибавках, которых нет в КД листа (`ac_conditional`: условие решает бой) и чья часть, что
-        решает сборка, в выбранном варианте `выбран` (надето — `self.надето`) выполнена: «+2 — Стойкая магия, пока
+        решает сборка, в выбранном варианте `chosen` (надето — `self.worn_state`) выполнена: «+2 — Стойкая магия, пока
         концентрируется на заклинании.».
         """
-        return ['%s — %s, %s.' % (знак(ac['bonus']), self.refs.title(rid), self.refs.if_words(ac_conditional(ac)))
-                for rid, ac in self._прибавки_кд(выбран[1], self.надето, условные=True)]
+        return ['%s — %s, %s.' % (signed(ac['bonus']), self.refs.title(rid), self.refs.if_words(ac_conditional(ac)))
+                for rid, ac in self._ac_bonuses(chosen[1], self.worn_state, conditional=True)]
 
-    def _руки(self):
+    def _held_items(self):
         """
-        Что у героя в руках (по выбору щита в `_кд`: зовётся после него): [вещи места `held` с
+        Что у героя в руках (по выбору щита в `_ac`: зовётся после него): [вещи места `held` с
         отметкой «в руках»] — руки размечены; [] — руки пусты: вещей места `held` в снаряжении
         нет и щит не надет (на листе пустые руки не отмечаются — допущение: держать нечего).
         Читатели: вторая рука и «Дуэлянт» (оружие в руках), +1 КД черты (`two_melee`), второй
@@ -269,13 +270,13 @@ class Снаряжение:
         None — не размечены (новый герой, лист до отметок у оружия: там `worn: false` на всём) —
         строки атаки по-старому, пометками.
         """
-        для_рук = [v for v in self.боевые if self._место(v) == 'held']
-        в_руках = [v for v in для_рук if v.get('worn')]
-        if в_руках:
-            return в_руках
-        return [] if not для_рук and not self.надето['shield'] else None
+        for_hands = [v for v in self.combat_items if self._place_of(v) == 'held']
+        on_hand = [v for v in for_hands if v.get('worn')]
+        if on_hand:
+            return on_hand
+        return [] if not for_hands and not self.worn_state['shield'] else None
 
-    def _грузоподъёмность(self, знач):
+    def _carry(self, val):
         """
         Подпись блока «Снаряжение и ресурсы» (`carry`): {'k', 'v': «255 фунтов», 'hint': [как
         посчитано; толкать, тянуть, поднимать]}. Числа — `build.carry` правила `move.carry`: Сила ×
@@ -284,76 +285,76 @@ class Снаряжение:
         больше по порядку категорий `size.categories`. Размера нет в `size_mult` — `RefError`.
         """
         carry = self.refs.field(CARRY, 'build.carry', ('per_str', 'push_lift', 'size_mult'))
-        размеры = [x['id'] for x in self.refs.field(SIZES, 'mech.levels', ('list',))['list']]
-        i = размеры.index(self.size) if self.size in размеры else размеры.index('medium')
-        больше = [rid for rid, _v in self.дано.get('carry_size_up', [])]
-        if больше:
-            i = min(i + 1, len(размеры) - 1)
-        if размеры[i] not in carry['size_mult']:
-            raise RefError('%s: в build.carry.size_mult нет размера «%s»' % (CARRY, размеры[i]))
-        множитель = carry['size_mult'][размеры[i]]
-        вес = int(знач['str'] * carry['per_str'] * множитель)
-        окно = ['Сила %d × %d%s = %d фунтов' % (знач['str'], carry['per_str'],
-                                                (' × %g' % множитель).replace('.', ',') if множитель != 1 else '',
-                                                вес)]
-        if больше:
-            окно.append('Как у существа на размер больше (%s)' % self.refs.title(больше[0]))
-        окно.append('Толкать, тянуть, поднимать — %d фунтов' % (вес * carry['push_lift']))
-        return {'k': 'Грузоподъёмность', 'v': '%d фунтов' % вес, 'hint': окно}
+        sizes = [x['id'] for x in self.refs.field(SIZES, 'mech.levels', ('list',))['list']]
+        i = sizes.index(self.size) if self.size in sizes else sizes.index('medium')
+        size_up = [rid for rid, _v in self.granted.get('carry_size_up', [])]
+        if size_up:
+            i = min(i + 1, len(sizes) - 1)
+        if sizes[i] not in carry['size_mult']:
+            raise RefError('%s: в build.carry.size_mult нет размера «%s»' % (CARRY, sizes[i]))
+        factor = carry['size_mult'][sizes[i]]
+        weight = int(val['str'] * carry['per_str'] * factor)
+        window = ['Сила %d × %d%s = %d фунтов' % (val['str'], carry['per_str'],
+                                                (' × %g' % factor).replace('.', ',') if factor != 1 else '',
+                                                weight)]
+        if size_up:
+            window.append('Как у существа на размер больше (%s)' % self.refs.title(size_up[0]))
+        window.append('Толкать, тянуть, поднимать — %d фунтов' % (weight * carry['push_lift']))
+        return {'k': 'Грузоподъёмность', 'v': '%d фунтов' % weight, 'hint': window}
 
-    def _надето_ли(self, усл, надето=None):
+    def _worn_met(self, cond, worn_state=None):
         """
-        Выполнено ли условие `if` сборки по тому, что герой носит и держит (`_кд` — лучший КД;
-        `надето` — другой вариант того же вида): признак, все значения которого сборка проверяет
+        Выполнено ли условие `if` сборки по тому, что герой носит и держит (`_ac` — лучший КД;
+        `worn_state` — другой вариант того же вида): признак, все значения которого сборка проверяет
         (`WORN_CHECKED`, как в `ifform.unchecked`), выполнен хотя бы одним значением («или»); прочие
         признаки условие не гасят. `wearing`: `none` — ни доспеха, ни щита; `not_heavy` — не
         тяжёлый доспех; `heavy` — тяжёлый (`armor_kind` группы); `wields: two_melee` — в размеченных руках два рукопашных
-        оружия (что в руках — `_руки`, во всех вариантах доспеха одно). Без условия — всегда.
+        оружия (что в руках — `_held_items`, во всех вариантах доспеха одно). Без условия — всегда.
         """
-        надето = надето or self.надето
-        for key, value in (усл or {}).items():
+        worn_state = worn_state or self.worn_state
+        for key, value in (cond or {}).items():
             values = value if isinstance(value, list) else [value]
             if all(x in WORN_CHECKED.get(key, ()) for x in values) \
-                    and not any(self._build_feature_met(key, x, надето) for x in values):
+                    and not any(self._build_feature_met(key, x, worn_state) for x in values):
                 return False
         return True
 
-    def _build_feature_met(self, key, value, надето):
-        """Значение `value` признака `key` условия сборки (`WORN_CHECKED`) — по надетому `надето`
-        и оружию в размеченных руках (`_надето_ли`)."""
+    def _build_feature_met(self, key, value, worn_state):
+        """Значение `value` признака `key` условия сборки (`WORN_CHECKED`) — по надетому `worn_state`
+        и оружию в размеченных руках (`_worn_met`)."""
         if key == 'wields':
-            оружие = self._оружие_в_руках()
-            return len(оружие) == 2 and all(self._рукопашное(v) for v in оружие)
+            weapon = self._held_weapons()
+            return len(weapon) == 2 and all(self._is_melee(v) for v in weapon)
         if value == 'none':
-            return not надето['armor'] and not надето['shield']
-        heavy = self.refs.build(надето['armor']).get('armor_kind') == 'heavy'
+            return not worn_state['armor'] and not worn_state['shield']
+        heavy = self.refs.build(worn_state['armor']).get('armor_kind') == 'heavy'
         return heavy == (value == 'heavy')
 
-    def _владеет(self, вид, rid):
-        return any(x in self.владения[вид] for x in self.refs.proficiency_ids(rid))
+    def _is_proficient(self, kind, rid):
+        return any(x in self.proficiencies[kind] for x in self.refs.proficiency_ids(rid))
 
-    def proficient_armor(self, основа, магия):
-        """Владеет ли герой доспехом или щитом `основа` (запись снаряжения); `магия` — `build` магического предмета
+    def proficient_armor(self, base_id, magic):
+        """Владеет ли герой доспехом или щитом `base_id` (запись снаряжения); `magic` — `build` магического предмета
         на ней (флаг `proficient`: владение не нужно) или пусто. Одно правило для КД листа и окна «Добавить вещь»."""
-        return self._владеет('armor', основа) or bool(магия.get('proficient'))
+        return self._is_proficient('armor', base_id) or bool(magic.get('proficient'))
 
-    def strength_note(self, основа, магия, сила):
+    def strength_note(self, base_id, magic, strength):
         """
-        Нехватка Силы для доспеха `основа` (`strength` записи) при Силе `сила` → (строка окна КД или None, штраф
-        скорости). Флаг магического доспеха `armor_no_drawbacks` (`магия` — `build` предмета) снимает требование.
+        Нехватка Силы для доспеха `base_id` (`strength` записи) при Силе `strength` → (строка окна КД или None, штраф
+        скорости). Флаг магического доспеха `armor_no_drawbacks` (`magic` — `build` предмета) снимает требование.
         Штраф — `build.heavy_armor_speed` группы доспеха (`category` основы: «Тяжёлый доспех»; нет ключа — `RefError`),
         у умений героя с тем же ключом — наименьший из их (`heavy_armor_given`; 0 — строка остаётся, скорость не
         снижается). Одно правило для КД листа и окна «Добавить вещь».
         """
-        нужно = self.refs.build(основа).get('strength')
-        if not нужно or магия.get('armor_no_drawbacks') or сила >= нужно:
+        need = self.refs.build(base_id).get('strength')
+        if not need or magic.get('armor_no_drawbacks') or strength >= need:
             return None, 0
-        умение = self.heavy_armor_given
-        штраф = умение[1] if умение else self.refs.field(self.refs.records[основа].get('category'),
+        feature = self.heavy_armor_given
+        penalty = feature[1] if feature else self.refs.field(self.refs.records[base_id].get('category'),
                                                            'build.heavy_armor_speed')
-        if умение and not штраф:
-            return 'Сила ниже %d, но скорость не снижается (%s).' % (нужно, self.refs.title(умение[0]).lower()), 0
-        return 'Сила ниже %d — скорость %s.' % (нужно, self.refs.measure('−%d' % штраф, 'speed', ['walk'])), штраф
+        if feature and not penalty:
+            return 'Сила ниже %d, но скорость не снижается (%s).' % (need, self.refs.title(feature[0]).lower()), 0
+        return 'Сила ниже %d — скорость %s.' % (need, self.refs.measure('−%d' % penalty, 'speed', ['walk'])), penalty
 
-    def _о_вещи(self, v):
+    def _item_about(self, v):
         return record_text(self.refs, v['id'], v.get('of'))

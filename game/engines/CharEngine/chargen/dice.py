@@ -3,15 +3,15 @@
 Кость — одна грамматика на проект: бросок справочников и листа («1к8», «1к4+1», число — урон без
 костей, «1» у безоружного удара) и ввод боя («1d8+2», «2d6+1d8+3»). Слагаемое броска (`TERM`) —
 кости «NкM» или «NdM» (сколько можно не писать: «к6») либо число. Запись броска в справочниках —
-«NкM», «NкM+K» («1к4+1», «10к6+40») или число (`бросок_годен`); вид кости — «кM» («к10» — кость
-хитов, «к8» — кость превосходства; `вид_годен`). Читают лист конструктора (`простые_кости`,
-`число`, `среднее`, `add_dice`, `грани`) и движок: `dmlib.dicecalc` (разбор и запись броска — `parse_roll`,
+«NкM», «NкM+K» («1к4+1», «10к6+40») или число (`roll_valid`); вид кости — «кM» («к10» — кость
+хитов, «к8» — кость превосходства; `kind_valid`). Читают лист конструктора (`plain_dice`,
+`num`, `average`, `add_dice`, `die_faces`) и движок: `dmlib.dicecalc` (разбор и запись броска — `parse_roll`,
 `write_roll`, ошибка разбора `RollError`) и проверка словаря (`mechcheck._check`, виды `dice` и `die`) — через
 `mechanics.chargen_module`.
 """
 import re
 
-from .common import МИНУС
+from .common import MINUS
 
 
 # слагаемое броска: знак, кости «NкM» / «NdM» или число
@@ -23,53 +23,53 @@ ROLL = re.compile(r'^(\d+)к(\d+)$')
 # вид кости: «к10»
 DIE = re.compile(r'^к(\d+)$')
 # запись броска в справочниках: кости одного вида и прибавка со знаком — «1к4+1»
-ROLL_PLUS = re.compile(r'^\d+к\d+(?:[+%s]\d+)?$' % МИНУС)
+ROLL_PLUS = re.compile(r'^\d+к\d+(?:[+%s]\d+)?$' % MINUS)
 
 
-def простые_кости(x):
+def plain_dice(x):
     """«2к6» → (2, 6); не кости одного вида без прибавки (число, «1к4+1», «к6») — None."""
     m = ROLL.match(x) if isinstance(x, str) else None
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def бросок_годен(x):
+def roll_valid(x):
     """Запись броска справочника: «NкM», «NкM+K» или число (не строкой) не меньше 0."""
     if isinstance(x, str):
         return bool(ROLL_PLUS.match(x))
     return isinstance(x, int) and not isinstance(x, bool) and x >= 0
 
 
-def вид_годен(x):
+def kind_valid(x):
     """Запись вида кости: «кM»."""
     return isinstance(x, str) and bool(DIE.match(x))
 
 
-def грани(кость):
+def die_faces(die):
     """Грани вида кости: «к10» → 10; не вид кости — ValueError."""
-    m = DIE.match(кость) if isinstance(кость, str) else None
+    m = DIE.match(die) if isinstance(die, str) else None
     if not m:
-        raise ValueError('не вид кости: «%s»' % кость)
+        raise ValueError('не вид кости: «%s»' % die)
     return int(m.group(1))
 
 
-def число(x):
+def num(x):
     """Бросок без костей — число: 5 или «5» → 5; кости или не бросок — None."""
     if isinstance(x, int) and not isinstance(x, bool):
         return x
     return int(x) if isinstance(x, str) and x.isdigit() else None
 
 
-def среднее(кости, строго=False):
+def average(dice, strict=False):
     """
     Среднее броска: «1к6» → 3.5, «1» → 1 (урон безоружного удара без костей); не кости — 0,
-    `строго` — ошибка (выбор оружия клинка по среднему не должен молча терять кость «1к6+1»).
+    `strict` — ошибка (выбор оружия клинка по среднему не должен молча терять кость «1к6+1»).
     """
-    к = простые_кости(кости)
-    if к:
-        return к[0] * (к[1] + 1) / 2
-    n = число(кости)
-    if строго and n is None:
-        raise ValueError('кость не разобрана: «%s»' % кости)
+    kk = plain_dice(dice)
+    if kk:
+        return kk[0] * (kk[1] + 1) / 2
+    n = num(dice)
+    if strict and n is None:
+        raise ValueError('кость не разобрана: «%s»' % dice)
     return n or 0
 
 
@@ -83,7 +83,7 @@ def parse_roll(text):
     Читаются «2d6+1d8+3», «5» и запись через «к» листа и справочников — «1к8+2», минус — и «-», и «−». Не читается или
     кости со знаком минус — `RollError`. Разбор один на проект: бой движка зовёт его через `dmlib.dicecalc.parse_dice`.
     """
-    s = str(text or '').replace(МИНУС, '-').strip()
+    s = str(text or '').replace(MINUS, '-').strip()
     pos, dice, plus, first = 0, [], 0, True
     while True:
         m = TERM.match(s, pos)
@@ -116,13 +116,13 @@ def roll_bounds(text):
 def write_roll(dice, plus=0, die='к'):
     """
     Бросок записью: [(1, 8)], 2 → «1к8+2» (`die` — буква кости: «к» листа и справочников, «d» боя), отрицательная
-    прибавка — через `МИНУС`; без костей — число строкой. Обратная `parse_roll`.
+    прибавка — через `MINUS`; без костей — число строкой. Обратная `parse_roll`.
     """
     s = '+'.join('%s%s%s' % (n, die, f) for n, f in dice)
     if not s:
         return str(plus)
     if plus:
-        s += '%s%s' % ('+' if plus > 0 else МИНУС, abs(plus))
+        s += '%s%s' % ('+' if plus > 0 else MINUS, abs(plus))
     return s
 
 

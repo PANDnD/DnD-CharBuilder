@@ -6,18 +6,23 @@
  },
  "stats": [
   {
+   "id": "ac",
    "k": "КД",
    "v": "0"
   },
   {
+   "id": "initiative",
    "k": "Инициатива",
    "v": "+0"
   },
   {
+   "id": "speed",
    "k": "Скорость",
-   "v": "30 фт"
+   "v": "30 фт",
+   "feet": 30
   },
   {
+   "id": "proficiency",
    "k": "Мастерство",
    "v": "+2"
   }
@@ -67,120 +72,152 @@
  "abilities": [
   {
    "k": "СИЛ",
+   "title": "Сила",
    "score": 10,
    "mod": "+0",
-   "save": false
+   "save": false,
+   "saveMod": "+0"
   },
   {
    "k": "ЛОВ",
+   "title": "Ловкость",
    "score": 10,
    "mod": "+0",
-   "save": false
+   "save": false,
+   "saveMod": "+0"
   },
   {
    "k": "ТЕЛ",
+   "title": "Телосложение",
    "score": 10,
    "mod": "+0",
-   "save": false
+   "save": false,
+   "saveMod": "+0"
   },
   {
    "k": "ИНТ",
+   "title": "Интеллект",
    "score": 10,
    "mod": "+0",
-   "save": false
+   "save": false,
+   "saveMod": "+0"
   },
   {
    "k": "МДР",
+   "title": "Мудрость",
    "score": 10,
    "mod": "+0",
-   "save": false
+   "save": false,
+   "saveMod": "+0"
   },
   {
    "k": "ХАР",
+   "title": "Харизма",
    "score": 10,
    "mod": "+0",
-   "save": false
+   "save": false,
+   "saveMod": "+0"
   }
  ],
  "skills": [
   {
    "name": "Акробатика (Лов)",
+   "ability": "ЛОВ",
    "mod": "+0"
   },
   {
    "name": "Анализ (Инт)",
+   "ability": "ИНТ",
    "mod": "+0"
   },
   {
    "name": "Аркана (Инт)",
+   "ability": "ИНТ",
    "mod": "+0"
   },
   {
    "name": "Атлетика (Сил)",
+   "ability": "СИЛ",
    "mod": "+0"
   },
   {
    "name": "Восприятие (Мдр)",
+   "ability": "МДР",
    "mod": "+0"
   },
   {
    "name": "Выживание (Мдр)",
+   "ability": "МДР",
    "mod": "+0"
   },
   {
    "name": "Выступление (Хар)",
+   "ability": "ХАР",
    "mod": "+0"
   },
   {
    "name": "Запугивание (Хар)",
+   "ability": "ХАР",
    "mod": "+0"
   },
   {
    "name": "История (Инт)",
+   "ability": "ИНТ",
    "mod": "+0"
   },
   {
    "name": "Ловкость рук (Лов)",
+   "ability": "ЛОВ",
    "mod": "+0"
   },
   {
    "name": "Медицина (Мдр)",
+   "ability": "МДР",
    "mod": "+0"
   },
   {
    "name": "Обман (Хар)",
+   "ability": "ХАР",
    "mod": "+0"
   },
   {
    "name": "Природа (Инт)",
+   "ability": "ИНТ",
    "mod": "+0"
   },
   {
    "name": "Проницательность (Мдр)",
+   "ability": "МДР",
    "mod": "+0"
   },
   {
    "name": "Религия (Инт)",
+   "ability": "ИНТ",
    "mod": "+0"
   },
   {
    "name": "Скрытность (Лов)",
+   "ability": "ЛОВ",
    "mod": "+0"
   },
   {
    "name": "Убеждение (Хар)",
+   "ability": "ХАР",
    "mod": "+0"
   },
   {
    "name": "Уход за животными (Мдр)",
+   "ability": "МДР",
    "mod": "+0"
   }
  ],
+ "tools": [],
  "passive": {
   "k": "Пассивная внимательность",
-  "v": "10"
+  "v": "10",
+  "ability": "МДР"
  },
- "abilitiesNote": "● — владение (спасбросок или навык).",
+ "abilitiesNote": "",
  "features": [
   {
    "name": "Умение класса",

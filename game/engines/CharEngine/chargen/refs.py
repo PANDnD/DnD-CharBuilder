@@ -12,7 +12,6 @@ import functools
 import io
 import json
 import os
-import re
 
 from . import ifform
 from .books import TITLES, split as source_books
@@ -107,7 +106,7 @@ def sheet_blank_dir():
     return installed('system', 'templates', 'sheet')
 
 
-БЛОКИ = ('meta', 'sheet', 'spells', 'traits', 'notes')
+BLOCKS = ('meta', 'sheet', 'spells', 'traits', 'notes')
 # Книги рецепта без поля `books`.
 DEFAULT_BOOKS = ('PHB',)
 # Книги, которые можно выбрать в конструкторе, по году выхода: книга попадает сюда, когда
@@ -129,7 +128,7 @@ VALUE_KINDS = ('value', 'values', 'values|ids', 'number|value')
 UNIT_KINDS = ('number', 'number|value')
 # Правила объекта на его ключи: `one_of` — из этих ключей хотя бы один, `exclusive` — из этих не больше
 # одного. Своё правило описания, без него — его основы `of` (формы или поля, `inherited_rule`). Хозяин —
-# этот модуль: его берут раскрытие форм (`развернуть`) и проверка словаря движка (`dmlib.mechanics`).
+# этот модуль: его берут раскрытие форм (`unfold`) и проверка словаря движка (`dmlib.mechanics`).
 OBJECT_RULES = ('one_of', 'exclusive')
 # Словари полей записи в справочнике mechanics — по тегу записи: `mech` — раздел «поля» (что применяет
 # бой), `build` — раздел «сборка» (что даёт сборка героя). Хозяин — этот модуль: его берут `Refs.dictionary`
@@ -142,6 +141,7 @@ RESTORE_FORM = 'form.restore'
 REST_LONG = 'rest.long'           # длинный отдых: сколько костей хитов он возвращает (`build.regain`, `hitdice.hit_dice_row`)
 REST_SHORT = 'rest.short'         # короткий отдых; у обоих — нижняя граница срока `min_duration` (`dm time`, `worldtime`)
 CRIT_RULE = 'atk.nat-1-20'        # порог крита по книге — умолчание `build.crit` (лист `sheet_attacks`, бой `fight`)
+REACH_RULE = 'atk.melee-reach'    # досягаемость рукопашной атаки по книге — `build.reach` (лист `sheet_attacks`, бой `attackwith`)
 # Рассвет — код формы, у которого восполнение бывает только заменой (`build.regain` своей записи с этим `when`,
 # `regain_replaces`; сверка `formcheck.regain_faults`): рассвет движка читает только её, бросок бросает он же; и только
 # ему `dm char res --add --regain`.
@@ -227,31 +227,38 @@ def coins_top(coins, rates):
     return max((c['copper'] for c in rates if coins.get(c['id'])), default=rates[0]['copper'])
 
 
+def sheet_coins(coins, rates):
+    """Сумма монетами (форма `coins`) строками листа [{'k': подпись, 'v': сколько}] — по монетам записи курса `rates`,
+    от младшей к старшей; не называемая в сдаче (`in_change: false` — электрум) — только когда она есть."""
+    return [{'k': c['label'], 'v': coins.get(c['id'], 0)} for c in rates
+            if c.get('in_change', True) or coins.get(c['id'])]
+
+
 def load_json(path):
     with io.open(path, encoding='utf-8') as f:
         return json.load(f)
 
 
-def словарь_раскрыт(records):
+def unfolded_dictionary(records):
     """
     {id: запись} справочника mechanics → те же записи с общими формами на месте: формы —
     записи раздела «формы» (ключ `form`). Ключ со списком значений (`VALUE_KINDS`) с
     `of: "<форма>"` или списком форм получает их значения подряд (с `only` — только эти, с `plus` —
     свои после них, свой `values` — подписи поверх подписей формы; ключ вида `UNIT_KINDS` без своей меры
     числа `unit` — меру формы); ключ
-    вида object или list с `of`, называющим форму, — её `keys` и свои поверх (`развернуть`), а `of` в
+    вида object или list с `of`, называющим форму, — её `keys` и свои поверх (`unfold`), а `of` в
     копии уходит (иначе его искали бы среди полей). Запись, где раскрывать нечего, — та же; где есть — копия: сами
     записи не меняются. Одна функция на всех читателей словаря: конструктор (`Refs`), движок
     (`mechanics.dictionary`), проверка снаряжения и тесты движка.
     """
-    формы_ = формы(records)
-    return {rid: развернуть(rec, формы_) for rid, rec in records.items()}
+    forms_ = forms(records)
+    return {rid: unfold(rec, forms_) for rid, rec in records.items()}
 
 
 def dictionary_of(records, field):
     """
     {поле: описание} словаря поля записи `field` (`mech`, `build`) среди записей словаря механики `records`
-    ({id: запись}, формы раскрыты — `словарь_раскрыт`): записи с тегом `DICTIONARY_TAGS[field]` и ключом
+    ({id: запись}, формы раскрыты — `unfolded_dictionary`): записи с тегом `DICTIONARY_TAGS[field]` и ключом
     `field`, каждая — копией с `id` записи. Одна выборка и одна форма на всех: конструктор (`Refs.dictionary`),
     движок (`mechanics.dictionary`), `lore`.
     """
@@ -279,59 +286,8 @@ def costs(mech):
     return cost if isinstance(cost, list) else [cost]
 
 
-PACT_SLOT = 'pact'    # ячейка договора колдуна у затраты с ячейкой без заклинания (`mech.cost.slot`, форма `turn_cost`)
-COMMON_SLOT = 'common'    # общие ячейки заклинаний (PHB, гл. 6, мультикласс: все заклинатели, кроме магии договора)
-# Блоки ячеек листа (`data-sheet`) по пулу: общие и договора колдуна — одной формы {title, restore, restoreLabel,
-# levels: [{level, total, left}]}. Пишет сборка листа (`sheet_resources`), читают «Обновить» и движок (`dmlib.slotpools`).
-SLOT_BLOCKS = {COMMON_SLOT: 'spellSlots', PACT_SLOT: 'pactSlots'}
-
-
-def pact_table(build):
-    """
-    Таблица ячеек заклинателя (`build` записи `slots`) — ячейки договора колдуна: у неё свой срок восстановления
-    (`slots_restore`; она одна — «Магия договора»). Одно правило у названия и отдыха ячеек листа и круга договора
-    (`spells.pact_level`).
-    """
-    return bool((build or {}).get('slots_restore'))
-
-
-def cost_alternatives(costs_):
-    """
-    Затраты, из которых выбирают (`costs` по порядку): реакции подряд — поводы одной реакции («Падение пёрышком»: я
-    падаю, падает другое существо; «Рунический щит»: попадание по союзнику, по мне), одна затрата — первая из них.
-    Одно правило у подписи затрат листа и боя (`cost_words`) и сверки книжного времени накладывания
-    (`check_spell_fields.cost_faults`, через `dmlib.mechanics.chargen_module`).
-    """
-    return [c for i, c in enumerate(costs_)
-            if not (i and c.get('type') == 'reaction' and costs_[i - 1].get('type') == 'reaction')]
-
-
-def cost_words(costs_, label, if_words=None, sep=' или '):
-    """
-    Затраты словами — одна сборка у листа и боя: затраты выбора (`cost_alternatives`: поводы одной реакции — одна
-    «реакция»), подпись вида (`label(ключ, значение)` — словарь `mech.cost`), у `time`
-    — сколько («10 минут»), ячейка без заклинания (`slot`) — «и <подпись>» («бонусное действие и ячейка любого
-    класса»: «Лечение ячейкой» — не «бонусное или бонусное»), условие (`if`) — в скобках, если дан `if_words`
-    («действие (скрутить схваченное существо)»). Через `sep`.
-    """
-    out = []
-    for c in cost_alternatives(costs_):
-        word = c['time'] if c.get('type') == 'time' and c.get('time') else label('type', c.get('type'))
-        if c.get('slot'):
-            word += ' и %s' % label('slot', c['slot'])
-        if c.get('if') and if_words:
-            word += ' (%s)' % if_words(c['if'])
-        out.append(word)
-    return sep.join(out)
-
-
-def cost_types(mech):
-    """Виды затрат поля `mech` (`type`) списком по порядку."""
-    return [c.get('type') for c in costs(mech)]
-
-
 # Значение вида скорости `build.speed` «равна ходьбе» (`walk`): со всеми прибавками и штрафами ходьбы, своя скорость
-# вида числом, если больше, остаётся (`sheet._скорости`).
+# вида числом, если больше, остаётся (`sheet._speeds`).
 SPEED_AS_WALK = 'walk'
 
 
@@ -344,7 +300,7 @@ def speed_kinds(spec):
     return {k: s.get('label', k) for k, s in (spec.get('keys') or {}).items() if s.get('kind') != 'if'}
 
 
-def формы(records):
+def forms(records):
     """{имя формы: запись формы} — записи раздела «формы» среди `records` ({id: запись}), ключ `form`."""
     return {rec['form']: rec for rec in records.values() if isinstance(rec, dict) and rec.get('form')}
 
@@ -363,7 +319,7 @@ def object_keys(spec, dictionary_):
     """
     Ключи объекта: другого поля того же словаря `dictionary_` (`of`) и свои (`keys`) поверх — свой ключ с тем же
     именем заменяет ключ поля целиком; ключи общей формы уже на месте — `of` на форму раскрыт в словаре
-    по тому же правилу (`развернуть`).
+    по тому же правилу (`unfold`).
     """
     if spec.get('of'):
         return dict((dictionary_.get(spec['of']) or {}).get('keys') or {}, **(spec.get('keys') or {}))
@@ -389,10 +345,10 @@ def form_labels(form, spec):
     return {code: labels.get(code, label) for code, label in form['values'].items()}
 
 
-def развернуть(spec, формы, _раскрываются=()):
+def unfold(spec, forms, _unfolding=()):
     """
     Описание ключа с раскрытым `of` формы, вглубь по `keys`; нечего раскрыть — то же описание.
-    `формы` — {имя формы: запись формы}, сырые или уже раскрытые: раскрытое раскрывается в то же; годится и
+    `forms` — {имя формы: запись формы}, сырые или уже раскрытые: раскрытое раскрывается в то же; годится и
     объект с `get(имя)`, который берёт форму, когда её спросят (`chargen.shown.labels`).
     У ключа со списком значений `of` бывает и списком форм — значения форм подряд (`only` — только
     эти, `plus` — свои после них); свой `values` при `of` — подписи поверх подписей формы: свой код
@@ -404,16 +360,16 @@ def развернуть(spec, формы, _раскрываются=()):
     `keys_kind` у всех, свои `keys` поверх. У объекта или
     списка — ключи формы и свои: свой ключ с именем ключа формы заменяет его целиком; правила
     объекта (`OBJECT_RULES`: `one_of`, `exclusive`) — свои, без них — формы. Форма сама может стоять на другой форме (`of` у записи формы — только
-    форма, иначе замечание проверки) — она раскрывается первой; круг форм (`_раскрываются` — имена на пути) не раскрывается, его называет
-    проверка словаря (`mechcheck`). Одна функция раскрытия: словарь (`словарь_раскрыт`) и подписи
+    форма, иначе замечание проверки) — она раскрывается первой; круг форм (`_unfolding` — имена на пути) не раскрывается, его называет
+    проверка словаря (`mechcheck`). Одна функция раскрытия: словарь (`unfolded_dictionary`) и подписи
     ключей записи для показа (`chargen.shown.labels`).
     """
     if not isinstance(spec, dict):
         return spec
     out = spec
     names = of_names(spec)
-    value_forms = [формы.get(n) for n in names]
-    форма = value_forms[0] if len(value_forms) == 1 else None
+    value_forms = [forms.get(n) for n in names]
+    form = value_forms[0] if len(value_forms) == 1 else None
     if names and spec.get('kind') in VALUE_KINDS \
             and all(f is not None and 'values' in f for f in value_forms):
         only = spec.get('only')
@@ -428,30 +384,30 @@ def развернуть(spec, формы, _раскрываются=()):
         unit = next((f['unit'] for f in value_forms if f.get('unit')), None)
         if unit and 'unit' not in spec and spec.get('kind') in UNIT_KINDS:
             out['unit'] = unit
-    elif форма is not None and spec.get('kind') == 'object' and spec.get('labels_key') and 'values' in форма:
+    elif form is not None and spec.get('kind') == 'object' and spec.get('labels_key') and 'values' in form:
         # ключи объекта — коды формы-перечня, подписи — `labels_key`, вид у всех — `keys_kind`
         out = {k: v for k, v in spec.items() if k not in ('of', 'labels_key', 'keys_kind')}
         out['keys'] = dict({code: {'label': label, 'kind': spec.get('keys_kind')}
-                            for code, label in form_labels(форма, spec).items()},
-                           **{k: развернуть(ks, формы, _раскрываются) for k, ks in (spec.get('keys') or {}).items()})
+                            for code, label in form_labels(form, spec).items()},
+                           **{k: unfold(ks, forms, _unfolding) for k, ks in (spec.get('keys') or {}).items()})
         return out
-    elif форма is not None and spec.get('kind') in ('object', 'list', 'object|list') \
-            and names[0] not in _раскрываются and ('keys' in форма or форма.get('of')):
+    elif form is not None and spec.get('kind') in ('object', 'list', 'object|list') \
+            and names[0] not in _unfolding and ('keys' in form or form.get('of')):
         # ключи формы раскрыты вместе с ней (имя формы — на пути), свои — здесь
-        форма = развернуть(форма, формы, _раскрываются + (names[0],))
+        form = unfold(form, forms, _unfolding + (names[0],))
         out = {k: v for k, v in spec.items() if k != 'of'}
-        out['keys'] = dict(форма.get('keys') or {}, **{k: развернуть(ks, формы, _раскрываются)
+        out['keys'] = dict(form.get('keys') or {}, **{k: unfold(ks, forms, _unfolding)
                                                       for k, ks in (spec.get('keys') or {}).items()})
         for rule in OBJECT_RULES:
-            keys_ = inherited_rule(spec, форма, rule)
+            keys_ = inherited_rule(spec, form, rule)
             if keys_:
                 out[rule] = keys_
         return out
     keys = out.get('keys')
     if isinstance(keys, dict):
-        новые = {k: развернуть(ks, формы, _раскрываются) for k, ks in keys.items()}
-        if any(новые[k] is not keys[k] for k in keys):
-            out = dict(out, keys=новые)
+        fresh = {k: unfold(ks, forms, _unfolding) for k, ks in keys.items()}
+        if any(fresh[k] is not keys[k] for k in keys):
+            out = dict(out, keys=fresh)
     return out
 
 
@@ -517,51 +473,6 @@ def build_path(*steps):
     return 'build' + ''.join('[%d]' % s if isinstance(s, int) else '.%s' % s for s in steps)
 
 
-def crit_threshold(crits, book):
-    """
-    Порог крита атак оружием по `build.crit` умений героя (`crits`; пустые — мимо): наименьший («Улучшенные
-    критические попадания» Чемпиона — 19, «Превосходные» — 18), нет — книга `book` (правило `CRIT_RULE`). Одно правило
-    у строк листа конструктора (`sheet_weapon_marks._порог_крита`) и листа спутника из карточки в бою
-    (`dmlib.commands.attackwith._sheet_crit`: его строки собраны не конструктором).
-    """
-    return min([x for x in crits if x] or [book])
-
-
-def regain_replaces(build, x):
-    """
-    Событие `x` восполнения (`build.regain`) записи со сборкой `build` — «замена»: восполняет свой ресурс записи
-    (`build.resource.id`; у списка — первый) в событие его кода восстановления (`build.resource.restore`) — ресурс
-    восстанавливается на `amount`, а не целиком («Волшебная палочка снарядов»: на рассвете 1к6+1). Иначе — «добавка»:
-    событие сверх восстановления («Совершенство» — 4 ци при броске инициативы). Одно правило у листа
-    (`sheet_resources._resource_row`, `_regain_rows`), сверки формы (`dmlib.formcheck.regain_faults`) и набора справочников
-    (`refcheck_resources.item_build_read`).
-    """
-    own = build.get('resource') if isinstance(build, dict) and isinstance(build.get('resource'), dict) else {}
-    res = x.get('resource') if isinstance(x, dict) else None
-    first = res[0] if isinstance(res, list) and res else res
-    return first is not None and first == own.get('id') and x.get('when') == own.get('restore')
-
-
-def build_items(build):
-    """
-    [(шаги пути, ключ, значение)] каждого ключа объектов сборки `build` вглубь — и в выборах `choices`; путь ключа —
-    `build_path(*шаги, ключ)`. Один обход для проверок ссылок и форм внутри `build` (`die_of_faults`,
-    `dmlib.mechcheck.die_steps_faults`).
-    """
-    out = []
-
-    def walk(x, steps):
-        if isinstance(x, dict):
-            for k, v in x.items():
-                out.append((steps, k, v))
-                walk(v, steps + (k,))
-        elif isinstance(x, list):
-            for i, v in enumerate(x):
-                walk(v, steps + (i,))
-    walk(build, ())
-    return out
-
-
 def regain_words(amount, set_to=False):
     """
     Сколько восполняет событие (`build.regain`) словами подписи: `set` — «становится 1», иначе «+4». Одна подпись у
@@ -570,16 +481,26 @@ def regain_words(amount, set_to=False):
     return 'становится %s' % amount if set_to else '+%s' % amount
 
 
+def short_title(title):
+    """
+    Короткое имя по заголовку — до скобки и до второго названия через « / »: «Уклонение (Dodge)» → «Уклонение», «Засада /
+    Спрятаться (Hide)» → «Засада», «Полуогр (Огрильон (Ogrillon))» → «Полуогр»; «Глухота/слепота» — одно название. Одно
+    правило у листа (`Refs.short`) и боя (`dmlib.mechanics.short_name`).
+    """
+    return str(title).split(' (')[0].split(' / ')[0].strip()
+
+
 def restore_fields(labels, code, regain=None, set_to=False):
     """
     Поля листа «когда восстанавливается» у ресурса и ячеек: {'restore': код формы `RESTORE_FORM`, 'restoreLabel': его
     подпись} — по коду решают отдых и рассвет движка, подпись показывают стол и `dm sheet`. `labels` — {код: подпись}
     формы; подписи нет — сам код. `regain` — замена (бросок или число: сколько возвращает это событие, а не всё): список
     `regain` строки с элементом `{when: <код>, amount[, set]}` (форма `build.regain`) и подпись — «1к6+1 на рассвете»,
-    с `set_to` (остаток становится `amount`) — «длинный отдых: становится 1», иначе «длинный отдых: +2». Одна функция у
-    листа конструктора (`Refs.restore_fields`) и движка (`dmlib.mechanics.restore_fields`: `dm char res --add`).
-    Кода нет (`None`: заряды магического предмета без восстановления) — {}: у строки нет ни кода, ни подписи, отдых и
-    рассвет её не возвращают, как у ресурса `dm char res --add` без `--restore-on`.
+    с `set_to` (остаток становится `amount`) — «длинный отдых: становится 1», иначе «длинный отдых: +2»; сколько словами
+    — ещё и отдельно, `restoreAmount` («1к6+1», «становится 1», «+2»: стол пишет его рядом со значком срока). Одна
+    функция у листа конструктора (`Refs.restore_fields`) и движка (`dmlib.mechanics.restore_fields`: `dm char res
+    --add`). Кода нет (`None`: заряды магического предмета без восстановления) — {}: у строки нет ни кода, ни подписи,
+    отдых и рассвет её не возвращают, как у ресурса `dm char res --add` без `--restore-on`.
     """
     if code is None:
         return {}
@@ -587,144 +508,9 @@ def restore_fields(labels, code, regain=None, set_to=False):
     if regain is None:
         return {'restore': code, 'restoreLabel': label}
     entry = dict({'when': code, 'amount': regain}, **({'set': True} if set_to else {}))
-    shown = '%s %s' % (regain, label) if code == REGAIN_RESTORE else '%s: %s' % (label, regain_words(regain, set_to))
-    return {'restore': code, 'restoreLabel': shown, 'regain': [entry]}
-
-
-def resource_title(res, whose, copy=None):
-    """
-    Название своего ресурса записи (`build.resource` — `res`): своё `name`, иначе `whose` — название того, что ресурс
-    даёт (заголовок умения, вещь листа, как её назвал герой), с подписью ограниченного свойства `label` через
-    двоеточие: «Клинок удачи: исполнение желаний», «Меч деда: исполнение желаний». `copy` — номер копии вещи в стопке: в скобках
-    сразу после названия, до подписи («Посох деда (2): удар», как у отделённой «Посох ударов №2: удар»). Одно правило
-    у листа (`SheetResources._resource_name`, строки зарядов вещей `items._item_resources`) и ответа боя
-    (`fight_costs._resource_title`); ресурс способа и выбора заклинаний называет себя сам (`name`, `part_resource`),
-    кроме ресурса заклинания вещи с подписью `label` (вид бусины: «Ожерелье молитвенных чёток: Лечения») — он
-    называется вещью и подписью, как свой ресурс записи.
-    """
-    number = ' (%d)' % copy if copy else ''
-    if res.get('name'):
-        return res['name'] + number
-    return '%s%s: %s' % (whose, number, res['label']) if res.get('label') else whose + number
-
-
-def spell_resource_name(spell_title, whose):
-    """
-    Название ресурса «раз в отдых» заклинания: «Заклинание (источник)» — «Щит (Псионика гитцераев)», «Изготовление
-    (Лира строительства)». Одна формула у листа (особенность и выбор — `spells._имя_ресурса`, вещь — `part_resource`)
-    и ответа боя (`fight_costs._resource_title` через `part_resource`).
-    """
-    return '%s (%s)' % (spell_title, whose)
-
-
-def part_resource(build, res, whose, title=lambda spell: spell):
-    """
-    Свой счётчик свойства записи со сборкой `build` (`res` из `resources_made`, не свой ресурс записи) — для названия
-    строки `resource_title`, одно правило листа (`items._item_part_resources`) и ответа боя
-    (`fight_costs._resource_title`): у заклинания (`spells.spells[].resource`) — своё имя «Заклинание (источник)»
-    (`spell_resource_name`; `whose` — вещь листа или умение, `title` — заголовок заклинания по id) и всего 1 («раз в
-    отдых»), с подписью `label` — подпись после вещи, одна на все заклинания этого ресурса (вид бусины: «Ожерелье
-    молитвенных чёток: Лечения»; «всего» запаса при находке ставит лист, `items._stocked`); у варианта
-    (`options[].resource`) — подпись «Вариант» после вещи, с `label` данных через запятую: «Посох грома и молнии: Удар
-    молнии», «Костяные козлы: Козёл путешествия, часы в облике». Иначе — `res` как есть.
-    """
-    for x in (build.get('spells') or {}).get('spells') or []:
-        if (x.get('resource') or {}).get('id') == res['id']:
-            if res.get('label'):
-                return dict(res, total=1)
-            return dict(res, name=spell_resource_name(title(x['spell']), whose), total=1)
-    for x in build.get('options') or []:
-        if (x.get('resource') or {}).get('id') == res['id']:
-            return dict(res, label=', '.join([x['name']] + ([res['label']] if res.get('label') else [])))
-    return res
-
-
-def numbered_ids(rid, n):
-    """
-    Id ресурса листа для `n` его копий: одна — сам `rid`, больше — `<rid>_1` … `<rid>_n`. Одно правило у ресурса выбора
-    двух и больше (`resources_made`) и копий магической вещи (`items._item_resources`); обратно — `numbered_base`.
-    """
-    return [rid] if n == 1 else ['%s_%d' % (rid, k) for k in range(1, n + 1)]
-
-
-def numbered_base(sid):
-    """Id ресурса, копией которого может быть `sid` листа (`numbered_ids`): «staff_2» → «staff»; без номера — сам."""
-    return re.sub(r'_\d+$', '', sid)
-
-
-def resources_made(build):
-    """
-    Ресурсы героя, которые заводит сборка `build` записи, — под теми id, под какими их заводит лист: объекты под ключом
-    `resource` с `id` вглубь (`build_items`) — ресурс записи, ресурс способа заклинания (`build.spells.spells[].resource`:
-    «Восставший труп» у «Воззвание: Бессмертный раб») и ресурс выбора (`choices[].resource`): при выборе одного — свой
-    id («Тайный арканум» — `arcanum_6`), двух и больше — `<id>_1`, `<id>_2` по числу `pick`, голого id в листе нет
-    (`sources`, заклинание выбора). Один и тот же ресурс (равный объект) в двух местах сборки — один: бусина «Лечения»
-    Ожерелья молитвенных чёток — ресурс двух заклинаний, строка одна; разные объекты под одним id остаются оба (их
-    называет сверка, `dmlib.spellsourcecheck.item_faults`). Одно правило «кто заводит ресурс» — для `resource_makers`,
-    обновления листа (`update`), боя (`dmlib.mechanics.resource_owner`) и сверок набора справочников.
-    """
-    out = []
-    for steps, k, v in build_items(build):
-        if k != 'resource' or not isinstance(v, dict) or not isinstance(v.get('id'), str):
-            continue
-        pick = _at(build, steps).get('pick', 1) if 'choices' in steps else 1
-        made = [v] if pick == 1 else [dict(v, id=x) for x in numbered_ids(v['id'], pick)]
-        out += [x for x in made if x not in out]
-    return out
-
-
-def _at(build, steps):
-    """Объект сборки `build` по шагам пути (`build_items`): ключи и номера."""
-    for s in steps:
-        build = build[s]
-    return build
-
-
-def resource_makers(records):
-    """{id ресурса: [(id записи, объект ресурса)]} — кто заводит каждый ресурс (`resources_made`) среди `records`."""
-    out = {}
-    for rid, rec in records.items():
-        for res in resources_made((rec or {}).get('build')):
-            out.setdefault(res['id'], []).append((rid, res))
-    return out
-
-
-# Ключи кости формы `build.die`: бросок или вид кости; ступени `progression` — тем же ключом. Хозяин — этот модуль.
-DIE_KEYS = ('dice', 'die')
-
-
-def die_key(d, keys=DIE_KEYS):
-    """
-    Ключ кости верхнего уровня записи `d` (форма `build.die`) — первый из `keys`, что есть, или None. Пометка числом
-    (`mark_value`) — только бросок: `keys` ('dice',). Читают лист (`sheet._die_at_level`) и проверка ступеней
-    (`dmlib.mechcheck.die_steps_faults`).
-    """
-    return next((k for k in keys if isinstance(d, dict) and d.get(k)), None)
-
-
-def die_of_faults(rid, build, records, missing=True):
-    """
-    Битые ссылки `die_of` в сборке `build` записи `rid` (вглубь, и в выборах `choices`: `build_items`): [(путь,
-    текст)], путь — от `build` до самого `die_of` («build.mark_value[0].die_of», `build_path`). Запись, чей бросок
-    умения берётся на уровне класса (урон строки атаки `attack_row.damage`, пометка числом `mark_value`), — без
-    броска `die.dice`: вид кости (`die.die`) и кость ресурса (`die.resource`) броском не станут; `missing` — и
-    записи нет в `records` ({id: запись}; у `dm validate` её называет вид `id` словаря, там `missing` False). Одна
-    проверка на двоих: ошибка сборки при приёме записи (`sources.Источники.источник`) и замечание `dm validate`
-    (`mechcheck.check_record`). `build` записи не объект (кандидат `dm validate`) — тоже без броска, а не трасса.
-    """
-    out = []
-    for steps, k, v in build_items(build):
-        if k != 'die_of' or not isinstance(v, str):
-            continue
-        here = build_path(*steps, k)
-        if v not in records:
-            if missing:
-                out.append((here, '%s: %s — записи «%s» нет' % (rid, here, v)))
-            continue
-        its = records[v].get('build')
-        if die_key(its.get('die') if isinstance(its, dict) else None, ('dice',)) is None:
-            out.append((here, '%s: %s — у записи «%s» нет броска умения (die.dice)' % (rid, here, v)))
-    return out
+    amount = str(regain) if code == REGAIN_RESTORE else regain_words(regain, set_to)
+    shown = '%s %s' % (amount, label) if code == REGAIN_RESTORE else '%s: %s' % (label, amount)
+    return {'restore': code, 'restoreLabel': shown, 'restoreAmount': amount, 'regain': [entry]}
 
 
 class Refs:
@@ -761,14 +547,14 @@ class Refs:
                     self.records[rid] = rec
                     self.file[rid] = ref
                     self.section[rid] = sid
-                    кат = rec.get('category')
-                    if кат:
-                        self.members.setdefault((ref, кат), []).append(rid)
+                    cat = rec.get('category')
+                    if cat:
+                        self.members.setdefault((ref, cat), []).append(rid)
         # Словарь — со списками значений общих форм уже на месте: его читают по `dictionary(field)`
         # и `label(…, field)`.
-        self.records.update(словарь_раскрыт({rid: rec for rid, rec in self.records.items()
+        self.records.update(unfolded_dictionary({rid: rec for rid, rec in self.records.items()
                                              if self.file[rid] == 'mechanics'}))
-        self.blank = {b: load_json(os.path.join(blank, b + '.json')) for b in БЛОКИ}
+        self.blank = {b: load_json(os.path.join(blank, b + '.json')) for b in BLOCKS}
         self._dictionaries = {}
 
     def get(self, rid, ref=None):
@@ -796,7 +582,7 @@ class Refs:
     def hidden(self, rid, books):
         """
         Почему запись не видна при книгах рецепта `books` — ни одна её книга не включена;
-        видна — ''. Текст — продолжение ошибки сборки: «раса «Табакси»: запись из книги VGM, …».
+        видна — ''. Текст — продолжение ошибки сборки: «раса: «Табакси» — запись из книги VGM, …».
         """
         own = self.books(rid)
         if not own or any(x in books for x in own):
@@ -810,22 +596,28 @@ class Refs:
         """
         return inherited_build(rid, self.records.get)
 
-    def tables(self, rid):
+    def tables_owner(self, rid):
         """
-        Таблицы записи (`tables`), копией: лист не делит данные со справочником. У разновидности
-        без своих — таблицы основы (`base`): гладиатор — таблицы артиста. Разновидность
-        справочника `VARIANT_ROW_FILES` таблиц основы не берёт: у «Зелья большого лечения»
-        таблицы «Зелья лечения» нет, его строка — в тексте. Нет таблиц — пустой список.
+        Id записи, чьи таблицы у записи `rid`: у разновидности без своих — основа (`base`): гладиатор — таблицы артиста;
+        иначе сама. Разновидность справочника `VARIANT_ROW_FILES` таблиц основы не берёт: у «Зелья большого лечения»
+        таблицы «Зелья лечения» нет, его строка — в тексте.
         """
         rec = self.records.get(rid) or {}
-        if not rec.get('tables') and rec.get('base') and self.file.get(rid) not in VARIANT_ROW_FILES:
-            rec = self.records.get(rec['base']) or {}
+        from_base = not rec.get('tables') and rec.get('base') and self.file.get(rid) not in VARIANT_ROW_FILES
+        return rec['base'] if from_base else rid
+
+    def tables(self, rid):
+        """
+        Таблицы записи (`tables` её или основы — `tables_owner`), копией: лист не делит данные со справочником. Нет
+        таблиц — пустой список.
+        """
+        rec = self.records.get(self.tables_owner(rid)) or {}
         return copy.deepcopy(rec.get('tables') or [])
 
     def tables_field(self, rid):
         """Поле строки листа: {'tables': таблицы записи (`tables`)}; таблиц нет — пусто, поля в строке нет."""
-        таблицы = self.tables(rid)
-        return {'tables': таблицы} if таблицы else {}
+        tables = self.tables(rid)
+        return {'tables': tables} if tables else {}
 
     def expand(self, ref, ids):
         """Категория («Инструменты ремесленников») раскрывается в свои записи."""
@@ -840,21 +632,21 @@ class Refs:
         """
         Id, владение любым из которых — владение вещью `rid`: она сама и её категория
         (`category` записи: «Длинный меч» — и «Воинским рукопашным оружием»). Одно правило для
-        листа (`_владеет`), требований (`_владел`) и выбора оружия.
+        листа (`_is_proficient`), требований (`_was_proficient`) и выбора оружия.
         """
-        кат = (self.records.get(rid) or {}).get('category')
-        return [rid, кат] if кат else [rid]
+        cat = (self.records.get(rid) or {}).get('category')
+        return [rid, cat] if cat else [rid]
 
-    def where(self, ref, поля=None):
-        """[(id, запись)] справочника, у которых поля равны словарю `поля` {ключ: значение},
+    def where(self, ref, fields=None):
+        """[(id, запись)] справочника, у которых поля равны словарю `fields` {ключ: значение},
         по порядку файла. Без словаря — все записи справочника."""
-        поля = поля or {}
+        fields = fields or {}
         return [(rid, rec) for rid, rec in self.records.items()
-                if self.file[rid] == ref and all(rec.get(k) == v for k, v in поля.items())]
+                if self.file[rid] == ref and all(rec.get(k) == v for k, v in fields.items())]
 
     def alignments(self):
         """[(id, запись)] мировоззрений справочника предысторий (`is_alignment`), по порядку файла. Одно правило
-        на сборку (`_мировоззрение`, ошибка рецепта в `_сверка_идеала`) и список страницы конструктора."""
+        на сборку (`_alignment_ok`, ошибка рецепта в `_check_ideal`) и список страницы конструктора."""
         return [(rid, rec) for rid, rec in self.where('backgrounds') if is_alignment(rec)]
 
     def title(self, rid):
@@ -862,8 +654,8 @@ class Refs:
         return rec.get('title') or rid
 
     def short(self, rid):
-        """Заголовок без уточнения в скобках: «Атлетика (Сила)» → «Атлетика»."""
-        return self.title(rid).split(' (')[0]
+        """Короткое имя записи (`short_title` заголовка): «Атлетика (Сила)» → «Атлетика»."""
+        return short_title(self.title(rid))
 
     def dictionary(self, field='build'):
         """
@@ -884,8 +676,8 @@ class Refs:
     def restore_fields(self, code, regain=None, set_to=False):
         """
         Поля листа «когда восстанавливается» по коду формы `RESTORE_FORM` и замене `regain` (`set_to` — становится
-        равным; `restore_fields`): {'restore', 'restoreLabel'[, 'regain': [{'when', 'amount'[, 'set']}]]}; кода нет
-        (`None`: заряды вещи без восстановления) — {}.
+        равным; `restore_fields`): {'restore', 'restoreLabel'[, 'restoreAmount', 'regain': [{'when', 'amount'
+        [, 'set']}]]}; кода нет (`None`: заряды вещи без восстановления) — {}.
         """
         return restore_fields((self.records.get(RESTORE_FORM) or {}).get('values') or {}, code, regain, set_to)
 
@@ -900,40 +692,40 @@ class Refs:
         return ', '.join([self.label('regain', ['fraction'], x['fraction'])] + (
             ['%s %s' % (self.field_key_label('regain', ['min']), x['min'])] if 'min' in x else []))
 
-    def label(self, поле, путь, значение, field='build'):
+    def label(self, dict_key, path, value, field='build'):
         """
-        Подпись значения ключа `путь` поля `поле` словаря `field` (`dictionary`):
+        Подпись значения ключа `path` поля `dict_key` словаря `field` (`dictionary`):
         label('weapon', ['damage', 'type'], 'slashing') → «рубящий», label('cost', ['type'], 'bonus',
         field='mech') → «бонусное действие»; подписи нет — само значение.
         """
-        return (self._spec(поле, путь, field).get('values') or {}).get(значение, значение)
+        return (self._spec(dict_key, path, field).get('values') or {}).get(value, value)
 
-    def field_key_label(self, поле, путь, field='build'):
+    def field_key_label(self, dict_key, path, field='build'):
         """
-        Подпись ключа `путь` поля `поле` словаря `field` (`dictionary`): field_key_label('regain', ['empty']) → «если не
+        Подпись ключа `path` поля `dict_key` словаря `field` (`dictionary`): field_key_label('regain', ['empty']) → «если не
         осталось»; подписи нет — последний ключ пути. Не `shown.key_label`: та — подпись ключа записи справочника для
         показа (общие ключи и `fields` файла), эта — ключа внутри поля механики или сборки.
         """
-        return self._spec(поле, путь, field).get('label') or путь[-1]
+        return self._spec(dict_key, path, field).get('label') or path[-1]
 
-    def _spec(self, поле, путь, field):
-        """Описание ключа `путь` поля `поле` словаря `field` (по `keys`); нет такого — {}."""
-        spec = self.dictionary(field).get(поле) or {}
-        for k in путь:
+    def _spec(self, dict_key, path, field):
+        """Описание ключа `path` поля `dict_key` словаря `field` (по `keys`); нет такого — {}."""
+        spec = self.dictionary(field).get(dict_key) or {}
+        for k in path:
             spec = (spec.get('keys') or {}).get(k) or {}
         return spec
 
-    def measure(self, n, поле, путь):
+    def measure(self, n, dict_key, path):
         """
-        Число (или готовая строка чисел «80/320») с мерой `unit` ключа `путь` поля `поле`:
+        Число (или готовая строка чисел «80/320») с мерой `unit` ключа `path` поля `dict_key`:
         measure(60, 'senses', ['darkvision']) → «60 фт» (словарь сборки `build`); значение ключа «число или значение»
         (`number|value`) — его подписью: measure('walk', 'speed', ['climb']) → «равна ходьбе».
         Меры нет — `RefError`: путь неверен или мера не размечена.
         """
-        spec = self._spec(поле, путь, 'build')
+        spec = self._spec(dict_key, path, 'build')
         unit = spec.get('unit')
         if not unit:
-            raise RefError('у ключа %s.%s сборки нет меры `unit`' % (поле, '.'.join(путь)))
+            raise RefError('у ключа %s.%s сборки нет меры `unit`' % (dict_key, '.'.join(path)))
         if isinstance(n, str) and n in (spec.get('values') or {}):
             return spec['values'][n]
         return '%s %s' % (n, unit)

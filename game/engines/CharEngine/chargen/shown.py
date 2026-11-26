@@ -13,8 +13,8 @@ from collections import namedtuple
 
 from . import ifform, upcast
 from .gearrow import gear_row
-from .common import слово
-from .refs import UNIT_KINDS, VALUE_KINDS, object_keys, of_names, record_inherited_build, record_texts, развернуть
+from .common import word
+from .refs import UNIT_KINDS, VALUE_KINDS, object_keys, of_names, record_inherited_build, record_texts, unfold
 
 # Общие ключи записи справочника — описание словаря механики (раздел «справочник»); его
 # подписи и `when` — по умолчанию для всех справочников. Хозяин имени — этот модуль.
@@ -48,7 +48,7 @@ def labels(fields, common, lookup):
     (`common_keys`) у справочника, пусто — у файла кампании; поверх них — словарь полей файла
     `fields`: свой ключ как есть, у общего — переопределение показа по признаку. Описание в
     `fields` — объект или краткая строка-подпись (как в `docform.field_spec`). Вид значения
-    (`SHAPE`): у общего ключа — `kind` и `keys` словаря. Формы раскрывает `refs.развернуть`, вглубь
+    (`SHAPE`): у общего ключа — `kind` и `keys` словаря. Формы раскрывает `refs.unfold`, вглубь
     по `keys`: у ключа со списком значений (`refs.VALUE_KINDS`) — `values` своим или из перечня (`of`
     на форму или список форм, с `only` и `plus`, свой `values` при `of` — подписи поверх перечня),
     по ним текст для человека печатает код подписью (`shown_value`); у объекта или списка объектов
@@ -59,7 +59,7 @@ def labels(fields, common, lookup):
         out[k] = dict(out.get(k) or {}, **(v if isinstance(v, dict) else {'label': v}))
     forms = _Forms(lookup)
     for k, v in out.items():
-        spec = развернуть(dict(common.get(k) or {}, **(fields[k] if isinstance(fields.get(k), dict) else {})),
+        spec = unfold(dict(common.get(k) or {}, **(fields[k] if isinstance(fields.get(k), dict) else {})),
                           forms)
         if spec.get('kind') in VALUE_KINDS and spec.get('values'):
             v['values'] = spec['values']
@@ -70,7 +70,7 @@ def labels(fields, common, lookup):
 
 class _Forms:
     """
-    Формы словаря механики по имени для `refs.развернуть`: запись `form.<имя>` через `lookup`, когда
+    Формы словаря механики по имени для `refs.unfold`: запись `form.<имя>` через `lookup`, когда
     её спросят (`get`) — вложенный ключ ссылается на свою форму, заранее их не перечислить. Формы нет — None.
     """
 
@@ -405,7 +405,7 @@ def _unit_words(keys, k, obj, readers):
 def keyed_text(k, v, obj, keys, readers, full=True):
     """
     Значение ключа `k` объекта `obj` словами (`keys` — описания ключей объекта): число с мерой соседнего ключа
-    (`unit_key`) — со словом меры при числе («10 минут», `common.слово`); сама мера при таком числе — числом с мерой
+    (`unit_key`) — со словом меры при числе («10 минут», `common.word`); сама мера при таком числе — числом с мерой
     (ступень «с ячейки 4» сменила только меру — «1 час», не «час»); иначе — `key_text`.
     """
     number = next((n for n, spec in keys.items() if spec.get('unit_key') == k and n in obj), None)
@@ -413,7 +413,7 @@ def keyed_text(k, v, obj, keys, readers, full=True):
         k, v = number, obj[number]
     forms = _unit_words(keys, k, obj, readers)
     if forms and isinstance(v, int) and not isinstance(v, bool):
-        return '%s %s' % (v, слово(v, forms))
+        return '%s %s' % (v, word(v, forms))
     return key_text(v, keys.get(k) or {}, readers, full)
 
 

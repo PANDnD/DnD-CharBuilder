@@ -3,25 +3,26 @@
 Свойства карточки заклинания — одни у листа (`sheet_spells`, `sheet_spell_cards`: карточка и блоки источников) и у
 каталога шага «Заклинания» конструктора (`book_view`: книжная часть, без героя).
 
-- Ключи свойств `props` и их подписи (`PROPS`), строки `props` (`prop_row`, `prop_rows`: {id, k, v}) — и у строк атаки
-  оружия и заговоров (`sheet_attacks`, `sheet_cantrips`: «Атака», «Спасбросок», «Урон»): страница и печать
-  конструктора берут свойство по ключу, подпись `k` — для слов и для боя (`sheetfight.prop`, `casting.prop`,
-  `sheetauthor`).
-- Метки и значения: время (`cast_label`), концентрация (`conc_label`), буквы компонентов (`COMPONENT_LETTERS`), «когда»
-  реакции (`reaction_when`), материал (`material`), дистанция (`range_words`), атака и спасбросок (`strike_props`),
-  цели (`targets_words`), урон (`damage_words`), лечение (`heal_words`). Лист подставляет числа героя (ячейка
-  особенности, модификатор, умения дистанции и урона), каталог — книгу.
+- Ключи свойств `props` и их подписи (`PROPS`; у строк атаки оружия и заговоров — `ATTACK_PROPS`: «Атака»,
+  «Спасбросок», «Урон», «Дальность», «Двумя руками», «Метнуть», «Свойства», «Оружие»), строки `props` (`prop_row`,
+  `prop_rows`: {id, k, v}): страница и печать конструктора берут свойство по ключу, подпись `k` — для слов и для боя
+  (`sheetfight.prop`, `casting.prop`, `sheetauthor`).
+- Метки и значения: время (`cast_fields`), концентрация (`conc_fields`), буквы компонентов (`COMPONENT_LETTERS`),
+  «когда» реакции (`reaction_when`), материал (`material`), дистанция (`range_words`), атака и спасбросок
+  (`strike_props`), цели (`targets_words`), урон (`damage_words`), лечение (`heal_words`). Лист подставляет числа героя
+  (ячейка особенности, модификатор, умения дистанции и урона), каталог — книгу.
 
 Хозяин книжных форм, которые сверяет разработка (`check_spell_fields.py`): `BOOK_COST`, `BOOK_REACTION`,
 `COMPONENT_LETTERS`, `CONCENTRATION`.
 """
 import re
 
-from .abilities import спасброски
-from .common import знак, слово
+from .abilities import save_words
+from .common import signed, word
 from .damage import MOD_WORD, spell_line, spell_parts
 from .dice import add_dice
-from .refs import cost_types, cost_words, costs
+from .refs import costs
+from .refcosts import block_costs, cost_types, cost_words
 from .sheet_html import to_html
 from .spellrange import spell_range
 from .upcast import GROWTH_KEY, STEPS, concentration_at, growth_words, part_at, steps_at
@@ -48,15 +49,22 @@ TARGET_KINDS = 'form.target_kinds'
 CREATURE_TYPES = 'form.creature_types'
 # Свойства карточки (`props`): ключ → подпись. Подписи читают бой и печать — слово в слово.
 PROPS = {'casts': 'Наложение', 'reaction': 'Реакция', 'attack': 'Атака', 'save': 'Спасбросок', 'range': 'Дистанция',
-         'duration': 'Длительность', 'material': 'Материал', 'targets': 'Цели', 'damage': 'Урон', 'heals': 'Лечение'}
+         'duration': 'Длительность', 'material': 'Материал', 'targets': 'Цели', 'damage': 'Урон', 'heals': 'Лечение',
+         'damage_bonus': 'Прибавка к урону'}
+# Свойства строки атаки (`spells.weapons[].props`): ключ → подпись. Атака, спасбросок и урон — те же, что у карточки;
+# дальность — то же понятие, что дистанция заклинания, у оружия по книге «Дальность»; бросок двумя руками и метанием,
+# свойства оружия и оружие заговора-клинка — свои. Прочие пометки строки («Крит», «Владение», «Магическое»…) — без
+# ключа: их показывают подписью, по смыслу их никто не выбирает.
+ATTACK_PROPS = dict(PROPS, range='Дальность', versatile='Двумя руками', thrown='Метнуть', properties='Свойства',
+                    weapon='Оружие')
 
 
-def prop_row(key, v):
+def prop_row(key, v, labels=PROPS):
     """
-    Строка `props` свойства `key` (`PROPS`): {id, k — подпись, v — значение как есть, уже разметкой листа}. Одна форма у
-    карточки заклинания и у строк атаки оружия и заговоров («Атака», «Спасбросок», «Урон»).
+    Строка `props` свойства `key`: {id, k — подпись из `labels`, v — значение как есть, уже разметкой листа}. Одна
+    форма у карточки заклинания (`PROPS`) и у строк атаки оружия и заговоров (`ATTACK_PROPS`).
     """
-    return {'id': key, 'k': PROPS[key], 'v': v}
+    return {'id': key, 'k': labels[key], 'v': v}
 
 
 def prop_rows(props):
@@ -64,15 +72,34 @@ def prop_rows(props):
     return [prop_row(key, to_html(v)) for key, v in props]
 
 
-def conc_label(rec):
+def conc_fields(rec):
     """
-    Метка концентрации карточки заклинания (`conc` листа): нужна ли концентрация, решает форма длительности
-    (`upcast.concentration_at` без ячейки; лист показывает заклинание на его уровне — основа формы), текст —
-    книжная строка `duration` с «Конц.» вместо `CONCENTRATION`: «Конц., вплоть до 1 минуты». Без концентрации — None.
+    Концентрация карточки заклинания — поля {conc, conc_time}; без концентрации — {}. Нужна ли она, решает форма
+    длительности (`upcast.concentration_at` без ячейки; лист показывает заклинание на его уровне — основа формы), текст
+    — книжная строка `duration`: `conc` — с «Конц.» вместо `CONCENTRATION` («Конц., вплоть до 1 минуты», `dm sheet`),
+    `conc_time` — сам срок («вплоть до 1 минуты», плашка со значком).
     """
     if not concentration_at(rec, None):
-        return None
-    return re.sub('^' + CONCENTRATION, 'Конц.', rec.get('duration') or '')
+        return {}
+    book = rec.get('duration') or ''
+    time = book.removeprefix(CONCENTRATION)
+    return {'conc': book if time == book else 'Конц.' + time, 'conc_time': time.removeprefix(', ')}
+
+
+def is_fast(cs):
+    """Среди затрат `cs` есть бонусное действие или реакция (`FAST_COSTS`)."""
+    return any(c.get('type') in FAST_COSTS for c in cs)
+
+
+def cast_fields(refs, cs):
+    """
+    Время накладывания карточки, её блока и каталога по затратам `cs` — поля {cast — метка (`cast_label`), fast — true у
+    бонусного действия и реакции (`is_fast`), cost — коды блоков листа (`refcosts.block_costs`, как `cost` умения): стол
+    кладёт заклинание-реакцию в блок «Реакция»}; время не действием (минута, час) — `cost` нет.
+    """
+    in_blocks = block_costs(refs, cs)
+    return {'cast': cast_label(refs, cs), **({'fast': True} if is_fast(cs) else {}),
+            **({'cost': in_blocks} if in_blocks else {})}
 
 
 def cast_label(refs, cs):
@@ -80,10 +107,10 @@ def cast_label(refs, cs):
     Метка времени накладывания (`cast`) — по затратам `cs` (затраты `mech.cost` записи или своя затрата способа): у
     затраты `time` — её `time` («10 минут»), у прочих — подпись `mech.cost.type` словаря; несколько — через «или»
     («Действие или 8 часов»), первая буква заглавная; «⚡ » впереди, если среди затрат есть бонусное действие или
-    реакция (`FAST_COSTS`). Книжную `casting_time` не читает; затрат нет — пустая метка.
+    реакция (`is_fast`). Книжную `casting_time` не читает; затрат нет — пустая метка.
     """
     text = cost_words(cs, lambda key, value: refs.label('cost', [key], value, field='mech'))
-    return ('⚡ ' if any(c.get('type') in FAST_COSTS for c in cs) else '') + text[:1].upper() + text[1:]
+    return ('⚡ ' if is_fast(cs) else '') + text[:1].upper() + text[1:]
 
 
 def material(rec):
@@ -116,35 +143,35 @@ def range_words(refs, rec, rules=(), x=None, d=None):
     она не числом — книжная `range` как есть («1 миля», «На себя (30-футовый радиус)»). `d` — дистанция атаки
     (`mech.strike.range`, футы числом), если она не дистанция заклинания.
     """
-    дист, кто = spell_range(rec, rules, x, d)
-    if дист is None:
+    distance, who = spell_range(rec, rules, x, d)
+    if distance is None:
         return rec.get('range') or '—'
-    if isinstance(дист, str):
-        return refs.label('spell_range', ['range'], дист)
-    return '%d футов' % дист + (' (%s)' % ', '.join(refs.title(rid) for rid in кто) if кто else '')
+    if isinstance(distance, str):
+        return refs.label('spell_range', ['range'], distance)
+    return '%d футов' % distance + (' (%s)' % ', '.join(refs.title(rid) for rid in who) if who else '')
 
 
-def strike_props(refs, б, число):
+def strike_props(refs, bb, num):
     """
     Как заклинание достаёт цель (`mech.strike`) — свойствами `attack` и `save`: «оружием, рукопашная» (заговор-клинок:
     бросок — оружия, число — в его строке атаки), «дальнобойная, +5, до 30 футов, при промахе половина урона»,
-    «Ловкости, СЛ 13, при успехе половина урона». `б` — {weapon, attack, bonus, reach, half, save, dc} (`_боевое` листа,
-    `_book_strike` каталога); `число` — с числом атаки и СЛ (кому его ставить, решает лист).
+    «Ловкости, СЛ 13, при успехе половина урона». `bb` — {weapon, attack, bonus, reach, half, save, dc} (`_fight_props` листа,
+    `_book_strike` каталога); `num` — с числом атаки и СЛ (кому его ставить, решает лист).
     """
     out = []
-    if б['weapon']:
-        out.append(('attack', 'оружием, ' + refs.label('strike', ['weapon'], б['weapon'], field='mech')))
-    if б['attack']:
-        v = refs.label('strike', ['attack'], б['attack'], field='mech')
-        if число:
-            v += ', ' + знак(б['bonus'])
-        if б['reach']:
-            v += ', до ' + б['reach']
-        if б['half'] and not б['save']:
+    if bb['weapon']:
+        out.append(('attack', 'оружием, ' + refs.label('strike', ['weapon'], bb['weapon'], field='mech')))
+    if bb['attack']:
+        v = refs.label('strike', ['attack'], bb['attack'], field='mech')
+        if num:
+            v += ', ' + signed(bb['bonus'])
+        if bb['reach']:
+            v += ', до ' + bb['reach']
+        if bb['half'] and not bb['save']:
             v += ', при промахе половина урона'
         out.append(('attack', v))
-    if б['save']:
-        out.append(('save', спасброски(refs, б['save'], dc=б['dc'] if число else None, half=б['half'])))
+    if bb['save']:
+        out.append(('save', save_words(refs, bb['save'], dc=bb['dc'] if num else None, half=bb['half'])))
     return out
 
 
@@ -168,14 +195,14 @@ def targets_words(refs, targets):
 
 def _targets_line(refs, words, t):
     """
-    Сколько и кто — без роста: число (`count`) с формой кто цель по числу (`common.слово`: именительный; «до N» —
+    Сколько и кто — без роста: число (`count`) с формой кто цель по числу (`common.word`: именительный; «до N» —
     родительный), «сколько угодно» — родительный множественного; «согласные» (`willing`) — прилагательным той же формы;
     виды существ в скобках, разлёт — после запятой.
     """
     kinds = refs.records[TARGET_KINDS]
     n, unlimited = t.get('count'), t.get('unlimited')
     # форма по числу: «сколько угодно» — родительный множественного (третья форма), иначе — по `count`
-    pick = (lambda forms: forms[2]) if unlimited else (lambda forms: слово(n, forms))
+    pick = (lambda forms: forms[2]) if unlimited else (lambda forms: word(n, forms))
     genitive = bool(t.get('up_to') or unlimited)
     who = words['or'].join(
         pick((kinds['genitive'][k], kinds['genitive_plural'][k], kinds['genitive_plural'][k]) if genitive
@@ -208,26 +235,26 @@ def heal_words(lookup, rec, slot, mod):
     """
     Лечение заклинания (`mech.heals`) строкой: кости на ячейке `slot` (`upcast.part_at`; None — своего уровня, рост —
     в скобках словами) и модификатор у лечения с `mod`: число `mod` героя, без героя (`mod` None) — словом
-    (`damage.MOD_WORD`, как у урона). Прибавки умений героя (`_к_урону`) ставит лист.
+    (`damage.MOD_WORD`, как у урона). Прибавки умений героя (`_damage_bonus`) ставит лист.
     """
     h = rec['mech']['heals']
-    кости = part_at(h, slot, int(rec.get('spell_level') or 0), lookup)[0]
+    dice = part_at(h, slot, int(rec.get('spell_level') or 0), lookup)[0]
     if h.get('mod') and mod is None:
-        s = add_dice(кости, 0) + ' + ' + MOD_WORD
+        s = add_dice(dice, 0) + ' + ' + MOD_WORD
     else:
-        s = add_dice(кости, mod if h.get('mod') else 0)
-    рост = growth_words(h, lookup, lookup('mech.heals')['keys'])
-    return s + (' (%s)' % рост if рост and slot is None else '')
+        s = add_dice(dice, mod if h.get('mod') else 0)
+    growth = growth_words(h, lookup, lookup('mech.heals')['keys'])
+    return s + (' (%s)' % growth if growth and slot is None else '')
 
 
-def letters(rec, без=()):
-    """Буквы компонентов записи (`COMPONENT_LETTERS`) по её флагам, кроме `без` (способ снимает компоненты: лист)."""
+def letters(rec, without=()):
+    """Буквы компонентов записи (`COMPONENT_LETTERS`) по её флагам, кроме `without` (способ снимает компоненты: лист)."""
     c = rec.get('components') or {}
-    return [t for t, k in COMPONENT_LETTERS if c.get(k) and t not in без]
+    return [t for t, k in COMPONENT_LETTERS if c.get(k) and t not in without]
 
 
 def _book_strike(refs, rec):
-    """`б` для `strike_props` по записи, без героя: как достаёт цель (`mech.strike`), без чисел атаки и СЛ."""
+    """`bb` для `strike_props` по записи, без героя: как достаёт цель (`mech.strike`), без чисел атаки и СЛ."""
     st = (rec.get('mech') or {}).get('strike') or {}
     return {'weapon': st.get('weapon'), 'attack': st.get('attack'), 'bonus': None, 'dc': None, 'save': st.get('save'),
             'half': bool(st.get('half')), 'reach': range_words(refs, rec, d=st['range']) if st.get('range') else None}
@@ -235,8 +262,9 @@ def _book_strike(refs, rec):
 
 def book_view(refs, rec):
     """
-    Книжная часть карточки заклинания `rec` — для каталога шага «Заклинания», где героя нет: {cast, tags, conc,
-    props} той же формы, что у карточки листа (`sheet_spells._заклинание`), теми же функциями: время по `mech.cost`,
+    Книжная часть карточки заклинания `rec` — для каталога шага «Заклинания», где героя нет: {cast, fast, cost, tags,
+    conc, conc_time, props} той же формы, что у карточки листа (`sheet_spells._spell`), теми же функциями: время по
+    `mech.cost` (`cast_fields`),
     буквы компонентов и «Ритуал», концентрация, «когда» реакции, атака и спасбросок без чисел, дистанция и
     длительность книги, материал, цели, урон на уровне героя 1 (рост от ячейки — в скобках; рост заговора по уровню
     героя не пишется — у заговора кости первого уровня) и лечение — модификатор словом.
@@ -256,9 +284,5 @@ def book_view(refs, rec):
             props.append(('damage', line))
     if m.get('heals'):
         props.append(('heals', heal_words(lookup, rec, None, None)))
-    out = {'cast': cast_label(refs, costs(m)), 'tags': letters(rec) + ([RITUAL] if rec.get('ritual') else []),
-           'props': prop_rows(props)}
-    conc = conc_label(rec)
-    if conc:
-        out['conc'] = conc
-    return out
+    return {**cast_fields(refs, costs(m)), 'tags': letters(rec) + ([RITUAL] if rec.get('ritual') else []),
+            'props': prop_rows(props), **conc_fields(rec)}

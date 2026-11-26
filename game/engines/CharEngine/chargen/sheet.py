@@ -6,26 +6,29 @@
 import copy
 
 from .auraform import carrier_mech
-from .common import МИНУС, знак, ключ, на_уровне, слово_атаки
-from .dice import грани
+from .common import MINUS, signed, key, at_level, attacks_word, check_bonuses, timed
+from .dice import die_faces
 from .gearrow import needs_attunement
-from .ifform import unchecked, worn_rules
+from .ifform import worn_rules
 from .inventory import with_tables
-from .ownedline import OWNED_LINES
-from .refs import COINS, SPEED_AS_WALK, build_path, cost_types, die_key, speed_kinds
-from .abilities import ИНИЦИАТИВА, ХАРАКТЕРИСТИКИ, навыки as все_навыки, подписи_характеристик, skill_suffix
+from .ownedline import LINE_TITLES, OWNED_BLOCK_ID, OWNED_BLOCK_TITLE, OWNED_LINES
+from .refs import COINS, SPEED_AS_WALK, costs, sheet_coins, speed_kinds
+from .refcosts import block_costs
+from .abilities import INITIATIVE_ABILITY, ABILITIES, skills as all_skills, ability_captions, ability_titles, skill_suffix
 from .personality import GENDERS
 from .recipe import classes_line, hp_rolls
 from .sheet_html import to_html
 
 
-ПАССИВНАЯ = 'skill.perception'
-AC_TILE = 'КД'   # плитка табло с КД: подпись — и ключ, по нему КД берёт окно «Экипировка» (`equip.board`)
+PASSIVE_SKILL = 'skill.perception'
+# Плитки табло, которые есть у каждого героя: `id` плитки → подпись (`_sheet_board`). По `id` плитку берут окно
+# «Экипировка» (`equip.board`), бой и `dm char stat` движка, стол и печать.
+TILES = {'ac': 'КД', 'initiative': 'Инициатива', 'speed': 'Скорость', 'proficiency': 'Мастерство'}
 CLIMB_SWIM = 'move.climb-swim'   # обычное правило лазания и плавания: `build.climb_swim` — цена фута и виды
 # Блок листа «Устойчивость и уязвимости» (`defenses`): строки по порядку — урон
 # (`mech.damage`), иммунитеты (`mech.immune`), проверки (`mech.rolls` без характеристики и
-# навыка — прочие пиктограммами по месту, `_броски`; спасброски — блоком «Спасброски»).
-УСТОЙЧИВОСТЬ = (('immune', 'Иммунитет к урону'), ('resist', 'Сопротивление урону'),
+# навыка — прочие пиктограммами по месту, `_rolls`; спасброски — блоком «Спасброски»).
+DEFENSES = (('immune', 'Иммунитет к урону'), ('resist', 'Сопротивление урону'),
                 ('vulnerable', 'Уязвимость к урону'), ('effects', 'Иммунитет'),
                 ('check_advantage', 'Преимущество на проверки'), ('check_disadvantage', 'Помеха на проверки'))
 
@@ -34,35 +37,22 @@ CLIMB_SWIM = 'move.climb-swim'   # обычное правило лазания 
 # хозяин — этот модуль, сверка формы `dmlib.formcheck.rolls_effect_faults` и `dm check` берут отсюда). Порядок
 # `FLOOR_EFFECTS` — порядок применения в `dm check resolve`: сначала кость, потом итог.
 FLOOR_EFFECTS = ('d20_min', 'total_min')
-MARK_EFFECTS = ('advantage', 'disadvantage') + FLOOR_EFFECTS
 # Компетентность по условию (`mech.rolls` `effect`: «Знание камня») — бонус мастерства удвоен; хозяин — этот модуль,
 # сверка формы (`dmlib.formcheck._expertise_faults`), `dm check` и `dm sheet` берут отсюда. Пометка только у навыка, с
-# прибавкой `add` к итогу (`Лист._прибавка_компетентности`).
+# прибавкой `add` к итогу (`Sheet._expertise_bonus`).
 EXPERTISE = 'expertise'
-# Пометки проверок сверх общих: отмена помехи по причине (`no_disadvantage`, `cause`: «Аспект зверя: Орёл» — тусклый
-# свет); у атак её нет («Дикие чувства» решает бой); компетентность по условию.
-CHECK_MARK_EFFECTS = MARK_EFFECTS + ('no_disadvantage', EXPERTISE)
-# Пометки, что ставятся по строке оружия (`sheet_weapon_marks._пометки_строки`), — {бросок: эффекты}: свой урон — по
-# режиму (переброс малых костей «Сражение большим оружием», число — `up_to`), своя атака — по оружию (переброс промаха
-# «Безошибочная точность», только монашеским оружием — `MONK_WEAPON_CHECKED`). По строке ставится и ▲▼ атаки с
-# условием «атакой этой характеристикой» (`ATTACK_ABILITY_CHECKED`: доспех без владения — Силой или Ловкостью) и
-# «своей строкой» записи (`OWN_ROW_CHECKED`: «Меч мести» — помеха другим оружием).
-ROW_MARK_EFFECTS = {'damage': ('reroll_below',), 'attack': ('reroll',)}
 # Признаки условия, которые решает строка оружия: атака монашеским оружием — пометка только у таких строк; атака этой
 # характеристикой — у строк, где характеристика атаки из названных; атака своей строкой записи-владельца (`own_row`:
-# да — только её строки, нет — все, кроме них; строка — по своему `from`) (`sheet_weapon_marks._пометки_строки`).
+# да — только её строки, нет — все, кроме них; строка — по своему `from`) (`sheet_weapon_marks._own_row_marks`).
 MONK_WEAPON_CHECKED = {'monk_weapon': (True,)}
-ATTACK_ABILITY_CHECKED = {'attack_ability': ХАРАКТЕРИСТИКИ}
+ATTACK_ABILITY_CHECKED = {'attack_ability': ABILITIES}
 OWN_ROW_CHECKED = {'own_row': (True, False)}
-ROW_CHECKED = dict(MONK_WEAPON_CHECKED, **ATTACK_ABILITY_CHECKED, **OWN_ROW_CHECKED)
-# Ключи правила, которые пометка строки несёт бою: граница кости, режим, когда, сколько раз.
-ROW_MARK_KEYS = ('up_to', 'mode', 'when', 'times')
 # Признак условия, который решает сборка листа сама: проверка с владением — пометка только у строк с владением.
 PROFICIENT_CHECKED = {'proficient': (True,)}
 
 
-class Лист:
-    def лист(self):
+class Sheet:
+    def sheet_doc(self):
         """
         Лист героя из рецепта — бланк (`refs.blank`), заполненный по фазам в порядке листа:
         характеристики и спасброски, навыки, хиты, табло, ресурсы и ячейки, умения и пункты `on_attack`, блоки
@@ -72,338 +62,371 @@ class Лист:
         refs = self.refs
         bl = copy.deepcopy(refs.blank)
         s = bl['sheet']
-        знач, свои = self._значения(), self._значения(с_вещами=False)
-        подписи = подписи_характеристик(refs)
+        val, own = self._values(), self._values(with_items=False)
+        captions = ability_captions(refs)
         # предел — у значения героя, без надетых вещей («Пояс силы великана» даёт 29)
-        for a, n in self.потолки.items():
-            if свои[a] > n:
-                self.ошибки.append('%s %d — выше %d' % (подписи[a], свои[a], n))
-        мод = self._мод()
-        мб, окно_мб = self._мастерство()
-        пол = self._полмастерства(мб)
+        for a, n in self.ability_caps.items():
+            if own[a] > n:
+                self.fault('%s %d — выше %d' % (captions[a], own[a], n), 'abilities', where='')
+        modifier = self._mod()
+        pb, pb_window = self._proficiency()
+        half_pb = self._half_proficiency(pb)
         # В листе нет умений `hidden` (Увеличение характеристик — его выборы видны сами) и
         # умений, которые заменило более позднее (`supersedes`: криты 19–20 → 18–20).
-        заменены = {x for rid, *_ in self.умения for x in refs.build(rid).get('supersedes') or []}
-        # КД и что надето (`self.надето`) — первыми, до пометок
-        надетое = self._кд(мод, знач)
+        superseded = {x for rid, *_ in self.features_ for x in refs.build(rid).get('supersedes') or []}
+        # КД и что надето (`self.worn_state`) — первыми, до пометок
+        armor_ac = self._ac(modifier, val)
         # постоянные преимущество и помеха — пометками у строк (`rolls`), стол рисует пиктограммы
-        броски = self._броски(заменены, знач)
-        проверки = self._к_проверкам(заменены, мод)
-        self._лист_характеристики(s, подписи, знач, свои, мод, пол, броски, проверки)
-        self._спасброски(s, подписи, мод, мб, броски, заменены)
-        пассивные = self._лист_навыки(s, мод, мб, пол, броски, проверки, заменены)
-        s['hp'] = self._лист_хиты(мод)
-        s['stats'] = self._лист_табло(надетое, мод, мб, окно_мб, пол, пассивные, броски, проверки)
-        # помеха Скрытности надетого доспеха (`_кд`) — к готовому навыку
-        self._помеха_доспеха(s)
-        ячейки = self._лист_ресурсы(s, мод, мб)
-        s['features'] = self._лист_умения(заменены, мод, мб)
+        rolls = self._rolls(superseded, val)
+        checks = self._check_bonuses(superseded, modifier)
+        self._sheet_abilities(s, captions, val, own, modifier, half_pb, rolls, checks)
+        self._saves(s, captions, modifier, pb, rolls, superseded)
+        passives = self._sheet_skills(s, modifier, pb, half_pb, rolls, checks, superseded)
+        # инструменты, которыми владеет герой, — списком, как навыки: бонус мастерства и пометки проверок с владением
+        s['tools'] = self.tool_rows(pb, rolls['proficient'])
+        s['hp'] = self._sheet_hp(modifier)
+        s['stats'] = self._sheet_board(armor_ac, modifier, pb, pb_window, half_pb, passives, rolls, checks)
+        # помеха Скрытности надетого доспеха (`_ac`) — к готовому навыку
+        self._armor_disadvantage(s)
+        slots = self._sheet_resources(s, modifier, pb)
+        s['features'] = self._sheet_features(superseded, modifier, pb)
         # блоки затрат вкладки «Умения и действия» по порядку и с подписями словаря (`mech.cost`: `blocks`, подписи
         # `type`): стол наружу не смотрит — набор приносит лист, у умения в `cost` только коды
         s['costBlocks'] = [{'id': k, 'name': refs.label('cost', ['type'], k, field='mech')}
                            for k in refs.dictionary('mech')['cost']['blocks']]
         # заговоры-клинки с их оружием и заговоры, меняющие оружие («Дубинка»), — один раз на лист:
         # строки атаки, их пометки и пункты `on_attack`
-        клинки = self._клинки(мод, мб)
-        заклинания_оружия = self._заклинания_оружия()
+        blades = self._blades(modifier, pb)
+        weapon_spells = self._weapon_spells()
         # кости по условию от магического оружия и урон по условию заговоров-клинков — только в
-        # блоке «По ходу атаки или перемещения» (`sheet_on_hit._при_атаке`)
-        s['features'] += self._при_атаке(клинки)
-        s['defenses'] = self._устойчивость(заменены, броски)
+        # блоке «По ходу атаки или перемещения» (`sheet_on_hit._on_attack`)
+        s['features'] += self._on_attack(blades)
+        s['defenses'] = self._defenses(superseded, rolls)
         if not s['defenses']:
             del s['defenses']
         # id записей с механикой — для боя движка; поле есть всегда, нет поля — лист собран раньше
-        s['mechRefs'] = list(dict.fromkeys(rid for rid, _имя, m in self._постоянная_механика(заменены) if m))
-        self._лист_вещи(s, знач)
-        bl['spells'] = self._лист_заклинания(bl['spells'], мод, мб, self.sheet_axis_level(), ячейки, клинки,
-                                             заклинания_оружия, броски)
-        self._лист_траты(s, bl['spells'], заменены)
+        s['mechRefs'] = list(dict.fromkeys(rid for rid, _name, m in self._standing_mech(superseded) if m))
+        # прибавки умений к урону заклинаний — для боя (напоминание на любом способе наложения); поле есть всегда: нет
+        # поля — лист собран до него (`sheetfight.snapshot_lines` просит пересобрать)
+        s['spellDamage'] = self._spell_damage_rules(modifier)
+        self._sheet_items(s, val)
+        bl['spells'] = self._sheet_spells(bl['spells'], modifier, pb, self.sheet_axis_level(), slots, blades,
+                                             weapon_spells, rolls)
+        self._sheet_spent(s, bl['spells'], superseded)
         self._regain_rows(s)
-        self._лист_шапка(bl['meta'])
-        self._биография(bl)
+        self._sheet_header(bl['meta'])
+        self._biography(bl)
         return bl
 
-    def _полмастерства(self, мб):
+    def _half_proficiency(self, pb):
         """{характеристика: прибавка} — половина бонуса мастерства к проверкам без владения
         («Выдающийся атлет»; вверх или вниз — `round`)."""
-        пол = {}
-        for x in self.полмастерства:
-            n = self._половина(x, мб)
+        half_pb = {}
+        for x in self.half_proficiency:
+            n = self._half(x, pb)
             for a in x['abilities']:
-                пол[a] = max(n, пол.get(a, 0))
-        return пол
+                half_pb[a] = max(n, half_pb.get(a, 0))
+        return half_pb
 
     @staticmethod
-    def _половина(x, мб):
+    def _half(x, pb):
         """Половина бонуса мастерства одной записи `half_proficiency`: вверх (`round: up`) или вниз."""
-        return (мб + 1) // 2 if x['round'] == 'up' else мб // 2
+        return (pb + 1) // 2 if x['round'] == 'up' else pb // 2
 
     @staticmethod
-    def _проверка(a, мод, пол, проверки, мастерство=None):
+    def _check_row(a, modifier, half_pb, checks, proficiency_bonus=None):
         """
         Число проверки характеристики `a` — одно место для навыков, проверки без навыка
-        (`checkMod`) и инициативы: модификатор, бонус мастерства навыка (`мастерство`; без
-        владения — половина, `_полмастерства`: «Мастер на все руки», «Выдающийся атлет») и бонус
-        ко всем проверкам (`_к_проверкам`: «Камень удачи»).
+        (`checkMod`) и инициативы: модификатор, бонус мастерства навыка (`proficiency_bonus`; без
+        владения — половина, `_half_proficiency`: «Мастер на все руки», «Выдающийся атлет») и бонус
+        ко всем проверкам (`_check_bonuses`: «Камень удачи»).
         """
-        return мод[a] + (пол.get(a, 0) if мастерство is None else мастерство) + проверки[0]
+        return modifier[a] + (half_pb.get(a, 0) if proficiency_bonus is None else proficiency_bonus) + checks[0]
 
-    def _к_проверкам(self, заменены, мод):
+    def _check_bonuses(self, superseded, modifier):
         """
-        Бонус ко всем проверкам характеристик (`build.check_bonus`, `_бонусы`) — (сумма,
+        Бонус ко всем проверкам характеристик (`build.check_bonus`, `_bonus_rows`) — (сумма,
         [(число, название)] без бонусов в ноль: окну они не нужны).
         """
-        бонусы = self._бонусы('check_bonus', заменены, мод)
-        return sum(n for n, _имя in бонусы), [(n, имя) for n, имя in бонусы if n]
+        bonus_rows = self._bonus_rows('check_bonus', superseded, modifier)
+        return sum(n for n, _name in bonus_rows), [(n, name) for n, name in bonus_rows if n]
 
-    def _лист_характеристики(self, s, подписи, знач, свои, мод, пол, броски, проверки):
-        """Строки характеристик по порядку бланка: подпись словаря (`k`, `подписи`), значение, модификатор, проверка без навыка
-        (`checkMod` — только если отличается от модификатора, `_проверка`), владение спасброском
+    def _sheet_abilities(self, s, captions, val, own, modifier, half_pb, rolls, checks):
+        """Строки характеристик по порядку бланка: подпись словаря (`k`, `captions`), полное название (`title`,
+        `ability_titles`: заголовок блока характеристики на столе), значение, модификатор, проверка без навыка
+        (`checkMod` — только если отличается от модификатора, `_check_row`), владение спасброском
         (`save`), окно — откуда значение (`hint`), пометки проверки и спасброска (`rolls`)."""
-        for a, row in zip(ХАРАКТЕРИСТИКИ, s['abilities']):
-            row.update(k=подписи[a], score=знач[a], mod=знак(мод[a]), save=a in self.saves)
-            проверка = self._проверка(a, мод, пол, проверки)
-            if проверка != мод[a]:
-                row['checkMod'] = знак(проверка)
-            окно = self._окно_характеристики(a, подписи[a], знач[a], свои[a])
-            if окно:
-                row['hint'] = окно
-            пометки = [dict(p, roll=b) for b in ('check', 'save') for p in броски[b].get(a) or []]
-            if пометки:
-                row['rolls'] = пометки
+        titles = ability_titles(self.refs)
+        for a, row in zip(ABILITIES, s['abilities']):
+            row.update(k=captions[a], title=titles[a], score=val[a], mod=signed(modifier[a]), save=a in self.saves)
+            check = self._check_row(a, modifier, half_pb, checks)
+            if check != modifier[a]:
+                row['checkMod'] = signed(check)
+            window = self._ability_window(a, captions[a], val[a], own[a])
+            if window:
+                row['hint'] = window
+            marks_list = [dict(p, roll=b) for b in ('check', 'save') for p in rolls[b].get(a) or []]
+            if marks_list:
+                row['rolls'] = marks_list
 
-    def _лист_навыки(self, s, мод, мб, пол, броски, проверки, заменены):
+    def _sheet_skills(self, s, modifier, pb, half_pb, rolls, checks, superseded):
         """
         Навыки — из справочника навыков, книжными именами; `ability` — подпись характеристики навыка, как `k` строки
-        `abilities` (печать группирует навыки под характеристиками); число проверки (`_проверка`:
-        мастерство дважды при компетентности, половина — `_полмастерства`, бонус ко всем
+        `abilities` (печать группирует навыки под характеристиками); число проверки (`_check_row`:
+        мастерство дважды при компетентности, половина — `_half_proficiency`, бонус ко всем
         проверкам), пометки (`rolls`: свои, проверки характеристики навыка, с владением; компетентность по условию — с
-        прибавкой `add`, `_прибавка_компетентности`); пассивная
-        Внимательность — своим полем листа; в
-        `abilitiesNote` — пояснение «●●» при компетентности; окно блока (`checksHint`, `_окно_проверок`) — половина
+        прибавкой `add`, `_expertise_bonus`); пассивная
+        Внимательность — своим полем листа (`ability` — характеристика её навыка, той же подписью); окно блока (`checksHint`, `_checks_window`) — половина
         мастерства без владения, бонусы ко всем проверкам и что можно включить («Ярость»); окно пассивной Внимательности (`passive.hint`,
-        `_окно_пассивной`). → {навык: пассивное значение} для табло.
+        `_passive_window`). Число строки — одно из трёх чисел навыка (`skill_checks` ответа сборки: без владения, с
+        владением, с компетентностью) — по тому, чем герой владеет. → {навык: пассивное значение} для табло.
         """
         refs = self.refs
-        подпись = подписи_характеристик(refs)
-        сокр = {a: skill_suffix(k) for a, k in подпись.items()}
-        навыки = []
-        for rid in все_навыки(refs):
+        caption = ability_captions(refs)
+        abbrs = {a: skill_suffix(k) for a, k in caption.items()}
+        skills = []
+        bonuses = dict(check_bonuses(pb), none=None)
+        for rid in all_skills(refs):
             a = refs.records[rid]['ability']
-            есть = rid in self.владения['skills']
-            # Компетентность — бонус мастерства дважды.
-            мастерство = мб * (2 if rid in self.удвоено else 1) if есть else None
-            навык = {'name': '%s (%s)' % (refs.short(rid), сокр[a]), 'ability': подпись[a],
-                     'mod': знак(self._проверка(a, мод, пол, проверки, мастерство)), 'prof': есть, '_id': rid}
-            if rid in self.удвоено:
-                навык['exp'] = True
+            present = rid in self.proficiencies['skills']
+            expert = rid in self.with_expertise
+            mods = {k: signed(self._check_row(a, modifier, half_pb, checks, n)) for k, n in bonuses.items()}
+            self.skill_checks[rid] = {'mods': mods, 'expert_from': self.expert_from('skills', rid)}
+            state = ('expert' if expert else 'proficient') if present else 'none'
+            proficiency_bonus = bonuses[state]
+            skill = {'name': '%s (%s)' % (refs.short(rid), abbrs[a]), 'ability': caption[a],
+                     'mod': mods[state], 'prof': present, '_id': rid}
+            if expert:
+                skill['exp'] = True
             # Пометки навыка: свои, проверки его характеристики («Неукротимая мощь» — и у Атлетики), с владением.
-            пометки = (броски['skill'].get(rid) or []) + (броски['check'].get(a) or [])
-            if есть:
-                пометки += ((броски['skill_proficient'].get(rid) or []) + (броски['check_proficient'].get(a) or [])
-                            + броски['proficient'])
-            пометки = self._прибавка_компетентности(пометки, мб, мастерство if есть else пол.get(a, 0))
-            if пометки:
-                навык['rolls'] = пометки
-            навыки.append(навык)
-        навыки.sort(key=lambda x: ключ(x['name']))
-        # Пассивная проверка — основа правила (`_основа_пассивной`: 10) + навык + прибавка (`passive`); Внимательность —
+            marks_list = (rolls['skill'].get(rid) or []) + (rolls['check'].get(a) or [])
+            if present:
+                marks_list += ((rolls['skill_proficient'].get(rid) or []) + (rolls['check_proficient'].get(a) or [])
+                            + rolls['proficient'])
+            marks_list = self._expertise_bonus(marks_list, pb, proficiency_bonus if present else half_pb.get(a, 0))
+            if marks_list:
+                skill['rolls'] = marks_list
+            skills.append(skill)
+        skills.sort(key=lambda x: key(x['name']))
+        # Пассивная проверка — основа правила (`_passive_base`: 10) + навык + прибавка (`passive`); Внимательность —
         # своим полем листа, прочие — строками «Пассивный Анализ».
-        основа = self._основа_пассивной()
-        пассивные = {x['_id']: основа + int(x['mod'].replace(МИНУС, '-')) + self.пассивные.get(x['_id'], 0)
-                     for x in навыки}
-        for x in навыки:
+        passive_base = self._passive_base()
+        passives = {x['_id']: passive_base + int(x['mod'].replace(MINUS, '-')) + self.passives.get(x['_id'], 0)
+                     for x in skills}
+        for x in skills:
             del x['_id']
-        s['skills'] = навыки
-        if ПАССИВНАЯ in пассивные:
-            s['passive']['v'] = str(пассивные[ПАССИВНАЯ])
-            окно = self._окно_пассивной(ПАССИВНАЯ, пассивные[ПАССИВНАЯ], мб, проверки)
-            if окно:
-                s['passive']['hint'] = окно
-        if self.удвоено & set(self.владения['skills']):
-            s['abilitiesNote'] =s['abilitiesNote'].rstrip('.') + '; ●● — компетентность (бонус мастерства удвоен).'
-        окно = self._окно_проверок(мб, проверки, заменены)
-        if окно:
-            s['checksHint'] = окно
-        return пассивные
+        s['skills'] = skills
+        if PASSIVE_SKILL in passives:
+            s['passive']['v'] = str(passives[PASSIVE_SKILL])
+            s['passive']['ability'] = caption[refs.records[PASSIVE_SKILL]['ability']]
+            window = self._passive_window(PASSIVE_SKILL, passives[PASSIVE_SKILL], pb, checks)
+            if window:
+                s['passive']['hint'] = window
+        window = self._checks_window(pb, checks, superseded)
+        if window:
+            s['checksHint'] = window
+        return passives
 
     @staticmethod
-    def _прибавка_компетентности(пометки, мб, в_числе):
+    def _expertise_bonus(marks_list, pb, counted):
         """
         Пометки навыка с прибавкой компетентности по условию (`EXPERTISE`): копия пометки с `add` — сколько прибавить к
-        итогу, если условие выполнено: удвоенный бонус мастерства `мб` вместо того, что уже в числе навыка `в_числе`
+        итогу, если условие выполнено: удвоенный бонус мастерства `pb` вместо того, что уже в числе навыка `counted`
         (бонус мастерства, половина без владения — «Мастер на все руки»); удвоение уже в числе (●●) — пометки нет.
         Удвоение одно (PHB, гл. 1): несколько таких пометок на навыке (дварф-следопыт у Истории: «Знание камня» и
         «Исследователь природы») — одной, на месте первой, условия через « или »; условие у таких пометок всегда
         (`dmlib.formcheck._expertise_faults`), слитая — тоже условная.
         """
-        out, одна = [], None
-        for п in пометки:
-            if п['effect'] != EXPERTISE:
-                out.append(п)
-            elif 2 * мб > в_числе and одна is None:
-                одна = dict(п, add=2 * мб - в_числе)
-                out.append(одна)
-            elif 2 * мб > в_числе:
-                одна['text'] += ' или ' + п['text']
+        out, one = [], None
+        for mark_entry in marks_list:
+            if mark_entry['effect'] != EXPERTISE:
+                out.append(mark_entry)
+            elif 2 * pb > counted and one is None:
+                one = dict(mark_entry, add=2 * pb - counted)
+                out.append(one)
+            elif 2 * pb > counted:
+                one['text'] += ' или ' + mark_entry['text']
         return out
 
-    def level_dice(self):
+    def _level_rows(self):
         """
-        Кость хитов класса каждого уровня героя по шкале (`level_order`): [«к10», …]; у класса без кости — None. Одна
-        у хитов (`_лист_хиты`) и строки костей хитов (`sheet_resources`, `hitdice.hit_dice_row`).
+        Уровни героя по рецепту (`recipe_levels`) — ответ `levels` сборки (`build`), ещё без отвергнутых бросков: класс
+        без записи или вне книг (`built` — нет) уровень занимает, а кости и числа не даёт.
         """
-        die = dict(self.дано.get('hit_die', []))
-        return [die.get(cls) for cls in self.level_order]
+        die, built, rows = dict(self.granted.get('hit_die', [])), set(self.level_places), []
+        for i, cls in enumerate(self.recipe_levels):
+            faces = die_faces(die[cls]) if cls in die else 0
+            rows.append({'class': cls, 'built': i in built, 'die': die.get(cls), 'refused': None,
+                         'base': None if i not in built else faces if i == 0 else faces // 2 + 1})
+        return rows
 
-    def level_rolls(self):
+    def _level_rolls(self, levels):
         """
-        Выброшенное на кости хитов каждого уровня героя (поле рецепта `hp_rolls`, `recipe.hp_rolls`; индекс — как у
-        `level_dice`) или None — уровень средним. Ядро сверяет только границы, честность броска — нет: на 1 уровне
-        броска нет (максимум кости), бросок — не выше уровня героя, на уровне с костью хитов, целое от 1 до её граней;
-        неверное — ошибка сборки (`hp_rolls`, `hp_rolls/<i>`) и уровень средним. Кость к броску не пишется: класс уровня
-        сменили — бросок снимает страница, как `order`.
+        Выброшенное на кости хитов каждого уровня `levels` (`_level_rows`; поле рецепта `hp_rolls`, `recipe.hp_rolls`)
+        или None — уровень средним. Ядро сверяет только границы, честность броска — нет: на 1 уровне броска нет
+        (максимум кости), бросок — не выше уровня героя, на уровне с костью хитов, целое от 1 до её граней; неверное —
+        ошибка сборки (`hp_rolls/<i>`), `refused` строки и уровень средним. Бросок уровня несобранного класса не
+        сверяется: кости нет, пока класс не собран, а ошибка о нём уже есть. Кость к броску не пишется: класс уровня
+        сменили — бросок снимает сервер (`recipe.without_changed_rolls`).
         """
-        raw, dice = self.r.get('hp_rolls'), self.level_dice()
-        if raw is not None and not isinstance(raw, list):
-            self.ошибки.append('hp_rolls: нужен список выброшенного на кости хитов по уровням героя (null — среднее), '
-                               'а не %r' % (raw,))
-            return [None] * len(dice)
-        out = hp_rolls(self.r, len(dice))
-        for i, x in enumerate(raw or []):
+        out = hp_rolls(self.r, len(levels))
+        for i, x in enumerate(self.r.get('hp_rolls') or []):
             if x is None:
                 continue
             if i == 0:
-                fault = 'на 1 уровне хиты — максимум кости, броска нет'
-            elif i >= len(dice):
-                fault = 'у героя %d ур., а бросок — на %d ур.' % (len(dice), i + 1)
-            elif not dice[i]:
-                fault = 'у класса %d уровня героя нет кости хитов' % (i + 1)
-            elif isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= грани(dice[i]):
-                fault = 'на кости %s выпадает от 1 до %d, а не %r' % (dice[i], грани(dice[i]), x)
+                why = 'на 1 уровне хиты — максимум кости, броска нет'
+            elif i >= len(levels):
+                why = 'у героя %d ур., а бросок — на %d ур.' % (len(levels), i + 1)
+            elif not levels[i]['built']:
+                continue
+            elif not levels[i]['die']:
+                why = 'у класса %d уровня героя нет кости хитов' % (i + 1)
+            elif isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= die_faces(levels[i]['die']):
+                why = 'на кости %s выпадает от 1 до %d, а не %r' % (levels[i]['die'], die_faces(levels[i]['die']), x)
             else:
                 continue
-            self.ошибки.append('hp_rolls/%d: %s' % (i, fault))
-            if i < len(out):
-                out[i] = None
+            self.fault(why, 'hp_rolls/%d' % i)
+            if i < len(levels):
+                levels[i]['refused'], out[i] = x, None
         return out
 
-    def _лист_хиты(self, мод):
+    def _sheet_hp(self, modifier):
         """
         Хиты (PHB, гл. 1 и 6): на 1 уровне героя — максимум кости хитов первого класса, на каждом следующем —
-        выброшенное на кости класса, взятого на этом уровне (`level_order`, `level_rolls`), а без броска — её среднее
-        (половина граней + 1); модификатор Телосложения — за каждый уровень героя, но уровень даёт не меньше 1 хита (слово
-        игрока 20.11.2026: бросок 1 или среднее при отрицательном Телосложении); поверх — прибавка к хитам (`hp_plus`).
-        Без класса (кости нет) — 0; броски сверяются и тогда (ошибки `hp_rolls…`).
+        выброшенное на кости класса, взятого на этом уровне (`_level_rolls`), а без броска — её среднее (половина граней
+        + 1); модификатор Телосложения — за каждый уровень героя, но уровень даёт не меньше 1 хита (слово игрока
+        20.11.2026: бросок 1 или среднее при отрицательном Телосложении); поверх — прибавка к хитам (`hp_plus`).
+        Уровни — по рецепту (`levels`, `_level_rows`), несобранные классы не в счёт. Без класса (кости нет) — 0; броски
+        сверяются и тогда (ошибки `hp_rolls…`).
+        Из чего число — в `self.level_hp` («Хиты героя» страницы): `dice` — кости с бросками, `con` — Телосложение за
+        все уровни, `floor` — добор до 1 хита за уровень, `plus` — прибавка `hp_plus`; вместе — максимум хитов. Без
+        класса — None.
         """
-        dice = [грани(d) if d else 0 for d in self.level_dice()]
-        rolls = self.level_rolls()
-        if not dice or not dice[0]:
+        self.levels = self._level_rows()
+        rolls = self._level_rolls(self.levels)
+        if not next((x['die'] for x in self.levels if x['built']), None):
+            self.level_hp = None
             return {'current': 0, 'max': 0, 'temp': 0}
-        кости = [dice[0]] + [r or h // 2 + 1 for h, r in zip(dice[1:], rolls[1:])]
-        хиты = sum(max(1, n + мод['con']) for n in кости) + self.hp_plus
-        return {'current': хиты, 'max': хиты, 'temp': 0}
+        taken = [r or x['base'] for x, r in zip(self.levels, rolls) if x['built']]
+        raw, con = sum(taken), modifier['con'] * len(taken)
+        hp = sum(max(1, n + modifier['con']) for n in taken) + self.hp_plus
+        self.level_hp = {'dice': raw, 'con': con, 'floor': hp - self.hp_plus - raw - con, 'plus': self.hp_plus}
+        return {'current': hp, 'max': hp, 'temp': 0}
 
-    def _лист_табло(self, надетое, мод, мб, окно_мб, пол, пассивные, броски, проверки):
+    def _sheet_board(self, armor_ac, modifier, pb, pb_window, half_pb, passives, rolls, checks):
         """
-        Плитки табло (`stats`): КД, инициатива, скорость, мастерство, СЛ умений, пассивные
-        проверки кроме Внимательности, чувства; окна у плиток (`hint`: как считается КД и другие
-        варианты, все скорости, откуда мастерство, у инициативы и пассивных — из чего число: `sheet_hints`; у
-        чувства с оговоркой — все его источники, `_sense_hints`) и пометки инициативы (`rolls`). `надетое` — (КД,
-        окно КД, штраф скорости) от `_кд`.
+        Плитки табло (`stats`: {id, k, v}) в порядке листа: скорость, мастерство, КД, инициатива (`id` — ключ `TILES`),
+        чувства (`id` — код `build.senses`), СЛ умений (`id` — id записи, что даёт СЛ), пассивные проверки кроме
+        Внимательности (`id` — id навыка); у скорости — футы ходьбы числом (`feet`: бой, клетки стола); окна у плиток
+        (`hint`: как считается КД и другие варианты, все скорости, откуда мастерство, у инициативы и пассивных — из чего
+        число: `sheet_hints`; у чувства с оговоркой — все его источники, `_sense_hints`) и пометки инициативы (`rolls`).
+        `armor_ac` — (КД, окно КД, штраф скорости) от `_ac`.
         """
         refs = self.refs
         # окна у плиток (`hint`): окно КД готово; все скорости
-        кд, окно_кд, штраф = надетое
-        ходьба, окно_скорости = self._скорости(штраф)
-        инициатива = self._проверка(ИНИЦИАТИВА, мод, пол, проверки) + self.инициатива(мод, мб)
-        stats = {AC_TILE: str(кд), 'Инициатива': знак(инициатива), 'Скорость': self.refs.measure(ходьба, 'speed', ['walk'])}
+        armor_class, ac_window, penalty = armor_ac
+        walk, speed_window = self._speeds(penalty)
+        initiative = self._check_row(INITIATIVE_ABILITY, modifier, half_pb, checks) + self.initiative(modifier, pb)
+        # значение и подпись плитки — по её `id`: постоянные плитки (`TILES`), СЛ — id записи, что её даёт, пассивная —
+        # id навыка, чувство — его код (`build.senses`)
+        # порядок плиток — порядок на листе (слово игрока 23.11): скорость, мастерство, КД, инициатива, чувства, затем СЛ
+        # умений и пассивные
+        stats = {'speed': self.refs.measure(walk, 'speed', ['walk']), 'proficiency': signed(pb),
+                 'ac': str(armor_class), 'initiative': signed(initiative)}
+        labels = dict(TILES)
         # преимущество к инициативе («Дикий инстинкт») — пометкой `rolls`, как у навыков; инициатива — проверка
         # Ловкости (PHB, гл. 9), её пометки и пометки проверок любой характеристики (`check_all`) — и здесь: отсюда их
-        # берёт бой (`sheetfight.initiative_marks`)
-        доп = {AC_TILE: {'hint': окно_кд}, 'Скорость': {'hint': окно_скорости},
-               'Инициатива': {'rolls': броски['initiative'] + (броски['check'].get(ИНИЦИАТИВА) or [])
-                                       + броски['check_all'],
-                              'hint': self._окно_инициативы(мод, мб, проверки)}}
-        stats['Мастерство'] = знак(мб)
-        # откуда прибавка к бонусу мастерства («Камень Йоун (Мастерство)»)
-        доп['Мастерство'] = {'hint': окно_мб}
+        # берёт бой (`sheetfight.initiative_marks`); у мастерства — откуда прибавка («Камень Йоун (Мастерство)»)
+        extra_ = {'ac': {'hint': ac_window}, 'speed': {'feet': walk, 'hint': speed_window},
+                  'initiative': {'rolls': rolls['initiative'] + (rolls['check'].get(INITIATIVE_ABILITY) or [])
+                                 + rolls['check_all'],
+                                 'hint': self._initiative_window(modifier, pb, checks)},
+                  'proficiency': {'hint': pb_window}}
         # Сколько атак за действие «Атака» — не в шапке, а умением «Атака» блока «Действие»
-        # (слово игрока 15.10.2026, `_лист_умения`); кости хитов — в расходуемых ресурсах.
-        for rid, dc in self.сл:
-            # СЛ умения — основа + бонус мастерства + лучший модификатор (словарь `save_dc`, `_формула_сл`)
-            stats[dc['name']] = str(self._число(self._формула_сл(rid, dc), мод, мб, rid))
-        for k in self.пассивные:
-            if k != ПАССИВНАЯ and k in пассивные:
-                stats['Пассивный %s' % refs.short(k)] = str(пассивные[k])
-                доп['Пассивный %s' % refs.short(k)] = {'hint': self._окно_пассивной(k, пассивные[k], мб, проверки)}
-        stats.update(self._плитки('senses', self.senses))
-        доп.update(self._sense_hints())
-        return [dict({'k': k, 'v': v}, **{п: x for п, x in (доп.get(k) or {}).items() if x})
-                for k, v in stats.items()]
+        # (слово игрока 15.10.2026, `_sheet_features`); кости хитов — в расходуемых ресурсах.
+        for k, n in self.senses.items():
+            stats[k], labels[k] = self.refs.measure(n, 'senses', [k]), self._caption('senses', k)
+        for rid, dc in self.save_dc:
+            # СЛ умения — основа + бонус мастерства + лучший модификатор (словарь `save_dc`, `_dc_formula`)
+            stats[rid], labels[rid] = str(self._number(self._dc_formula(rid, dc), modifier, pb, rid)), dc['name']
+        for k in self.passives:
+            if k != PASSIVE_SKILL and k in passives:
+                stats[k], labels[k] = str(passives[k]), 'Пассивный %s' % refs.short(k)
+                extra_[k] = {'hint': self._passive_window(k, passives[k], pb, checks)}
+        extra_.update(self._sense_hints())
+        # пустых окон и пометок у плитки нет; 0 футов — число, остаётся
+        return [dict({'id': i, 'k': labels[i], 'v': v},
+                     **{field: x for field, x in (extra_.get(i) or {}).items() if x not in (None, [], {}, '')})
+                for i, v in stats.items()]
 
-    def _лист_умения(self, заменены, мод, мб):
+    def _sheet_features(self, superseded, modifier, pb):
         """
         Умения листа (`features`): умение «Атака» с числом атак за действие, умения героя и
         стандартные действия бонусным действием (`bonus_actions`). Пункты `on_attack` — после,
-        `_при_атаке`. У умения героя — id записи (`ref`), её справочник (`source_ref`) и таблицы записи (`tables`), у
+        `_on_attack`. У умения героя — id записи (`ref`), её справочник (`source_ref`) и таблицы записи (`tables`), у
         «Атаки» и стандартных действий — нет.
         """
         refs = self.refs
-        атак, откуда, условные = self._атак_за_действие()
-        блоки = refs.dictionary('mech')['cost']['blocks']
-        # Умения без `hidden` и незаменённые (`заменены`); кость умения (`die`) — в скобках
+        attack_count, origin, conditional = self._attacks_per_action()
+        # Умения без `hidden` и незаменённые (`superseded`); кость умения (`die`) — в скобках
         # у названия. `cost` — список затрат умения (из `mech.cost` записи): стол показывает все умения в
         # «Умения класса» и каждое ещё в блоке своей затраты (`блоки` — набор словаря `mech.cost`:
         # `blocks`, по порядку). Первой в «Действии» — сама атака: у всех, со
         # числом атак за действие; она не умение (`basic`), в «Умения класса» её нет. Больше атак
         # только некоторым оружием («Жаждущий клинок») — в тексте и пометкой у строк этого оружия.
         # Число атак — ещё и полем `attacks`: его читает бой (строка хода героя).
-        умения = [{'name': 'Атака (%d %s за действие)' % (атак, слово_атаки(атак)),
-                   'attacks': атак,
+        features_ = [{'name': 'Атака (%d %s за действие)' % (attack_count, attacks_word(attack_count)),
+                   'attacks': attack_count,
                    'text': 'Действием «Атака» — %s оружием или безоружным ударом%s.%s Захват и '
                            'толчок заменяют одну из атак.'
-                           % ('%s %s' % ('одна' if атак == 1 else атак, слово_атаки(атак)),
-                              ' (%s)' % refs.title(откуда) if откуда else '',
+                           % ('%s %s' % ('одна' if attack_count == 1 else attack_count, attacks_word(attack_count)),
+                              ' (%s)' % refs.title(origin) if origin else '',
                               ''.join(' «%s» — %d %s только оружием с пометкой «Атак за действие».'
-                                      % (refs.title(rid), n, слово_атаки(n)) for n, rid, _ф in условные)),
+                                      % (refs.title(rid), n, attacks_word(n)) for n, rid, _f in conditional)),
                    'star': False, 'cost': ['action'], 'basic': True}]
-        for rid, n, t, скобки, _ур in self.умения:
-            if rid in заменены or refs.build(rid).get('hidden'):
+        for rid, n, t, parens, _lvl in self.features_:
+            if rid in superseded or refs.build(rid).get('hidden'):
                 continue
             # ауры паладина: радиус — в скобках у названия и полем `aura`
-            аура = self._аура(rid, мод)
-            f = {'name': self._с_костью(rid, n, скобки, мод, мб, аура), 'text': to_html(t), 'star': False}
-            f.update({'dc': сл} if (сл := self._сл_умения(rid, мод, мб)) else {})   # бой читает поле, не имя
+            aura = self._aura(rid, modifier)
+            f = {'name': self._with_die(rid, n, parens, modifier, pb, aura), 'text': to_html(t), 'star': False}
+            f.update({'dc': save_dc} if (save_dc := self._feature_dc(rid, modifier, pb)) else {})   # бой читает поле, не имя
             # затраты со своим блоком листа (словарь `mech.cost`: `blocks`) — стол показывает умение ещё и там
-            типы = cost_types((refs.records.get(rid) or {}).get('mech'))
-            if any(t in блоки for t in типы):
-                f['cost'] = [t for t in блоки if t in типы]
+            in_blocks = block_costs(refs, costs((refs.records.get(rid) or {}).get('mech')))
+            if in_blocks:
+                f['cost'] = in_blocks
             f['ref'] = {'id': rid}
             # справочник записи (classes, races, feats, backgrounds…): печать раскладывает умения по блокам бланка
             f['source_ref'] = refs.file.get(rid)
             f.update(refs.tables_field(rid))
-            if аура:
-                f['aura'] = аура
-            умения.append(f)
+            if aura:
+                f['aura'] = aura
+            features_.append(f)
         # Стандартные действия бонусным действием (`bonus_actions`): «Рывок (Хитрое действие)»,
         # «Отход (Поступь ветра, 1 ци)» — только в блоке «Бонусное действие», не в «Умения класса».
-        for x, имя, источник in self._бонусные_действия(заменены):
+        for x, name, source in self._bonus_action_rows(superseded):
             act = refs.records.get(x['action']) or {}
-            чьё = [источник] + ([self._затрата(x['spend'])] if x.get('spend') else []) + \
-                ([refs.if_words(x['if'])] if x.get('if') else [])
-            умения.append({'name': '%s (%s)' % (имя, ', '.join(чьё)), 'text': to_html(act.get('text')),
+            features_.append({'name': self._bonus_action_name(x, name, source), 'text': to_html(act.get('text')),
                            'star': False, 'cost': ['bonus'], 'basic': True})
-        return умения
+        return features_
 
-    def _бонусные_действия(self, заменены):
+    def _bonus_action_name(self, x, name, source):
+        """
+        Название умения листа стандартного действия бонусным действием `x` (`bonus_actions`): «Отход (Поступь ветра,
+        1 ци)» — действие, источник, цена и условие. По нему ссылку на ресурс находит «Кто тратит» (`_sheet_spent`).
+        """
+        whose_parts = [source] + ([self._spend(x['spend'])] if x.get('spend') else []) + \
+            ([self.refs.if_words(x['if'])] if x.get('if') else [])
+        return '%s (%s)' % (name, ', '.join(whose_parts))
+
+    def _bonus_action_rows(self, superseded):
         """Стандартные действия бонусным действием (`bonus_actions`) незаменённых умений: (строка
         `bonus_actions`, имя действия «Рывок», источник «Хитрое действие»)."""
-        for rid, x in self.бонусные:
-            if rid not in заменены:
-                yield x, self.refs.short(x['action']).split(' / ')[0], self.refs.title(rid)
+        for rid, x in self.bonus_actions:
+            if rid not in superseded:
+                yield x, self.refs.short(x['action']), self.refs.title(rid)
 
-    def _лист_вещи(self, s, знач):
+    def _sheet_items(self, s, val):
         """Снаряжение листа (`equipment`: вещи листа, по которым шла сборка, или стартовый набор) с отметками «надето»,
         «настроено» и ссылкой на запись,
         настройка предметов (`attunement`), монеты (`coins`, по записи «Монеты»), грузоподъёмность
@@ -411,148 +434,145 @@ class Лист:
         # вещь листа: отметка «надето» (`worn`) — у каждой, «настроено» (`attuned`) — у требующей
         # настройки, ссылка на запись (`ref`) и таблицы записи (`tables`) — у вещи с записью. Сборка по вещам листа
         # (`build(..., items=)`) кладёт в лист их (таблицы — из записей): список вещей — одна истина (шаг 7.9б)
-        if self.в_руках is not None:
+        if self.on_hand is not None:
             # копии: лист не делит словари со списком вызывающего
-            s['equipment'] = [with_tables(x, self.refs) for x in copy.deepcopy(self.в_руках)]
+            s['equipment'] = [with_tables(x, self.refs) for x in copy.deepcopy(self.on_hand)]
         else:
             s['equipment'] = [dict({'name': v['name'] + (' ×%d' % v['count'] if v['count'] != 1 else ''),
-                                    'text': v['text'] or self._о_вещи(v), 'quest': False, 'worn': bool(v.get('worn'))},
+                                    'text': v['text'] or self._item_about(v), 'quest': False, 'worn': bool(v.get('worn'))},
                                    **({'attuned': bool(v.get('attuned'))} if v['id'] and needs_attunement(self.refs.records.get(v['id']) or {}) else {}),
                                    **({'infusion': True} if v.get('копия') else {}),
                                    **({'ref': {'id': v['id']}} if v['id'] else {}),
-                                   **self.refs.tables_field(v['id'])) for v in self.вещи]
-        s['attunement'] = self._настройка()
-        # монеты — по курсу записи «Монеты», от младшей к старшей; не называемая в сдаче
-        # (`in_change: false` — электрум) — только когда она есть
-        s['coins'] = [{'k': c['label'], 'v': self.монеты.get(c['id'], 0)}
-                      for c in self.refs.field(COINS, 'coins')
-                      if c.get('in_change', True) or self.монеты.get(c['id'])]
+                                   **self.refs.tables_field(v['id'])) for v in self.gear_items]
+        s['attunement'] = self._attunement()
+        s['coins'] = sheet_coins(self.coins, self.refs.field(COINS, 'coins'))
         # подпись блока «Снаряжение и ресурсы»: грузоподъёмность, расчёт — в окне
-        s['carry'] = self._грузоподъёмность(знач)
+        s['carry'] = self._carry(val)
 
-    def _лист_заклинания(self, бланк, мод, мб, уровень, ячейки, клинки, заклинания_оружия, броски):
+    def _sheet_spells(self, blank, modifier, pb, level, slots, blades, weapon_spells, rolls):
         """
         Вкладка заклинаний (`spells`): заклинательство, строки оружия, заклинания по уровням,
-        владение снаряжением, легенда бланка (`бланк` — блок `spells` бланка), сколько можно
+        владение снаряжением, легенда бланка (`blank` — блок `spells` бланка), сколько можно
         подготовить; без заклинаний — только оружие и владения. Пометки атаки (`rolls`) — у
-        каждой строки оружия; пометки проверок с владением — у строки «Инструменты». `уровень` — уровень героя
+        каждой строки оружия (пометки проверок с владением — у инструментов списка `tools`, `tool_rows`). `level` — уровень героя
         (`sheet_axis_level`): по нему ячейки карточек и рост заговоров.
         """
-        # строки владения с пометками в скобках — `ownedline.OwnedLines.owned_text`
-        владение = {'title': 'Владение снаряжением',
-                    'items': [{'name': n, 'text': self.owned_text(k)} for n, k in OWNED_LINES]}
-        # пометки проверок с владением (нижняя граница «Надёжного таланта») — у строки инструментов: все с владением
-        if броски['proficient'] and self.владения['tools']:
-            next(x for x in владение['items'] if x['name'] == 'Инструменты')['rolls'] = list(броски['proficient'])
-        if self.колдовство or self.врождённые or self.известные:
+        # строки владения с пометками в скобках — `ownedline.OwnedLines.owned_text`; инструменты — не строкой, а списком
+        # `tools` блока листа (`OwnedLines.tool_rows`)
+        proficiency_block = {'id': OWNED_BLOCK_ID, 'title': OWNED_BLOCK_TITLE,
+                             'items': [{'id': k, 'name': LINE_TITLES[k], 'text': self.owned_text(k)}
+                                       for k in OWNED_LINES]}
+        if self.spellcasting or self.innate or self.known_ones:
             # Порядок — как в бланке: заклинательство, оружие, уровни, прочее, легенда.
             # Только заклинания расы (воин-тифлинг) или выученные выбором умения (заговор
             # «Мистического лучника») — та же вкладка, без ячеек; у выученного выбором без
             # заклинательства класса и особенностей нет и строк «Заклинательства».
-            rows = self._заклинательство(мод, мб)
-            вкладка = {'casting': rows, 'weapons': self._оружие(мод, мб, клинки, заклинания_оружия, броски['row']),
-                       'levels': self._по_уровням(ячейки, мод, уровень, rows), 'extra': [владение],
-                       'legend': бланк.get('legend', '')}
+            rows = self._spellcasting_rows(modifier, pb)
+            tab = {'casting': rows, 'weapons': self._weapons(modifier, pb, blades, weapon_spells, rolls['row']),
+                       'levels': self._by_levels(slots, modifier, level, rows), 'extra': [proficiency_block],
+                       'legend': blank.get('legend', '')}
             # Кто готовит — по классу (PHB, гл. 6: у каждого готовящего класса свой счёт): сколько можно
             # подготовить и как стол назовёт блок неподготовленных (карточки без подготовки ни одним классом);
             # «Подготовлено X / Y» стол и движок считают сами по `prepare` карточек. Ритуал из книги (`spellbook` и
             # `ritual` заклинательства: волшебник) — без подготовки (`unprepared_rituals`, PHB): бой пускает
             # `--from ритуал` мимо неё у карточки этого класса.
-            готовят = [self._prepare_row(rid, sc) for rid, sc in self._preparers()]
-            if готовят:
-                вкладка['prepare'] = готовят
+            prepare_rows = [self._prepare_row(rid, sc) for rid, sc in self._preparers()]
+            if prepare_rows:
+                tab['prepare'] = prepare_rows
         else:
-            вкладка = {'weapons': self._оружие(мод, мб, клинки, заклинания_оружия, броски['row']),
-                       'extra': [владение]}
+            tab = {'weapons': self._weapons(modifier, pb, blades, weapon_spells, rolls['row']),
+                       'extra': [proficiency_block]}
         # преимущество и помеха на атаку («Тактика стаи», солнечный свет) — у каждой строки атаки
-        if броски['attack']:
-            for w in вкладка['weapons']:
+        if rolls['attack']:
+            for w in tab['weapons']:
                 # к своим пометкам строки (тяжёлое оружие Маленького), не вместо них
-                w['rolls'] = list(броски['attack']) + (w.get('rolls') or [])
-        return вкладка
+                w['rolls'] = list(rolls['attack']) + (w.get('rolls') or [])
+        return tab
 
     def _prepare_row(self, rid, sc):
-        """Строка `prepare` листа готовящего класса записи `rid`: {class, max, title, unprepared_rituals?}."""
-        out = {'class': self.record_class(rid), 'max': self._сколько_готовить(rid, sc),
+        """
+        Строка `prepare` листа готовящего класса записи `rid`: {class, max, title — подпись блока неподготовленных,
+        spellbook? — готовит из книги заклинаний, unprepared_rituals?}.
+        """
+        out = {'class': self.record_class(rid), 'max': self._prepare_count(rid, sc),
                'title': 'Книга заклинаний' if sc.get('spellbook') else 'Можно подготовить'}
-        if sc.get('spellbook') and sc.get('ritual'):
-            out['unprepared_rituals'] = True
+        if sc.get('spellbook'):
+            out['spellbook'] = True
+            if sc.get('ritual'):
+                out['unprepared_rituals'] = True
         return out
 
-    def _лист_шапка(self, m):
+    def _sheet_header(self, m):
         """Шапка листа (`meta`): имя и подзаголовок — раса с полом в скобках («Полуорк (Мужчина)», `GENDERS`),
-        классы с уровнями (`recipe.classes_line`), предыстория, мировоззрение."""
-        кто = self.r.get('subrace') or self.r.get('race') or ''
-        пол = GENDERS.get((self.r.get('bio') or {}).get('gender'))
-        if кто and пол:
-            кто = '%s (%s)' % (кто, пол)
-        m['name'] = self.r.get('name') or 'Безымянный'
-        m['subtitle'] = ' · '.join(x for x in (кто, classes_line(self.refs, self.r), self.r.get('background'),
-                                               self.r.get('alignment')) if x)
+        классы с уровнями (`recipe.classes_line`), предыстория, мировоззрение. Строки рецепта — разметкой (почему —
+        `sheet_html`)."""
+        who = self.r.get('subrace') or self.r.get('race') or ''
+        half_pb = GENDERS.get((self.r.get('bio') or {}).get('gender'))
+        if who and half_pb:
+            who = '%s (%s)' % (who, half_pb)
+        m['name'] = to_html(self.r.get('name')) or 'Безымянный'
+        m['subtitle'] = to_html(' · '.join(x for x in (who, classes_line(self.refs, self.r), self.r.get('background'),
+                                                       self.r.get('alignment')) if x))
         m['campaign'] = ''
 
-    def _подпись(self, поле, k):
+    def _caption(self, field, k):
         """Подпись ключа поля `build` из словаря сборки с большой буквы: speed.swim → «Плавание»."""
-        x = self.refs.dictionary()[поле]['keys'][k]['label']
+        x = self.refs.dictionary()[field]['keys'][k]['label']
         return x[0].upper() + x[1:]
 
-    def _плитки(self, поле, значения):
-        """Плитки шапки {«Тёмное зрение»: «60 фт»} (`senses`)."""
-        return {self._подпись(поле, k): self.refs.measure(n, поле, [k]) for k, n in значения.items()}
-
-    def _source_line(self, поле, k, n, rid, условие=(), прибавки=()):
+    def _source_line(self, field, k, n, rid, condition=(), bonuses=()):
         """
-        Строка окна плитки — значение вида `k` поля сборки `поле` из одного источника `rid`: «Лазание 20 фт (Табакси)»;
-        записи, что прибавили к нему (`прибавки`: `speed_bonus_kinds`), — за источником через запятую: «Лазание 30 фт
-        (Табакси, Превосходная мобильность)»; условие и оговорки источника (`условие` — тексты по порядку: условие
-        первым, затем оговорки `_оговорки`) — после них через тире, между собой через запятую: «Полёт 40 фт (Плащ
+        Строка окна плитки — значение вида `k` поля сборки `field` из одного источника `rid`: «Лазание 20 фт (Табакси)»;
+        записи, что прибавили к нему (`bonuses`: `speed_bonus_kinds`), — за источником через запятую: «Лазание 30 фт
+        (Табакси, Превосходная мобильность)»; условие и оговорки источника (`condition` — тексты по порядку: условие
+        первым, затем оговорки `_provisos`) — после них через тире, между собой через запятую: «Полёт 40 фт (Плащ
         летучей мыши — в тусклом свете или темноте, …)», «Тёмное зрение 120 фт (Каменная руна — пока несёт или носит
         предмет с руной)». Источник — заголовком записи, как везде в листе; заголовок, равный подписи плитки (расовая
         черта «Тёмное зрение»), — id: «Тёмное зрение 60 фт (Дварф: Тёмное зрение)». Одна для окна «Скорости»
-        (`_скорости`) и окон чувств (`_sense_hints`).
+        (`_speeds`) и окон чувств (`_sense_hints`).
         """
-        подпись = self._подпись(поле, k)
-        откуда = [r if self.refs.title(r) == подпись else self.refs.title(r) for r in [rid, *прибавки]]
-        условие = ', '.join(x for x in условие if x)
-        return '%s %s (%s%s)' % (подпись, self.refs.measure(n, поле, [k]), ', '.join(откуда),
-                                 ' — %s' % условие if условие else '')
+        caption = self._caption(field, k)
+        origin = [r if self.refs.title(r) == caption else self.refs.title(r) for r in [rid, *bonuses]]
+        condition = ', '.join(x for x in condition if x)
+        return '%s %s (%s%s)' % (caption, self.refs.measure(n, field, [k]), ', '.join(origin),
+                                 ' — %s' % condition if condition else '')
 
-    def _оговорки(self, поле):
+    def _provisos(self, field):
         """
-        Оговорки записей к видам плитки поля `поле` (`build.marks` с `field`: `senses` — «если может слышать» у
+        Оговорки записей к видам плитки поля `field` (`build.marks` с `field`: `senses` — «если может слышать» у
         «Слепого зрения» плута, `speed` — часы полёта «Крылатых сапог»; `ownedline.TILE_MARKS`) —
         {(запись, вид): [оговорки]}; та же оговорка дважды — один раз. Одна для окон чувств и «Скорости».
         """
         out = {}
-        for rid, (kind, k, texts) in self.дано.get('line_marks', []):
-            if kind == поле:
+        for rid, (kind, k, texts) in self.granted.get('line_marks', []):
+            if kind == field:
                 got = out.setdefault((rid, k), [])
                 got += [x for x in texts if x not in got]
         return out
 
     def _sense_hints(self):
         """
-        Окна плиток чувств (`hint`) — у чувства, к которому запись дала оговорку (`_оговорки`: «Слепое зрение» плута —
+        Окна плиток чувств (`hint`) — у чувства, к которому запись дала оговорку (`_provisos`: «Слепое зрение» плута —
         «если может слышать»): все источники чувства с их дальностью (`sense_sources`, у `senses_add` — с прибавкой),
         источник с оговоркой — с ней (`_source_line`). Значение плитки — прежнее, его разбирает зрение токена
         (`dmlib.commands.tokenvision`). Чувство без оговорок — без окна.
-        → {подпись плитки: {'hint': [строки]}}.
+        → {код чувства — `id` плитки: {'hint': [строки]}}.
         """
-        оговорки = self._оговорки('senses')
+        provisos = self._provisos('senses')
         out = {}
         for k, by in self.sense_sources.items():
-            if any((rid, k) in оговорки for rid in by):
-                out[self._подпись('senses', k)] = {'hint': [
-                    self._source_line('senses', k, n, rid, оговорки.get((rid, k), [])) for rid, n in by.items()]}
+            if any((rid, k) in provisos for rid in by):
+                out[k] = {'hint': [
+                    self._source_line('senses', k, n, rid, provisos.get((rid, k), [])) for rid, n in by.items()]}
         return out
 
-    def _скорости(self, штраф):
+    def _speeds(self, penalty):
         """
         Скорости героя — одна функция для плитки «Скорость» и её окна: (ходьба, [строки
         окна]). Ходьба — с прибавками (`speed_bonus`, по условию и уровню своей записи — `speed_if`) и
         штрафом доспеха. В окне все скорости: ходьба, лазание и плавание всегда, полёт и
         копание — если есть. Свой вид — скоростью (`speed` числом, без прибавок к ходьбе, но с прибавкой к виду —
-        `speed_bonus_kinds`, `к_скоростям_видов`: «Лазание 30 фт (Табакси, Превосходная мобильность)»; позднее поверх, у
+        `speed_bonus_kinds`, `speed_bonus_kinds`: «Лазание 30 фт (Табакси, Превосходная мобильность)»; позднее поверх, у
         вещей — наибольшая) или равной ходьбе (`speed` со значением `refs.SPEED_AS_WALK`: «Атлетичный» — лазание) — что
         больше, отдельно от перекрытия чисел:
         строка {'text': «Плавание 30 фт (Тритон)», 'differs': True} — отличается от обычного
@@ -563,376 +583,159 @@ class Лист:
         условию (`speed.if`, `_give_speed`) — ещё строкой с условием: «Полёт 40 фт (Плащ летучей мыши — в
         тусклом свете или темноте, …)», ничего не перекрывает; «равна ходьбе» в ней — ходьба, число — с прибавкой к
         виду; строка с `conditional: True` — в «Передвижение» стола и в числа ответа `dm char` не идёт. Строка
-        источника — `_source_line` (с оговорками записи к своему виду, `_оговорки`: «Полёт 30 фт (Крылатые сапоги — до
+        источника — `_source_line` (с оговорками записи к своему виду, `_provisos`: «Полёт 30 фт (Крылатые сапоги — до
         4 часов …)»; оговорка к ходьбе — строкой ходьбы с источником-записью).
         """
         refs = self.refs
-        ходьба = self.speed.get('walk', 0) + self.к_скорости - штраф + sum(
-            на_уровне(t, self.sheet_axis_level(rid)).get('bonus', 0) for rid, усл, t in self.скорость_если
-            if self._надето_ли(усл))
-        к_видам = self.к_скоростям_видов
-        свои, как_ходьба = {}, []
+        walk = self.speed.get('walk', 0) + self.speed_bonuses - penalty + sum(
+            at_level(t, self.sheet_axis_level(rid)).get('bonus', 0) for rid, cond, t in self.speed_if
+            if self._worn_met(cond))
+        kind_bonuses = self.speed_bonus_kinds
+        own, as_walk = {}, []
         # разновидность перекрывает расу: позднее данное поверх; от магических предметов — наибольшая (две вещи с
         # плаванием числом — большее); скорость по условию («Плащ ската» — капюшон накинут) сюда не идёт: она своей
         # строкой ниже
-        for rid, (k, n) in self.дано.get('speed', []):
+        for rid, (k, n) in self.granted.get('speed', []):
             if k == 'walk':
                 continue
             if n == SPEED_AS_WALK:
-                как_ходьба.append((rid, k))
-            elif not (refs.file.get(rid) == 'magic-items' and n <= свои.get(k, (0, None))[0]):
-                свои[k] = (n, rid)
+                as_walk.append((rid, k))
+            elif not (refs.file.get(rid) == 'magic-items' and n <= own.get(k, (0, None))[0]):
+                own[k] = (n, rid)
         # своя скорость вида числом — с прибавками к виду (`speed_bonus_kinds`); источники прибавок — в строку окна
-        свои = {k: (n + sum(m for m, _r in к_видам.get(k, [])), rid, [r for _m, r in к_видам.get(k, [])])
-                for k, (n, rid) in свои.items()}
+        own = {k: (n + sum(m for m, _r in kind_bonuses.get(k, [])), rid, [r for _m, r in kind_bonuses.get(k, [])])
+                for k, (n, rid) in own.items()}
         # равная ходьбе — наибольшее из ходьбы и своей скорости вида; ходьба уже с прибавкой
-        for rid, k in как_ходьба:
-            if ходьба > свои.get(k, (0, None, []))[0]:
-                свои[k] = (ходьба, rid, [])
+        for rid, k in as_walk:
+            if walk > own.get(k, (0, None, []))[0]:
+                own[k] = (walk, rid, [])
         rule = refs.field(CLIMB_SWIM, 'build.climb_swim', ('foot_cost', 'speeds'))
-        оговорки = self._оговорки('speed')
+        provisos = self._provisos('speed')
         # ходьба — без источника; с оговоркой записи, что её даёт, — строкой источника (первой из помеченных)
-        к_ходьбе = [r for r, (k, _n) in self.дано.get('speed', []) if k == 'walk' and (r, k) in оговорки]
-        строки = [{'text': self._source_line('speed', 'walk', ходьба, к_ходьбе[0],
-                                             [x for r in dict.fromkeys(к_ходьбе) for x in оговорки[(r, 'walk')]])
-                   if к_ходьбе else '%s %s' % (self._подпись('speed', 'walk'), refs.measure(ходьба, 'speed', ['walk']))}]
+        walk_bonuses = [r for r, (k, _n) in self.granted.get('speed', []) if k == 'walk' and (r, k) in provisos]
+        lines = [{'text': self._source_line('speed', 'walk', walk, walk_bonuses[0],
+                                             [x for r in dict.fromkeys(walk_bonuses) for x in provisos[(r, 'walk')]])
+                   if walk_bonuses else '%s %s' % (self._caption('speed', 'walk'), refs.measure(walk, 'speed', ['walk']))}]
         for k in [k for k in speed_kinds(refs.dictionary()['speed']) if k != 'walk']:
-            if k in свои:
-                n, rid, прибавки = свои[k]
-                строки.append({'text': self._source_line('speed', k, n, rid, оговорки.get((rid, k), []), прибавки),
+            if k in own:
+                n, rid, bonuses = own[k]
+                lines.append({'text': self._source_line('speed', k, n, rid, provisos.get((rid, k), []), bonuses),
                                'differs': True})
             elif k in rule['speeds']:
-                share = ('%g' % (ходьба / rule['foot_cost'])).replace('.', ',')
-                строки.append({'text': '%s %s — каждый фут за %d фута ходьбы'
-                                       % (self._подпись('speed', k), refs.measure(share, 'speed', [k]), rule['foot_cost'])})
+                share = ('%g' % (walk / rule['foot_cost'])).replace('.', ',')
+                lines.append({'text': '%s %s — каждый фут за %d фута ходьбы'
+                                       % (self._caption('speed', k), refs.measure(share, 'speed', [k]), rule['foot_cost'])})
         # скорость по условию (`speed.if`) — своей строкой после прочих, ничего не перекрывает и не идёт в «Передвижение»
-        for rid, (k, n, условие) in self.дано.get('speed_shown_if', []):
-            прибавки = [] if n == SPEED_AS_WALK else к_видам.get(k, [])
-            n = ходьба if n == SPEED_AS_WALK else n + sum(m for m, _r in прибавки)
-            строки.append({'text': self._source_line('speed', k, n, rid, [условие, *оговорки.get((rid, k), [])],
-                                                     [r for _m, r in прибавки]),
+        for rid, (k, n, condition) in self.granted.get('speed_shown_if', []):
+            bonuses = [] if n == SPEED_AS_WALK else kind_bonuses.get(k, [])
+            n = walk if n == SPEED_AS_WALK else n + sum(m for m, _r in bonuses)
+            lines.append({'text': self._source_line('speed', k, n, rid, [condition, *provisos.get((rid, k), [])],
+                                                     [r for _m, r in bonuses]),
                            'differs': True, 'conditional': True})
-        return ходьба, строки
+        return walk, lines
 
-    def _окно_характеристики(self, a, подпись, значение, своё):
+    def _ability_window(self, a, caption, value, own_one):
         """
         Окно у строки характеристики (`hint`) — откуда значение, если его дали не только
         рецепт и умения: тома и руководства («+2 — Том понимания, 7 уровень»), надетые вещи
         («19 — Амулет здоровья; без вещей 14»). Иначе — пусто.
         """
         refs = self.refs
-        out = ['%s %+d — %s, %d уровень' % (подпись, n, refs.title(rid), l)
-               for l, rid, aa, n in self.журнал if aa == a and refs.file.get(rid) == 'magic-items']
-        if значение != своё:
-            вещи = [refs.title(r) for r in self.предметы
+        out = ['%s %+d — %s, %d уровень' % (caption, n, refs.title(rid), l)
+               for l, rid, aa, n in self.journal_ if aa == a and refs.file.get(rid) == 'magic-items']
+        if value != own_one:
+            gear_items = [refs.title(r) for r in self.magic_items
                     if a in (refs.build(r).get('asi') or {}) or a in (refs.build(r).get('ability_set') or {})]
-            out.append('%s %d — %s; без вещей %d' % (подпись, значение, ', '.join(вещи), своё))
+            out.append('%s %d — %s; без вещей %d' % (caption, value, ', '.join(gear_items), own_one))
         return out
 
-    def _постоянная_механика(self, заменены, на_время=False):
+    def _standing_mech(self, superseded, temporary=False):
         """
         (id, название, mech) постоянной механики героя: умения, раса и разновидность
         (сопротивление наследия драконов — у разновидности); без умений, которые заменило
         позднее, и без срока — события `until` или длительности `duration`: это действие после использования
         (сопротивление «Ярости» — только пока она идёт, минуту; «Зелье неуязвимости» — минута после того, как выпито, а
         не пока «надето»). Затрата (`cost`) не мешает: иммунитет «Чарующей защиты» постоянен, её реакция — другое
-        (слово игрока). `на_время` — наоборот, только механика со сроком: то, что герой включает («Ярость»). И правила
-        от надетого (`_правила_надетого`: доспех без владения) — после `_кд`. Правило вещи «только надетой»
+        (слово игрока). `temporary` — наоборот, только механика со сроком: то, что герой включает («Ярость»). И правила
+        от надетого (`_worn_rules`: доспех без владения) — после `_ac`. Правило вещи «только надетой»
         (`if.item: worn`: сопротивление «Доспеха уязвимости») — по отметке вещи (`ifform.worn_rules`). Часть-аура
         «союзник и носитель» («Аура отваги») — и у носителя (`auraform.carrier_mech`).
         """
         refs = self.refs
-        расы = [x for x in (self.r.get('race'), self.r.get('subrace')) if x in refs.records]
+        races = [x for x in (self.r.get('race'), self.r.get('subrace')) if x in refs.records]
         # и магические предметы, которые действуют (сопротивление «Кольца тепла»), и правила от надетого
-        for rid in [u[0] for u in self.умения] + расы + self.предметы + self._правила_надетого():
-            if rid in заменены:
+        for rid in [u[0] for u in self.features_] + races + self.magic_items + self._worn_rules():
+            if rid in superseded:
                 continue
             m = carrier_mech((refs.records.get(rid) or {}).get('mech') or {}, refs.build(rid))
-            if rid in self.предметы:
-                m = worn_rules(m, rid in self.надетые)
-            if bool(m.get('until') or m.get('duration')) == на_время:
+            if rid in self.magic_items:
+                m = worn_rules(m, rid in self.worn_ids)
+            if timed(m) == temporary:
                 yield rid, refs.title(rid), m
 
-    def _броски(self, заменены, знач):
-        """
-        Постоянные пометки героя на свои броски (`mech.rolls`) — по месту в листе:
-        {'skill': {навык: [пометка]}, 'save' и 'check': {характеристика: [пометка]}, 'attack',
-        'initiative', 'saves' и 'proficient': [пометка], 'skill_proficient' и 'check_proficient': {навык и характеристика:
-        [пометка]}, 'block': {строка УСТОЙЧИВОСТЬ: [(условие, название)]}, 'check_all': [пометка] — проверки любой
-        характеристики, 'row': [пометка строки оружия]}.
-        Пометка — {'effect', 'text': «условие (название)»}, с условием (`if`) ещё
-        `conditional: True`: стол рисует её пиктограммой с подсказкой, безусловную —
-        закрашенной, условную — контуром. Проверка с навыком (`skill`) — у навыка, с
-        характеристикой — у характеристики и у всех её навыков (`_лист_навыки`), проверки Ловкости — и у плитки
-        «Инициатива» (`_лист_табло`); спасбросок с
-        характеристикой — у её спасброска;
-        атака — у строк атак; инициатива — у плитки «Инициатива» («Дикий инстинкт»).
-        Спасбросок без характеристики — у заголовка блока «Спасброски» («от яда»), проверка
-        без навыка и характеристики — строкой блока «Устойчивость и уязвимости» («для создания
-        подделки») и пометкой в 'check_all' — у плитки «Инициатива» (инициатива — проверка Ловкости, условная — как
-        условная). Нижняя граница проверки (`_граница`) — пометка с `min`; с владением (`if.proficient`, решает
-        сборка) — в 'proficient': у навыков с владением и у инструментов (`_лист_навыки`, `_лист_заклинания`); с
-        владением и навыком или характеристикой — в 'skill_proficient' и 'check_proficient': только у навыков с
-        владением. Компетентность по условию (`EXPERTISE`) — тем же путём, прибавку ей кладёт `_лист_навыки`.
-        Пометки, что ставятся по строке оружия (`ROW_MARK_EFFECTS`, атака с `if.attack_ability`; `_пометка_строки`), —
-        в 'row'. У проверки ещё отмена
-        помехи (`CHECK_MARK_EFFECTS`): «Помехи от тусклого света нет (Аспект зверя: Орёл)» — у навыка.
-        """
-        out = {'skill': {}, 'save': {}, 'check': {}, 'attack': [], 'initiative': [], 'saves': [], 'block': {},
-               'proficient': [], 'skill_proficient': {}, 'check_proficient': {}, 'row': [], 'check_all': []}
-        for rid, имя, m in self._постоянная_механика(заменены):
-            for r in m.get('rolls') or []:
-                бросок = r.get('roll')
-                по_строке = set(r.get('if') or {}) & {'attack_ability', *OWN_ROW_CHECKED}
-                if r.get('whose') == 'self' and (r.get('effect') in ROW_MARK_EFFECTS.get(бросок, ())
-                                                 or бросок == 'attack' and r.get('effect') in MARK_EFFECTS
-                                                 and по_строке):
-                    out['row'].append(self._пометка_строки(r, имя, rid))
-                    continue
-                годные = CHECK_MARK_EFFECTS if бросок == 'check' else MARK_EFFECTS
-                if r.get('whose') != 'self' or r.get('effect') not in годные \
-                        or бросок not in ('attack', 'initiative', 'save', 'check'):
-                    continue
-                условие = unchecked(r.get('if'), PROFICIENT_CHECKED)
-                # «с владением» решает сборка: в тексте — только то, что решает мастер
-                с_владением = бросок == 'check' and (r.get('if') or {}).get('proficient')
-                пометка = {'effect': r['effect'],
-                           'text': '%s (%s)' % (self.refs.if_words(условие), имя) if условие else имя}
-                if r['effect'] == 'no_disadvantage':
-                    пометка['text'] = 'Помехи %s нет (%s)' % (
-                        self.refs.label('rolls', ['cause'], r.get('cause'), field='mech'), пометка['text'])
-                if условие:
-                    пометка['conditional'] = True
-                if r['effect'] in FLOOR_EFFECTS:
-                    пометка['min'] = self._граница(r, знач)
-                if бросок in ('attack', 'initiative'):
-                    out[бросок].append(пометка)
-                elif бросок == 'check' and r.get('skill'):
-                    out['skill_proficient' if с_владением else 'skill'].setdefault(r['skill'], []).append(пометка)
-                elif r.get('ability'):
-                    for a in r['ability']:
-                        out['check_proficient' if с_владением else бросок].setdefault(a, []).append(пометка)
-                elif бросок == 'save':
-                    out['saves'].append(пометка)
-                elif (r.get('if') or {}).get('proficient'):
-                    out['proficient'].append(пометка)
-                else:
-                    out['block'].setdefault('check_' + r['effect'], []).append(
-                        (self.refs.if_words(r['if']) if r.get('if') else 'все', имя))
-                    # проверка любой характеристики — и инициатива (проверка Ловкости): пометкой у плитки
-                    out['check_all'].append(пометка)
-        return out
-
-    def _пометка_строки(self, r, имя, rid):
-        """
-        Пометка, что ставится по строке оружия (`ROW_MARK_EFFECTS`: «Сражение большим оружием», «Безошибочная точность»;
-        атака с `if.attack_ability`: «Доспех без владения») — {'roll', 'effect', 'name', 'text'} и ключи правила для боя
-        (`ROW_MARK_KEYS`). Признаки строки (`ROW_CHECKED`) решает строка — `monk_weapon: True`, `attack_ability`: [коды],
-        `own_row` с id записи-владельца `rid` (`of`), `sheet_weapon_marks._пометки_строки`; прочее условие — бою
-        (`if`: «в свой ход») и в тексте с `conditional`, как у прочих пометок.
-        """
-        условие = unchecked(r.get('if'), ROW_CHECKED)
-        пометка = dict({k: r[k] for k in ROW_MARK_KEYS if r.get(k) is not None},
-                       roll=r['roll'], effect=r['effect'], name=имя,
-                       text='%s (%s)' % (self.refs.if_words(условие), имя) if условие else имя)
-        if (r.get('if') or {}).get('monk_weapon'):
-            пометка['monk_weapon'] = True
-        if (r.get('if') or {}).get('attack_ability'):
-            пометка['attack_ability'] = list(r['if']['attack_ability'])
-        if 'own_row' in (r.get('if') or {}):
-            пометка['own_row'], пометка['of'] = r['if']['own_row'], rid
-        if условие:
-            пометка['if'] = условие
-            пометка['conditional'] = True
-        return пометка
-
-    @staticmethod
-    def _граница(r, знач):
-        """Число нижней границы проверки: `d20_min` — `min` записи, `total_min` — значение характеристики героя."""
-        return r['min'] if r['effect'] == 'd20_min' else знач[r['ability'][0]]
-
-    def _бонусы(self, поле, заменены, мод):
-        """
-        Бонусы ко всем броскам одного вида от постоянной механики героя — [(число, название)]:
-        `save_bonus` ко всем спасброскам («Аура защиты»: модификатор Харизмы, не меньше +1),
-        `check_bonus` ко всем проверкам характеристик («Камень удачи»: +1). Число — модификатор
-        характеристики или число записи и за каждый настроенный предмет («Душа изобретения»).
-        """
-        out = []
-        for rid, имя, _m in self._постоянная_механика(заменены):
-            sb = self.refs.build(rid).get(поле)
-            if sb:
-                out.append((self._бонус(sb, мод, rid), имя))
-        return out
-
-    def _бонус(self, sb, мод, rid):
-        """Число бонуса записи `rid` (`save_bonus`, `check_bonus`) — одно место для чисел листа и ауры
-        союзникам (`_аура`)."""
-        return (self._число(sb, мод, 0, rid) if set(sb) & {'ability', 'base'} else 0) \
-            + sb.get('per_attuned', 0) * self._настройка()['used']
-
-    def _аура(self, rid, мод):
-        """
-        Аура умения (`build.aura`) у строки листа — {'feet': радиус на уровне класса записи,
-        'saveBonus': бонус к спасброскам союзникам, если у записи есть `save_bonus`}; без ауры
-        или ниже первого уровня радиуса — None. Бой движка берёт её в `combat save` союзника.
-        """
-        b = self.refs.build(rid)
-        feet = на_уровне((b.get('aura') or {}).get('levels'), self.sheet_axis_level(rid)).get('feet')
-        if not feet:
-            return None
-        аура = {'feet': feet}
-        if b.get('save_bonus'):
-            аура['saveBonus'] = self._бонус(b['save_bonus'], мод, rid)
-        return аура
-
-    def _спасброски(self, s, подписи, мод, мб, броски, заменены):
+    def _saves(self, s, captions, modifier, pb, rolls, superseded):
         """
         Блок листа «Спасброски»: у строки характеристики — готовое число спасброска (`saveMod`:
-        модификатор, бонус мастерства при владении и бонусы ко всем спасброскам — `_бонусы`);
+        модификатор, бонус мастерства при владении и бонусы ко всем спасброскам — `_bonus_rows`);
         его пометки (`rolls` с `roll: save`) уже в строке. У заголовка блока — преимущество и
         помеха без характеристики (`savesRolls`: «от яда») и окно (`savesHint`): откуда
-        бонусы ко всем («+1 ко всем — Плащ защиты») и что герой может включить (`_можно_включить`): «Можно включить:
+        бонусы ко всем («+1 ко всем — Плащ защиты») и что герой может включить (`_can_include`): «Можно включить:
         преимущество СИЛ — Ярость (бонусное действие)». Бонус постоянной механики с условием (`rolls` `bonus` с `if`: «Стойкая магия» — пока
         концентрируется) в число не идёт — строкой окна: «+2 ко всем — Стойкая магия, пока концентрируется на
         заклинании».
         """
-        бонусы = self._бонусы('save_bonus', заменены, мод)
-        всем = sum(n for n, _имя in бонусы)
-        for a, row in zip(ХАРАКТЕРИСТИКИ, s['abilities']):
-            row['saveMod'] = знак(мод[a] + (мб if a in self.saves else 0) + всем)
-        if броски['saves']:
-            s['savesRolls'] = броски['saves']
-        окно = self._окно_всем(бонусы)
-        окно += ['%s %s — %s, %s' % (знак(r['value']), 'к спасброскам ' + ', '.join(подписи[a] for a in r['ability'])
-                                    if r.get('ability') else 'ко всем', имя, self.refs.if_words(r['if']))
-                 for _rid, имя, m in self._постоянная_механика(заменены) for r in m.get('rolls') or []
+        bonus_rows = self._bonus_rows('save_bonus', superseded, modifier)
+        to_all = sum(n for n, _name in bonus_rows)
+        for a, row in zip(ABILITIES, s['abilities']):
+            row['saveMod'] = signed(modifier[a] + (pb if a in self.saves else 0) + to_all)
+        if rolls['saves']:
+            s['savesRolls'] = rolls['saves']
+        window = self._all_window(bonus_rows)
+        window += ['%s %s — %s, %s' % (signed(r['value']), 'к спасброскам ' + ', '.join(captions[a] for a in r['ability'])
+                                    if r.get('ability') else 'ко всем', name, self.refs.if_words(r['if']))
+                 for _rid, name, m in self._standing_mech(superseded) for r in m.get('rolls') or []
                  if r.get('roll') == 'save' and r.get('whose') == 'self' and r.get('effect') == 'bonus' and r.get('if')]
-        окно += self._можно_включить(заменены, 'save')
-        if окно:
-            s['savesHint'] = окно
+        window += self._can_include(superseded, 'save')
+        if window:
+            s['savesHint'] = window
 
-    def _устойчивость(self, заменены, броски):
+    def _defenses(self, superseded, rolls):
         """
-        Блок «Устойчивость и уязвимости»: постоянная механика героя (`_постоянная_механика`) —
+        Блок «Устойчивость и уязвимости»: постоянная механика героя (`_standing_mech`) —
         сопротивления, иммунитеты, уязвимости; преимущество и помеха на проверки без названной
-        характеристики и навыка (`_броски`, прочие — пиктограммами по месту). Бонус ко всем
-        проверкам характеристик («Камень удачи») — в числах проверок (`_проверка`), спасброски —
+        характеристики и навыка (`_rolls`, прочие — пиктограммами по месту). Бонус ко всем
+        проверкам характеристик («Камень удачи») — в числах проверок (`_check_row`), спасброски —
         блоком «Спасброски». [{'k': 'Сопротивление урону', 'v': 'яд (Дварфийская устойчивость)'},
         …]; несколько умений с одним ключом — через «; », одно условие от нескольких — одной
         записью («яд (Дварфийская устойчивость, Пояс дварфов)»).
         """
         refs = self.refs
-        что = {k: list(v) for k, v in броски['block'].items()}
-        for rid, имя, m in self._постоянная_механика(заменены):
+        what = {k: list(v) for k, v in rolls['block'].items()}
+        for rid, name, m in self._standing_mech(superseded):
             for d in m.get('damage') or []:
                 if d.get('effect') in ('immune', 'resist', 'vulnerable'):
                     t = ', '.join(refs.label('damage', ['types'], x, field='mech') for x in d.get('types') or ['all'])
-                    что.setdefault(d['effect'], []).append(
-                        (t + (' ' + refs.if_words(d['if']) if d.get('if') else ''), имя))
+                    what.setdefault(d['effect'], []).append(
+                        (t + (' ' + refs.if_words(d['if']) if d.get('if') else ''), name))
             for x in m.get('immune') or []:
                 # состояние — без английского названия справочника: «Очарован (Charmed)» → «очарован»
                 t = ('состояние «%s»' % refs.short(x['condition']).lower() if x.get('condition')
                      else x.get('what') or '')
-                что.setdefault('effects', []).append((t + (' ' + refs.if_words(x['if']) if x.get('if') else ''),
-                                                     имя))
-        return [{'k': подпись, 'v': self._по_условиям(что[k])}
-                for k, подпись in УСТОЙЧИВОСТЬ if что.get(k)]
+                what.setdefault('effects', []).append((t + (' ' + refs.if_words(x['if']) if x.get('if') else ''),
+                                                     name))
+        return [{'k': caption, 'v': self._by_conditions(what[k])}
+                for k, caption in DEFENSES if what.get(k)]
 
     @staticmethod
-    def _по_условиям(пары):
+    def _by_conditions(pairs):
         """
         Значение строки блока «Устойчивость и уязвимости» из пар (условие, источник):
         «яд (Дварфийская устойчивость, Пояс дварфов); холод (Кольцо тепла)» — одно условие от
         нескольких источников одной записью, по первому появлению.
         """
-        источники = {}
-        for условие, имя in пары:
-            имена = источники.setdefault(условие, [])
-            if имя not in имена:
-                имена.append(имя)
-        return '; '.join('%s (%s)' % (условие, ', '.join(имена)) for условие, имена in источники.items())
-
-    def _с_костью(self, rid, имя, скобки, мод, мб, аура=None):
-        """
-        Имя умения в листе — одна сборка скобок. Первые скобки — при источнике (`скобки`):
-        откуда умение («Тёмное зрение (дварф)») и выбранное в нём («Стихийный адепт (огонь)»,
-        «Избранный враг (драконы, нежить)»). Вторые — по уровню и значениям, ниже.
-        «Песнь отдыха» → «Песнь отдыха (к8)»: кость умения (`die`) на уровне класса записи (`sheet_axis_level`); пометки по
-        уровню (`marks.levels`) — тоже уровнем записи `rid` (у всех таких пометок в данных источник того же класса).
-        `die.resource` — id ресурсов героя по порядку: кость первого, что есть
-        («Парирование (к8, …)» — кость превосходства мастера, иначе черты «Воинский адепт», иначе
-        стиля); ни одного нет — без кости. За костью через пробел — пометки других записей
-        (`marks`: вид урона, форма, спасбросок от наследия драконов) и радиус ауры (`аура` — из
-        `_аура`: «Аура защиты (10 фт)»); дальше через запятую — затрата (`spend`: «1 кость
-        превосходства») и числа (`mark_value`), за ними СЛ умения со своей костью (`save_dc`):
-        «Оружие дыхания (драконорождённый) (2к6 огонь, конус 15 фт, спасбросок Ловкости, СЛ 13)»;
-        без кости — только с `save_dc.in_feature`: «Пугающее присутствие (СЛ 14)».
-        """
-        b = self.refs.build(rid)
-        if скобки:
-            имя = '%s (%s)' % (имя, ', '.join(скобки))
-        уровень = self.sheet_axis_level(rid)
-        кость = self._кость(rid)
-        # пометка по уровню класса (`marks.levels`): с какого уровня какая
-        по_ур = [на_уровне(t, уровень).get('mark', '') for t in self.пометки_ур.get(rid) or []]
-        # радиус ауры (`aura.levels`): «Аура защиты (10 фт)»
-        # слова к кости — через пробел: «2к10 силовым полем»; затрата и числа — через запятую:
-        # «Парирование (к8, 1 кость превосходства)»
-        радиус = [self.refs.measure(аура['feet'], 'aura', ['levels', 'feet'])] if аура else []
-        урон = self.pact_damage_mark(rid, self.sheet_axis_level())   # «Мистическая кара (+4к8 силовое поле к попаданию оружием)»
-        к_кости = (self.пометки.get(rid) or []) + [x for x in по_ур if x] + ([урон] if урон else []) + радиус
-        пометки = []
-        if b.get('spend'):
-            пометки.append(self._затрата(b['spend']))       # «Шаг тени (2 ци)»
-        for i, mv in enumerate(b.get('mark_value') or []):
-            if (rid, build_path('mark_value', i, 'die_of')) in self.broken_die_of:
-                continue                                    # битый `die_of` — ошибка сборки, пометки нет
-            # кость по уровню класса: своими ступенями (`progression`, форма `build.die`: «Звёздная
-            # форма») или броском умения другой записи (`die_of`: кость боевых искусств «Исцеляющей руки»)
-            if mv.get('dice'):
-                mv = dict(mv, dice=self._die_at_level(mv, уровень))
-            if mv.get('die_of'):
-                mv = dict(mv, dice=self._кость(mv['die_of']))
-            n = self._число(mv, мод, мб, rid)
-            unit = ' %s' % mv['unit'] if mv.get('unit') else ''   # мера числа: «прибавка к прыжку с разбега 4 фт»
-            if not mv.get('dice'):
-                пометки.append('%s %d%s' % (mv['label'], n, unit))
-            elif n:
-                # прибавка к кости со знаком; итог броска с отрицательной не меньше 0
-                пометки.append('%s %s %s %d%s%s' % (mv['label'], mv['dice'], '+' if n > 0 else МИНУС, abs(n), unit,
-                                                    ', не меньше 0' if n < 0 else ''))
-            else:
-                пометки.append('%s %s%s' % (mv['label'], mv['dice'], unit))
-        потолок = self._потолок(b['spend_max'], мод, мб, rid) if b.get('spend_max') else 0
-        if потолок:
-            пометки.append('%s %d' % (b['spend_max']['label'], потолок))    # «Адепт стихий (ци на заклинание до 3)»
-        при_кости = ' '.join(x for x in (кость, ', '.join(к_кости)) if x)
-        части = [', '.join(x for x in [при_кости] + пометки if x)]
-        сл = self._сл_умения(rid, мод, мб)    # у «Боевого превосходства» и ци СЛ — в табло
-        части += ['СЛ %d' % сл] if сл else []
-        части = [x for x in части if x]
-        return '%s (%s)' % (имя, ', '.join(части)) if части else имя
-
-    def _кость(self, rid):
-        """
-        Кость умения (`build.die`) на уровне класса записи `rid` (`sheet_axis_level`) или None: бросок (`dice`: «2к6» —
-        Скрытая атака) или вид кости (`die`: «к8» — Песнь отдыха), ступени — тем же ключом; `die.resource` — вид
-        кости ресурса героя (`resource.die`) на уровне записи — владельца ресурса.
-        """
-        d = self.refs.build(rid).get('die')
-        if d and d.get('resource'):
-            rid, d = self._ресурс_героя(d['resource'])
-        return self._die_at_level(d, self.sheet_axis_level(rid))
-
-    @staticmethod
-    def _die_at_level(d, уровень):
-        """
-        Кость формы `build.die` на уровне класса или None: бросок (`dice`) или вид кости (`die`) верхнего уровня записи,
-        ступени `progression` тем же ключом. Читают кость умения (`_кость`) и пометка числом
-        (`mark_value`: «Звёздная форма»).
-        """
-        key = die_key(d)
-        if key is None:
-            return None
-        return на_уровне(d.get('progression'), уровень).get(key, d[key])
+        sources = {}
+        for condition, name in pairs:
+            names = sources.setdefault(condition, [])
+            if name not in names:
+                names.append(name)
+        return '; '.join('%s (%s)' % (condition, ', '.join(names)) for condition, names in sources.items())

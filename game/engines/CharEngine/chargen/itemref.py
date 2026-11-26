@@ -14,10 +14,10 @@ import re
 
 from .dice import RollError, roll_bounds
 from .gearrow import is_weapon
-from .items import оружие_подходит
-from .common import named_numbers, ключ
+from .items import weapon_fits
+from .common import named_numbers, key
 from .slots import (GEAR_FILES, TOOLS_FILE, _named, base_name, found_resources, kit_contents, magic_build,
-                    kind_label, record_text, stock_flag, вещь_листа, место)
+                    kind_label, record_text, stock_flag, sheet_item, place_of)
 
 
 class ItemRefError(ValueError):
@@ -28,7 +28,7 @@ def _weapon_base(refs, rid, of, base):
     """
     Основа магического оружия для `--of`: у предмета с одной основой (`base_item`: «Солнечный
     клинок» — длинный меч) другой нет; у предмета «на любом мече» (фильтр `magic_weapon.weapons`)
-    — оружие под фильтром (`chargen.items.оружие_подходит`); «на любом оружии» — любое оружие
+    — оружие под фильтром (`chargen.items.weapon_fits`); «на любом оружии» — любое оружие
     справочника снаряжения. Без основы — отказ: строки атаки у такой вещи не будет. Магические
     боеприпасы (`_ammo`: «Боеприпасы, +1», «Стрела убийства») — основа из записей боеприпасов
     (место `ammo`), без неё вещь не встанет наготове.
@@ -47,7 +47,7 @@ def _weapon_base(refs, rid, of, base):
         raise ItemRefError('«%s» — только на «%s», другой основы нет' % (rid, base))
     if not fits(of):
         raise ItemRefError('--of «%s» — не %s: «%s» делается на %s' % (of, kind, rid, on))
-    if not оружие_подходит(refs, of, weapons):
+    if not weapon_fits(refs, of, weapons):
         raise ItemRefError('--of «%s» — «%s» делается на одном из: %s'
                        % (of, rid, ', '.join(_bases(refs, weapons, fits))))
 
@@ -65,7 +65,7 @@ def _armor_base(refs, rid, of, kind):
     fits = _armor_fits(refs)
 
     def allowed(x):
-        return fits(x) and оружие_подходит(refs, x, armors)
+        return fits(x) and weapon_fits(refs, x, armors)
     if not of:
         if kind == 'armor' and not refs.build(rid).get('slot'):
             raise ItemRefError('«%s» — назови основу `--of "<доспех>"`: одно из — %s'
@@ -77,7 +77,7 @@ def _armor_base(refs, rid, of, kind):
                        % (of, ', '.join(x for x in refs.expand('equipment', [of]) if allowed(x))))
     if not fits(of):
         raise ItemRefError('--of «%s» — не доспех: «%s» делается на доспехе' % (of, rid))
-    if not оружие_подходит(refs, of, armors):
+    if not weapon_fits(refs, of, armors):
         raise ItemRefError('--of «%s» — «%s» делается на одном из: %s'
                        % (of, rid, ', '.join(_bases(refs, armors, fits))))
 
@@ -86,14 +86,14 @@ def _weapon_fits(refs, ammo):
     """Годится ли запись снаряжения основой магического оружия: боеприпасы (место `ammo`) у магических боеприпасов,
     иначе оружие (`is_weapon`)."""
     def fits(x):
-        return место(refs, {'name': x}) == 'ammo' if ammo else is_weapon(refs.records.get(x) or {})
+        return place_of(refs, {'name': x}) == 'ammo' if ammo else is_weapon(refs.records.get(x) or {})
     return fits
 
 
 def _armor_fits(refs):
     """Годится ли запись снаряжения основой магического доспеха: доспех (место `armor`) со своим КД (`ac.base`)."""
     def fits(x):
-        return место(refs, {'name': x}) == 'armor' and 'base' in (refs.build(x).get('ac') or {})
+        return place_of(refs, {'name': x}) == 'armor' and 'base' in (refs.build(x).get('ac') or {})
     return fits
 
 
@@ -140,11 +140,12 @@ def default_name(refs, rid, of=None, spell=None):
     return '%s; %s)' % (rid[:-1], of) if rid.endswith(')') else '%s (%s)' % (rid, of)
 
 
-def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None):
+def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None, about_too=False):
     """
     Новая строка снаряжения листа: название `name` («Кинжал ×3» — три), ссылка на запись `rid` с основой `of`,
     запасом при находке `stock` и заклинанием внутри `spell` (книги `books` — `item_spell`) (`item_ref`; отказ —
-    `ItemRefError`), описание — `text` или, без него, текст записи; сюжетная — `quest`. Ссылка
+    `ItemRefError`), описание — `text` или, без него, текст записи; `about_too` — своё, за ним с новой строки
+    текст записи (галка окна «Добавить вещь»); сюжетная — `quest`. Ссылка
     стоит до сложения: она в ключе стопки (`slots.stack_key`). Инструмент (`tools.json`, основы нет) — ссылкой на
     свою запись, как его кладёт стартовый набор. → (строка, описание записи — пусто без `rid`). Её зовёт `new_items`
     — одна на `dm char item --add` и окно «Добавить вещь» конструктора.
@@ -158,7 +159,8 @@ def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, 
         ref, about, tables = {'id': rid}, record_text(refs, rid), []
     else:
         ref, about, tables = item_ref(refs, rid, of, stock, spell, books) if rid else (None, '', [])
-    row = dict({'name': name, 'text': text or about}, **({'quest': True} if quest else {}),
+    words = '%s\n%s' % (text, about) if text and about and about_too else text or about
+    row = dict({'name': name, 'text': words}, **({'quest': True} if quest else {}),
                **({'ref': ref} if ref else {}), **({'tables': tables} if tables else {}))
     return row, about
 
@@ -168,7 +170,7 @@ def kit_command(rid):
     return '`--add "%s" --ref "%s"`' % (rid, rid)
 
 
-def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None):
+def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None, about_too=False):
     """
     Новые строки снаряжения по `new_item` → (строки, описание записи, набор ли). Набор снаряжения (`rid` — запись с
     `build.contents`, `slots.kit_contents`) — не вещь: его вещи, каждая своей строкой со своей записью, числом из
@@ -184,7 +186,7 @@ def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None,
         raise ItemRefError('«%s» — набор снаряжения, а не вещь: своими вещами он ложится по ссылке на запись (%s)'
                            % (stem, kit_command(stem)))
     if not parts:
-        row, about = new_item(refs, name, rid, of, text, quest, stock, spell, books)
+        row, about = new_item(refs, name, rid, of, text, quest, stock, spell, books, about_too)
         return [row], about, False
     # основа — первой: с ней окно «Добавить вещь» зовёт набор по записи и основе (`default_name`), не его названием
     # названо ли — явно у каждого: `0 in (None, False, '')` истинно (0 == False), запас 0 потерялся бы молча
@@ -197,7 +199,7 @@ def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None,
     if stem != rid:
         raise ItemRefError('«%s» — не название набора «%s»: набор кладётся под своим названием (%s), «×N» — сколько '
                            'наборов' % (stem, rid, kit_command(rid)))
-    parts = kit_contents(refs, rid, вещь_листа({'name': name})[1])
+    parts = kit_contents(refs, rid, sheet_item({'name': name})[1])
     return [new_item(refs, _named(x, k), x)[0] for x, k in parts], '', True
 
 
@@ -207,7 +209,7 @@ def _ammo(refs, weapons):
     раскрываются: «Боеприпасы» — стрелы, болты, снаряды, иглы) стоят на месте `ammo`.
     """
     ids = refs.expand('equipment', (weapons or {}).get('ids') or [])
-    return bool(ids) and all(место(refs, {'name': x}) == 'ammo' for x in ids)
+    return bool(ids) and all(place_of(refs, {'name': x}) == 'ammo' for x in ids)
 
 
 def _bases(refs, bases, fits):
@@ -217,7 +219,7 @@ def _bases(refs, bases, fits):
     """
     candidates = refs.expand('equipment', bases['ids']) if bases.get('ids') else \
         [x for x in refs.records if refs.file[x] == 'equipment']
-    return [x for x in candidates if fits(x) and оружие_подходит(refs, x, bases)]
+    return [x for x in candidates if fits(x) and weapon_fits(refs, x, bases)]
 
 
 def item_ref(refs, rid, of, stock=None, spell=None, books=None):
@@ -282,7 +284,7 @@ def spell_options(refs, rid, books=None):
     Заклинания, которые можно записать в вещь `rid` (DMG «Свиток заклинания», TCE «Татуировка заклинания»: одно
     заклинание любого класса, его уровень — уровень вещи `held_spell_level`; заклинание выше или ниже своего уровня
     книги в вещь не пишут), из книг рецепта `books` (`Refs.hidden`; None — всех книг: `dm char item`), по имени
-    (`common.ключ`). Вещь без заклинания внутри — []. Одно правило у проверки `item_spell` и окна «Добавить вещь»
+    (`common.key`). Вещь без заклинания внутри — []. Одно правило у проверки `item_spell` и окна «Добавить вещь»
     (`catalog.texts`).
     """
     level = held_spell_level(refs, rid)
@@ -290,7 +292,7 @@ def spell_options(refs, rid, books=None):
         return []
     return sorted((x for x, rec in refs.records.items()
                    if refs.file.get(x) == 'spells' and int(rec.get('spell_level') or 0) == level
-                   and not (books is not None and refs.hidden(x, books))), key=ключ)
+                   and not (books is not None and refs.hidden(x, books))), key=key)
 
 
 def _held_words(level):
@@ -326,8 +328,8 @@ def item_spell(refs, rid, spell, books=None):
 
 
 def stock_named(said):
-    """Назван ли запас при находке (`--stock`, поле «запас»): не None и не пустая строка; 0 — назван."""
-    return said is not None and str(said).strip() != ''
+    """Назван ли запас при находке (`--stock`, поле «запас»): не None, не пустая строка, не без видов; 0 — назван."""
+    return bool(said) if isinstance(said, dict) else said is not None and str(said).strip() != ''
 
 
 def stock_roll(refs, rid):
@@ -368,7 +370,7 @@ def item_stock(refs, rid, said):
         raise ItemRefError('«%s» — запас задаёт мастер при находке: назови его %s (%s)'
                            % (rid, stock_flag(build), roll))
     if len(found) > 1:
-        return stock_by_kind(rid, found, str(said), roll, (low, high), stock_flag(build))
+        return stock_by_kind(rid, found, said, roll, (low, high), stock_flag(build))
     n = str(said).strip()
     if not n.isdecimal() or not low <= int(n) <= high:
         raise ItemRefError('«%s» — запас «%s» не в пределах броска: %s' % (rid, said, roll))
@@ -378,35 +380,44 @@ def item_stock(refs, rid, said):
 def stock_by_kind(rid, found, said, roll, bounds, flag):
     """
     Запас при находке по видам (`item_stock`: у вещи `rid` несколько ресурсов с меткой `found` — бусины Ожерелья
-    молитвенных чёток): `said` — пары «<вид>=<N>» через запятую (`common.named_numbers`, как `--temp` урона), вид —
-    его имя (`slots.kind_label`) или id ресурса, регистр не важен. → {id ресурса: N} только названных видов: не
-    названный — без строки (бусин этого вида нет). Отказ (`ItemRefError`): не пары (голое число — тоже; как назвать — `flag`),
-    вид не из `found`, вид дважды, N = 0 (вида нет — его не называют), сумма вне пределов броска `bounds` (`roll` —
-    словами).
+    молитвенных чёток): `said` — {вид: N} (страница) или пары «<вид>=<N>» через запятую (`--stock`:
+    `common.named_numbers`, как `--temp` урона), вид — id ресурса или его имя (`slots.kind_label`), регистр не важен. →
+    {id ресурса: N} только названных видов: не названный — без строки (бусин этого вида нет). Отказ (`ItemRefError`): не
+    пары и не целые (голое число — тоже; как назвать — `flag`), вид не из `found`, вид дважды, N = 0 (вида нет — его не
+    называют), сумма вне пределов броска `bounds` (`roll` — словами).
     """
-    kinds = {}
-    for x in found:
-        for key in (x['id'], kind_label(x)):
-            kinds[key.lower()] = x
+    labels = {x['id']: kind_label(x) for x in found}
+    kinds = {key.lower(): k for k, label in labels.items() for key in (k, label)}
     try:
-        pairs = named_numbers(said)
+        pairs = _kind_numbers(said, labels) if isinstance(said, dict) else named_numbers(str(said))
     except ValueError as e:
         raise ItemRefError('«%s» — запас по видам, а не «%s»: назови его %s (%s)' % (rid, e, flag, roll))
     out = {}
     for name, n in pairs:
-        x = kinds.get(name.lower())
-        if x is None:
-            raise ItemRefError('«%s» — вида «%s» у вещи нет (виды: %s)' % (
-                rid, name, ', '.join(kind_label(y) for y in found)))
-        if x['id'] in out:
-            raise ItemRefError('«%s» — вид «%s» назван дважды' % (rid, name))
+        k = kinds.get(name.lower())
+        if k is None:
+            raise ItemRefError('«%s» — вида «%s» у вещи нет (виды: %s)' % (rid, name, ', '.join(labels.values())))
+        if k in out:
+            raise ItemRefError('«%s» — вид «%s» назван дважды' % (rid, labels[k]))
         if not n:
-            raise ItemRefError('«%s» — у вида «%s» запас 0: вид, бусин которого нет, не называют' % (rid, name))
-        out[x['id']] = n
+            raise ItemRefError('«%s» — у вида «%s» запас 0: вид, бусин которого нет, не называют' % (rid, labels[k]))
+        out[k] = n
     if not bounds[0] <= sum(out.values()) <= bounds[1]:
+        words = ', '.join('%s=%d' % (labels[k], n) for k, n in out.items())
         raise ItemRefError('«%s» — запас «%s» не в пределах броска: всего %d, а %s'
-                           % (rid, said, sum(out.values()), roll))
+                           % (rid, words, sum(out.values()), roll))
     return out
+
+
+def _kind_numbers(said, labels):
+    """
+    Запас по видам `said` ({вид: N}) — парами (вид, N), как `named_numbers`; N не целое от 0 — `ValueError` с именем
+    вида (`labels` — {id: имя}).
+    """
+    for name, n in said.items():
+        if type(n) is not int or n < 0:
+            raise ValueError('%s=%s' % (labels.get(name, name), n))
+    return list(said.items())
 
 
 # Флаги движка в отказе набору снаряжения (`new_items`) — словами страницы (`page_text`).

@@ -12,8 +12,8 @@ import copy
 
 from .gearrow import is_weapon
 from .slots import (_named, add_to_stack, attack_groups, item_base, item_resources, item_spell_build,
-                    own_part, record_of, stack_key, take_away, вещь_листа, место,
-                    название)
+                    own_part, record_of, stack_key, take_away, sheet_item, place_of,
+                    title_)
 
 
 def record_ref(refs, x):
@@ -43,16 +43,16 @@ def named_in_sheet(refs, items):
     ушла, сменилось название, надетое сменило название, появилась или ушла запасная копия, сменилось число штук вещи
     со строками ресурса или заклинаниями) — пересчёт; отделить из стопки со своим описанием или звездой — набор тот же.
     """
-    out = {название(x) for x in items if x.get('worn')}
+    out = {title_(x) for x in items if x.get('worn')}
     for g in attack_groups(refs, items):
-        rid, ref = вещь_листа(g['rows'][0])[0], g['rows'][0].get('ref') or {}
+        rid, ref = sheet_item(g['rows'][0])[0], g['rows'][0].get('ref') or {}
         if any(is_weapon(refs.records.get(b) or {}) for b in (rid, item_base(refs, rid, ref.get('of'))) if b):
             out |= {('attack', g['name']), g['first'], ('spare', g['name'], g['spare'] > 0)}
-        count = sum(вещь_листа(x)[1] for x in g['rows'])
+        count = sum(sheet_item(x)[1] for x in g['rows'])
         if item_resources(refs, rid):
             # запас — по копиям, не по строкам: отделить копию из стопки — набор тот же
             stocks = tuple(sorted(tuple(sorted(((x.get('ref') or {}).get('stock') or {}).items()))
-                                  for x in g['rows'] for _ in range(вещь_листа(x)[1])))
+                                  for x in g['rows'] for _ in range(sheet_item(x)[1])))
             out.add(('charges', g['name'], g['first'], count, stocks))
         if item_spell_build(refs, rid):
             out.add(('spells', g['name'], g['first'], count))
@@ -130,7 +130,7 @@ def _take(refs, items, rows, k):
     for x in sorted(rows, key=lambda x: bool(x.get('worn'))):
         if k <= 0:
             break
-        m = min(k, вещь_листа(x)[1])
+        m = min(k, sheet_item(x)[1])
         items = take_away(refs, items, x['name'], m)[0]
         k -= m
     return items
@@ -139,12 +139,12 @@ def _take(refs, items, rows, k):
 def _give(refs, items, row, k):
     """
     `k` штук вещи строки нового набора `row` в список `items` правилом стопки (`slots.add_to_stack`). Надетая в наборе
-    (доспех, щит) ложится надетой, только если её место (`slots.место`) в списке свободно. → новый список.
+    (доспех, щит) ложится надетой, только если её место (`slots.place_of`) в списке свободно. → новый список.
     """
-    place = место(refs, row)
-    worn = bool(row.get('worn')) and not any(x.get('worn') and место(refs, x) == place for x in items)
+    place = place_of(refs, row)
+    worn = bool(row.get('worn')) and not any(x.get('worn') and place_of(refs, x) == place for x in items)
     row = list_row(row)
-    return add_to_stack(refs, items, dict(row, name=_named(название(row), k), worn=worn))[0]
+    return add_to_stack(refs, items, dict(row, name=_named(title_(row), k), worn=worn))[0]
 
 
 def list_row(x):
@@ -208,7 +208,7 @@ def _groups(refs, rows, near):
 
 def _n(rows):
     """Сколько штук в строках (сумма «×N»)."""
-    return sum(вещь_листа(x)[1] for x in rows)
+    return sum(sheet_item(x)[1] for x in rows)
 
 
 def _shown(x):
@@ -235,20 +235,20 @@ def _kin(refs, a, was, b, now):
 def _marks(was, now, name, old_name):
     """
     Надето/снято, настроено/настройка снята: одна строка с обеих сторон — её отметки (переименование и пометка места —
-    не «снято + надето»); несколько — по названиям без «×N» (`slots.название`; число в стопке — не другая строка),
+    не «снято + надето»); несколько — по названиям без «×N» (`slots.title_`; число в стопке — не другая строка),
     старые — под новым именем вещи `name`.
     """
     lines = []
     for mark, on, off in (('worn', 'надето: %s', 'снято: %s'), ('attuned', 'настроено: %s', 'настройка снята: %s')):
         if len(was) == 1 and len(now) == 1:
             if bool(was[0].get(mark)) != bool(now[0].get(mark)):
-                lines.append((on if now[0].get(mark) else off) % название(now[0]))
+                lines.append((on if now[0].get(mark) else off) % title_(now[0]))
             continue
 
         def renamed(x):
-            return name + название(x)[len(old_name):] if название(x).startswith(old_name) else название(x)
+            return name + title_(x)[len(old_name):] if title_(x).startswith(old_name) else title_(x)
         before = [renamed(x) for x in was if x.get(mark)]
-        after = [название(x) for x in now if x.get(mark)]
+        after = [title_(x) for x in now if x.get(mark)]
         lines += [on % x for x in after if x not in before] + [off % x for x in before if x not in after]
     return lines
 
@@ -280,8 +280,8 @@ def _own_row(was, now, name):
     со своим описанием, или вернувшийся в неё) — она; иначе вещь `name`.
     """
     for rows in (now, was):
-        if len(rows) == 1 and название(rows[0]) != name:
-            return название(rows[0])
+        if len(rows) == 1 and title_(rows[0]) != name:
+            return title_(rows[0])
     return name
 
 
@@ -332,9 +332,9 @@ class _Moves:
             if _n(side) - _n(other) - self.taken[p][0 if out else 1] < _n(rows):
                 continue
             used = self.used[p][0 if out else 1]
-            names = {название(x) for x in other}
-            donor = next((x for x in side if not any(x is u for u in used) and название(x) not in names
-                          and вещь_листа(x)[1] == _n(rows)), None)
+            names = {title_(x) for x in other}
+            donor = next((x for x in side if not any(x is u for u in used) and title_(x) not in names
+                          and sheet_item(x)[1] == _n(rows)), None)
             donors = [donor] if donor else []
             used += donors
             self.taken[p][0 if out else 1] += _n(rows)
@@ -384,12 +384,12 @@ def diff_lines(refs, old, new):
     return lines
 
 
-def with_tables(вещь, refs):
+def with_tables(gear_item, refs):
     """
     Вещь листа с таблицами своей записи (`ref`): правка справочника доходит до листа. Вещь без ссылки
     и со ссылкой на запись, которой уже нет, — как есть.
     """
-    rid = (вещь.get('ref') or {}).get('id')
+    rid = (gear_item.get('ref') or {}).get('id')
     if not rid or rid not in refs.records:
-        return вещь
-    return dict({k: v for k, v in вещь.items() if k != 'tables'}, **refs.tables_field(rid))
+        return gear_item
+    return dict({k: v for k, v in gear_item.items() if k != 'tables'}, **refs.tables_field(rid))

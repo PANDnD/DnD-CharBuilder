@@ -6,12 +6,13 @@
 заряд (`magic_weapon.charge_throw.spend`), кости при попадании за заряд (`magic_weapon.on_hit[].spend`; кости за
 каждую единицу цены — `dice` цены, `spend_dice`; у варианта умения и вещи — тоже: «Кольцо тарана», 2к10 за заряд); свой
 счётчик свойства (`spells[].resource`, `options[].resource` вещи) — ценой в единицу его (`resource_price`). Модуль только
-читает цену: ресурсов героя не знает, единицу цены подаёт лист (`SheetResources._единица`), остаток — бой. Читают лист
-(`SheetResources._затрата`: пометка у названия умения, бонусные действия, добавочные атаки, «Наложение» способа, «Кто тратит» —
+читает цену: ресурсов героя не знает, единицу цены подаёт лист (`SheetResources._unit`), остаток — бой. Читают лист
+(`SheetResources._spend`: пометка у названия умения, бонусные действия, добавочные атаки, «Наложение» способа, «Кто тратит» —
 `sheet_spent`) и бой движка (`dmlib.sheetfight` — счёт применения, `dmlib.spendcheck` — места цены).
 """
 from .dice import add_dice
-from .refs import build_items, costs
+from .refs import costs
+from .refbuild import build_items
 
 # Значения формы цены (`build.spend`): цена по уровню заклинания (`amount`) и вилка без потолка (`max`).
 SPELL_LEVEL = 'spell_level'
@@ -121,7 +122,7 @@ def option_price(option):
     """
     Цена варианта `option` (`build.options[]`): его `spend`, иначе единица своего счётчика (`resource`,
     `resource_price`: «Посох грома и молнии», «Удар молнии» — раз до рассвета); ни того, ни другого — None. Читают
-    счёт применения (`bill`), трата записи (`spends`), «Кто тратит» вещи (`sheet_spent._траты_вещей`).
+    счёт применения (`bill`), трата записи (`spends`), «Кто тратит» вещи (`sheet_spent._item_spends`).
     """
     if option.get(SPEND_KEY):
         return option[SPEND_KEY]
@@ -237,7 +238,7 @@ def hit_prices(build):
     Части костей при попадании магического оружия с ценой (`magic_weapon.on_hit[]` со `spend`: «Посох иссушения» —
     +2к10 некротической энергией за 1 заряд, «Посох ударов» — 1к6 силовым полем за каждый заряд, 1–3): [часть].
     Тратит их `combat use --with <вещь>` после попадания (`fight_costs._resource_bill`, путь с ценой), строка «Кто
-    тратит» — «<вещь>: при попадании» (`sheet_spent._траты_вещей`), пункт `on_attack` называет цену.
+    тратит» — «<вещь>: при попадании» (`sheet_spent._item_spends`), пункт `on_attack` называет цену.
     """
     return [x for x in (build.get('magic_weapon') or {}).get('on_hit') or [] if isinstance(x.get(SPEND_KEY), dict)]
 

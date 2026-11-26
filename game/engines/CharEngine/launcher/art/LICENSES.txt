@@ -1,6 +1,7 @@
-Иконки кнопок (icon_*.png) перекрашены из открытых наборов.
+Иконки кнопок (icon_*.png) перекрашены из открытого набора; стрелка списка (icon_caret.png) нарисована
+скриптом проекта.
 
-Tabler Icons — play, stop, levelup, folder, zip, settings
+Tabler Icons — play, stop, levelup, settings; update — контур download, перерисованный скриптом проекта
 https://tabler.io/icons
 
 MIT License
@@ -24,7 +25,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-Simple Icons — github (CC0 1.0, общественное достояние)
-https://simpleicons.org
-Значок GitHub — товарный знак GitHub, Inc.; здесь он только обозначает кнопку обновления из GitHub.

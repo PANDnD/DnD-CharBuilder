@@ -7,12 +7,16 @@
 записей (`info.item`).
 Страница ничего не считает: число «×N» строки и подсказки — отсюда.
 """
+import re
+
 from chargen import build_without_stale, equip, info
 from chargen.inventory import follow_kit, record_ref
 from chargen.itemref import ItemRefError, default_name, nearest_records, new_items, page_text
-from chargen.sheet_html import from_html, name_fault
-from chargen.slots import (StackError, _named, add_to_stack, item_base, название, own_part, stack_count,
-                          take_away, вещь_листа)
+from chargen.recipeform import recipe_field
+from chargen.refs import COINS
+from chargen.sheet_html import from_html, name_fault, to_html
+from chargen.slots import (StackError, _named, add_to_stack, item_base, title_, own_text, stack_count,
+                          take_away, sheet_item)
 
 
 class ItemsError(ValueError):
@@ -60,16 +64,16 @@ def follow(r, items, was, recipe, result):
 
 def tips(r, items):
     """
-    Подсказки строк списка [{short, tip, count}] по порядку: запись (`record_ref`) — плашка и подсказка `info.item`;
-    своё описание (не текст записи, `slots.own_part`) — первым абзацем, подсказка записи — после («Священный
+    Подсказки строк списка [{short, line, tip}] по порядку: запись (`record_ref`) — плашка и подсказка `info.item`;
+    своё описание (не текст записи, `slots.own_text`) — первым абзацем, подсказка записи — после («Священный
     символ» Прислужника); без записи — своё описание. Вещь на основе (`ref.of`: «Доспех моряка» на кольчуге; без него —
     основа в записи — `slots.item_base`: «Щит, +1») — плашка
     основы (урон, КД), за ней плашка записи («КД 16 · КД +1»), и подсказка основы последним абзацем: «Основа —
     Кольчуга: …»; основа доспеха без недостатков (`armor_no_drawbacks`: «Мифрильный доспех») — без требования Силы и
     помехи Скрытности (`info.item`). Заклинание в свитке или татуировке (`ref.spell`) — абзацем перед подсказкой
     записи: «Заклинание — Огненный шар: 3 круг, воплощение: …» (`info.brief` целиком: подсказка страницы не режется,
-    длинная прокручивается). `count` — «×N» строки. Своё описание —
-    текстом (`sheet_html.from_html`): в листе оно разметкой.
+    длинная прокручивается). `line` — вещь словами (`info.line` с основой: «1к8 рубящий · универсальное (1к10)» — строка
+    окна «Экипировка»; без записи — пусто). Своё описание — текстом (`sheet_html.from_html`): в листе оно разметкой.
     """
     out = []
     for x in items:
@@ -79,19 +83,55 @@ def tips(r, items):
         base = (info.item(r, of, no_drawbacks=bool(r.build(ref["id"]).get("armor_no_drawbacks")))
                 if of in r.records else {"short": "", "tip": ""})
         spell = (x.get("ref") or {}).get("spell")
-        parts = (from_html(own_part(r, x)[0]), spell and "Заклинание — %s: %s" % (spell, info.brief(r, spell, None)),
+        parts = (from_html(own_text(r, x)), spell and "Заклинание — %s: %s" % (spell, info.brief(r, spell, None)),
                  about["tip"], base["tip"] and "Основа — %s: %s" % (of, base["tip"]))
         out.append({"short": " · ".join(s for s in (base["short"], about["short"]) if s),
-                    "tip": "\n\n".join(t for t in parts if t), "count": вещь_листа(x)[1]})
+                    "line": info.line(r, ref["id"], of) if ref else "",
+                    "tip": "\n\n".join(t for t in parts if t)})
     return out
 
 
+def page_rows(r, items, board_rows):
+    """
+    Строки списка `items` для показа страницей (`itemRows`), по порядку: `board_rows` (`equip.item_rows`: название,
+    место, «надето», счёт, настройка), сюжетная ли (`quest`, ★ листа) и подсказки (`tips`). Только показ: в список и в
+    лист они не идут.
+    """
+    return [dict(row, quest=bool(x.get("quest")), **about)
+            for x, row, about in zip(items, board_rows, tips(r, items))]
+
+
 def _remove(r, items, body):
+    """Убрать из строки `name` `count` штук (`slots.stack_count`) или всю строку (`all`) — `slots.take_away`."""
+    count = None if body.get("all") else stack_count(body.get("count"))
+    return {"items": take_away(r, items, body.get("name"), count)[0]}
+
+
+def _number(value, what, whole=False):
+    """Число поля своей вещи строкой листа («1,5»): пусто и ноль — пусто; не число — `ItemsError` с `what`."""
+    said = str(value if value is not None else "").strip().replace(",", ".")
+    if not said:
+        return ""
+    if not re.fullmatch(r"\d+" if whole else r"\d+(\.\d+)?|\.\d+", said, re.ASCII):
+        raise ItemsError("%s — %s, а не «%s»" % (what, "целое число" if whole else "число", value))
+    whole_part, _dot, part = said.partition(".")
+    out = (whole_part.lstrip("0") or "0") + ("," + part.rstrip("0")).rstrip(",")
+    return "" if out == "0" else out
+
+
+def _own_words(r, body):
     """
-    Убрать из строки `name` одну вещь, `count` штук или все (`count: "все"`) — `slots.take_away`; сколько —
-    `slots.stack_count`, то же правило, что у `dm char item --count`.
+    Описание новой вещи разметкой листа: своё (`text`); у вещи без записи (`ref`) последней строкой — цена (`price`
+    монетами `coin`, id записи «Монеты») и вес (`weight`, фунты), как у записей: «5 зм, 2 фнт.». Нет ничего — None.
     """
-    return {"items": take_away(r, items, body.get("name"), stack_count(body.get("count")))[0]}
+    lines = [str(body.get("text") or "").strip()]
+    if not body.get("ref"):
+        price, weight = _number(body.get("price"), "стоимость", True), _number(body.get("weight"), "вес")
+        coin = next((c["label"].lower() for c in r.field(COINS, "coins") if c["id"] == body.get("coin")), None)
+        if price and not coin:
+            raise ItemsError("нет такой монеты: %s" % body.get("coin"))
+        lines.append(", ".join(x for x in (price and "%s %s" % (price, coin), weight and "%s фнт." % weight) if x))
+    return to_html("\n".join(x for x in lines if x)) or None
 
 
 def _add(r, items, body):
@@ -99,17 +139,17 @@ def _add(r, items, body):
     Положить вещь (окно «Добавить вещь»): `ref` — запись (основа `of`, как `dm char item --add --ref … --of …`),
     название — `name` (своё: «Топор дедушки») или, пусто, по записи, основе и заклинанию (`itemref.default_name`:
     «Секира +1», «Свиток заклинания (Огненный шар)»);
-    `count` — сколько (`slots.stack_count`; «все» — отказ: добавляют числом; «×N» в названии — сколько, вместе с
-    `count` — отказ, как у `dm char item --remove`); основа без записи — отказ; `stock` — запас, который мастер задал
-    при находке (поле «запас», как `--stock`: `itemref.item_stock`, отказ — словами страницы); `spell` — заклинание
-    в свитке или татуировке (как `--spell`: `itemref.item_spell` по книгам рецепта `recipe`, без рецепта — отказ). Строки —
+    `count` — сколько (`slots.stack_count`; «×N» в названии — сколько, вместе с `count` — отказ, как у `dm char item
+    --remove`); основа без записи — отказ; `stock` — запас, который мастер задал при находке (поле «запас»: число, по
+    видам — {id ресурса: число}; `itemref.item_stock`, отказ — словами страницы); `spell` — заклинание в свитке или
+    татуировке (как `--spell`: `itemref.item_spell` по книгам рецепта `recipe`, без рецепта — отказ). Строки —
     `itemref.new_items` (набор снаряжения — его вещами), в список — правилом стопки `slots.add_to_stack`: такая же
-    складывается в «×N». Своя вещь без
+    складывается в «×N». Описание — `text` (`_own_words`: у своей вещи — с ценой `price`/`coin` и весом `weight`), без него
+    — записи; `about` (галка «добавить основное», без поля — да) — за своим ещё и описание записи; `quest` — сюжетная (★).
+    `added` — что положено, названием со счётом («Свиток заклинания (Полёт) ×2»). Своя вещь без
     записи — ещё `hint`: близкие записи (`itemref.nearest_records`, «Стрелы ×20» — «Стрелы (20)»), пусто — нет таких.
     """
     count = stack_count(body.get("count"))
-    if count is None:
-        raise ItemsError("«все» — только у «убрать»: сколько положить — числом")
     name = str(body.get("name") or "").strip() or (
         default_name(r, body["ref"], body.get("of"), body.get("spell")) if body.get("ref") else "")
     if not name:
@@ -118,15 +158,16 @@ def _add(r, items, body):
         raise ItemsError(name_fault(name) + ", пояснение — в описании")
     if body.get("of") and not body.get("ref"):
         raise ItemsError("основа «%s» — без записи: назови запись (ref), у которой она основа" % body["of"])
-    if название({"name": name}) != name:
+    if title_({"name": name}) != name:
         if body.get("count") is not None:
-            raise ItemsError("«×%d» в названии и count — назови сколько одним" % вещь_листа({"name": name})[1])
-    books = (_recipe(body, "заклинание вещи").get("books") or []) if body.get("spell") else None
-    rows, _about, _kit = new_items(r, _named(name, count), body.get("ref"), body.get("of"), stock=body.get("stock"),
-                                   spell=body.get("spell"), books=books)
+            raise ItemsError("«×%d» в названии и count — назови сколько одним" % sheet_item({"name": name})[1])
+    books = (recipe_field(_recipe(body, "заклинание вещи"), "books") or []) if body.get("spell") else None
+    rows, _about, _kit = new_items(r, _named(name, count), body.get("ref"), body.get("of"), text=_own_words(r, body),
+                                   quest=bool(body.get("quest")), stock=body.get("stock"), spell=body.get("spell"),
+                                   books=books, about_too=body.get("about") is not False)
     for row in rows:
         items = add_to_stack(r, items, row)[0]
-    out = {"items": items}
+    out = {"items": items, "added": _named(name, count)}
     if not body.get("ref"):
         out["hint"] = nearest_records(r, name)
     return out

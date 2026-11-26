@@ -4,11 +4,11 @@
 """
 from .gearrow import needs_attunement
 from .sheet_html import to_html
-from .slots import _named, add_to_stack, kit_contents, record_of, record_text, название
+from .slots import _named, add_to_stack, kit_contents, record_of, record_text, title_
 
 
-# Часть пути выбора стартового снаряжения: `<запись>#equipment/<строка>[/options/k][/choices/i]` (`снаряжение`); по
-# ней повышение уровня запирает выбор снаряжения и без ответа (`levelup`).
+# Часть пути выбора стартового снаряжения: `<запись>#equipment/<строка>[/options/k][/choices/i]` (`starting_kit`); поле
+# `equipment` выбора — по ней (`choices._origin`).
 STARTING_EQUIPMENT = '#equipment/'
 
 
@@ -22,54 +22,58 @@ def _kit_row(v):
 
 
 class SourceKit:
-    def умение(self, rid, имя=None, откуда=None):
+    def feature(self, rid, name=None, origin=None):
         """
-        Умение в список; `откуда` — чьё оно, первым в скобках: «Тёмное зрение (дварф)». Уровень,
+        Умение в список; `origin` — чьё оно, первым в скобках: «Тёмное зрение (дварф)». Уровень,
         на котором получено, — для требований выборов прежних уровней (договор колдуна).
         """
         rec = self.refs.get(rid)
-        self.умения.append([rid, имя or rec.get('title') or rid, rec.get('text') or '',
-                            [откуда] if откуда else [], self.ур])
+        self.features_.append([rid, name or rec.get('title') or rid, rec.get('text') or '',
+                            [origin] if origin else [], self.lvl])
 
-    def снаряжение(self, rid):
+    def starting_kit(self, rid):
         for i, c in enumerate(self.refs.build(rid).get('equipment') or []):
-            self.состав(c, '%s%s%d' % (rid, STARTING_EQUIPMENT, i))
+            self.contents(c, '%s%s%d' % (rid, STARTING_EQUIPMENT, i))
 
-    def состав(self, c, путь):
+    def contents(self, c, path):
         """
         Состав строки снаряжения (`build.contents`) — в вещи и монеты: вариант из `options`
         (с `optional` — по желанию), записи с количеством, вещи без записи, выборы. `same_as` —
         то, что выбрано в другом выборе записи; выбрано там не из этого списка (гильдейский
-        купец взял язык, а не ремесленный инструмент) — этот выбор задаётся сам. Вещи — с путём выбора, который их
-        дал (`путь` строки или варианта, `путь/choices/i` выбора): доли набора (`kit_shares`).
+        купец взял язык, а не ремесленный инструмент) — этот выбор задаётся сам. Выбор внутри варианта — с `via`
+        варианта. Вещи — с путём выбора, который их
+        дал (`path` строки или варианта, `путь/choices/i` выбора): доли набора (`kit_shares`).
         """
         if c.get('options'):
-            for k in self.выбор_варианта(путь, c):
-                self.состав(c['options'][k], '%s/options/%d' % (путь, k))
+            chosen = self.option_choice(path, c)
+            self.via.append(path)
+            for k in chosen:
+                self.contents(c['options'][k], '%s/options/%d' % (path, k))
+            self.via.pop()
         for ref in ('equipment', 'tools'):
             for rid, n in (c.get(ref) or {}).items():
-                self._вещь(rid, ref, n, путь)
+                self._item(rid, ref, n, path)
         # свободная вещь набора («Карта города»): текст записи — в набор разметкой листа, одной у листа и у долей набора
         for it in c.get('items') or []:
             self._to_kit({'id': None, 'ref': None, 'name': it['name'], 'count': it.get('count', 1),
-                          'text': to_html(it.get('text'))}, путь)
+                          'text': to_html(it.get('text'))}, path)
         for a, n in (c.get('coins') or {}).items():
-            self.монеты[a] = self.монеты.get(a, 0) + n
-        ключи = self._ключи_выбора()
+            self.coins[a] = self.coins.get(a, 0) + n
+        keys_ = self._choice_keys()
         for i, ch in enumerate(c.get('choices') or []):
-            k = next((k for k in ch if k in ключи), None)
+            k = next((k for k in ch if k in keys_), None)
             if ch.get('same_as'):
                 # Тот же выбор, что уже сделан в этой записи: второй раз не спрашивается.
-                было = self.выборы.get('%s#%s' % (путь.split('#')[0], ch['same_as']))
-                if было is None or set(было) & set(self.refs.expand(ключи[k], ch[k])):
-                    for x in было or []:
-                        self._вещь(x, ключи[k], 1, '%s/choices/%d' % (путь, i))
+                before = self.choices.get('%s#%s' % (path.split('#')[0], ch['same_as']))
+                if before is None or set(before) & set(self.refs.expand(keys_[k], ch[k])):
+                    for x in before or []:
+                        self._item(x, keys_[k], 1, '%s/choices/%d' % (path, i))
                     continue
-            значение = self.выбор('%s/choices/%d' % (путь, i), ch)
-            for x in значение or []:
-                self._вещь(x, ключи[k], 1, '%s/choices/%d' % (путь, i))
+            value = self.choice('%s/choices/%d' % (path, i), ch)
+            for x in value or []:
+                self._item(x, keys_[k], 1, '%s/choices/%d' % (path, i))
 
-    def _вещь(self, rid, ref, n, path):
+    def _item(self, rid, ref, n, path):
         """
         Вещь записи `rid` (справочник `ref`: снаряжение, инструменты) — `n` штук в стартовый набор (`_to_kit`) от выбора
         `path`. Набор снаряжения (`slots.kit_contents`: «Набор путешественника») — не вещь: в набор ложатся его вещи,
@@ -77,7 +81,7 @@ class SourceKit:
         """
         parts = kit_contents(self.refs, rid, n)
         for x, k in parts:
-            self._вещь(x, self.refs.file[x], k, path)
+            self._item(x, self.refs.file[x], k, path)
         if not parts:
             self._to_kit({'id': rid, 'ref': ref, 'name': rid, 'count': n, 'text': ''}, path)
 
@@ -110,16 +114,16 @@ class SourceKit:
         rid = row['id'] or record_of(self.refs, {'name': row['name']})
         if rid != row['id']:
             row = dict(row, id=rid, ref=self.refs.file[rid])
-        probes = [_kit_row(v) for v in self.вещи]
+        probes = [_kit_row(v) for v in self.gear_items]
         rows, _name, _moved = add_to_stack(self.refs, probes, _kit_row(row))
         if len(rows) == len(probes):
             # легла в стопку: строка, которую правило поменяло
             i = next(i for i, (a, b) in enumerate(zip(probes, rows)) if a != b)
-            self.вещи[i]['count'] += row['count']
-            got, v = rows[i], self.вещи[i]
+            self.gear_items[i]['count'] += row['count']
+            got, v = rows[i], self.gear_items[i]
         else:
-            got, v = rows[-1], dict(row, name=название(rows[-1]))
-            self.вещи.append(v)
+            got, v = rows[-1], dict(row, name=title_(rows[-1]))
+            self.gear_items.append(v)
         rid = (got.get('ref') or {}).get('id')
         if rid and not v['id']:
             v.update(id=rid, ref=self.refs.file.get(rid))

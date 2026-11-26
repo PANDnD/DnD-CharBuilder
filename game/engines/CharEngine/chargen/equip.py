@@ -10,14 +10,12 @@
 """
 import collections
 import copy
-import re
 
 from .build import build
 from .gearrow import needs_attunement
-from .sheet import AC_TILE
-from .slots import (StackError, _row, back_to_stack, base_name, counted_attuned, held_hands, refused_attuned,
-                    take_one, take_to_wear, вещь_листа, лишняя_настройка, место, название, руки, с_отметками)
-from .update import _отметить
+from .slots import (StackError, _row, attuned_of, back_to_stack, base_name, counted_attuned, held_hands, refused_attuned,
+                    take_one, take_to_wear, sheet_item, over_attunement, place_of, title_, worn_marked)
+from .update import _mark_worn
 
 
 class EquipError(StackError):
@@ -59,10 +57,10 @@ def attunable(refs, x):
 def attune_refusal(refs, items, name, on, limit, refused=()):
     """
     Почему вещь `name` не настроить (DMG «Настройка») — до правки: запись настройки не требует (или вещи без
-    записи); настроено станет больше предела `limit` или две копии одного предмета (`slots.лишняя_настройка`).
+    записи); настроено станет больше предела `limit` или две копии одного предмета (`slots.over_attunement`).
     Настроенные считаются правилом сборки (`slots.counted_attuned`): вещь из `refused` (на неё герою не настроиться,
     `slots.refused_attuned` сборки) предел не занимает. Снять настройку можно всегда. Условие предмета (класс, раса,
-    мировоззрение) — сборка (`items._условие_настройки`). → причина или None.
+    мировоззрение) — сборка (`items._attune_condition`). → причина или None.
     """
     if not on:
         return None
@@ -70,7 +68,7 @@ def attune_refusal(refs, items, name, on, limit, refused=()):
     if not attunable(refs, x):
         return '«%s» настройки не требует' % name
     after = counted_attuned([dict(e, attuned=True) if e is x else e for e in items], refused)
-    problems = лишняя_настройка(after, limit)
+    problems = over_attunement(after, limit)
     return 'так не настроиться: %s' % '; '.join(problems) if problems else None
 
 
@@ -109,10 +107,10 @@ APPLY_OPS = {'wear': _apply_wear, 'attune': _apply_attune}
 def marked(items, result):
     """
     Вещи с отметками «надето»: у списка без них ни у одной вещи (лист до отметок, новый герой) — те, что надела сборка
-    `result` (`build()['worn']`: лучший доспех и щит), тем же правилом, что обновление листа (`update._отметить`:
+    `result` (`build()['worn']`: лучший доспех и щит), тем же правилом, что обновление листа (`update._mark_worn`:
     строку «Щит ×2» надетой не отметить); с отметками — как есть.
     """
-    return items if с_отметками(items) else _отметить(items, result['worn'])[0]
+    return items if worn_marked(items) else _mark_worn(items, result['worn'])[0]
 
 
 def marked_build(recipe, refs, items):
@@ -122,41 +120,23 @@ def marked_build(recipe, refs, items):
     надела бы щит, а разметка его не надевает). С отметками — одна сборка.
     """
     result = build(recipe, refs, items=items)
-    if с_отметками(items):
+    if worn_marked(items):
         return items, result
     items = marked(items, result)
     return items, build(recipe, refs, items=items)
 
 
-def _unmarked_errors(refs, errors, items):
+def _new_errors(before, after):
     """
-    Ошибки сборки без пометок места и номеров: каждое название строки `items` (с «×N» и без) — названием без
-    пометки (`slots.base_name`: «Посох силы (правая рука)», «Меч ответа №2» → «Посох силы», «Меч ответа»), длинные
-    первыми. Тождество ошибки до и после правки: правка переименовывает строки (рука, отделённая из стопки, сосед в
-    стопке), и текст прежней ошибки меняется, а ошибка та же.
+    Ошибки сборки `after`, которых не было в сборке `before`: сравнение — по тождеству (`Fault.key`: правка
+    переименовывает строки — рука, отделённая из стопки, сосед в стопке, — и текст прежней ошибки меняется, а ошибка
+    та же), по числу одинаковых. → записи `after` как есть.
     """
-    names = {}
-    for x in items:
-        base = base_name(refs, x, items)
-        names[x.get('name') or ''] = base
-        names[название(x)] = base
-    names.pop('', None)
-    if not names:
-        return list(errors)
-    pattern = re.compile('|'.join(re.escape(n) for n in sorted(names, key=len, reverse=True)))
-    return [pattern.sub(lambda m: names[m.group(0)], e) for e in errors]
-
-
-def _new_errors(refs, before, items, after, out):
-    """
-    Ошибки сборки `after` (по списку `out`), которых не было в сборке `before` (по списку `items`): сравнение — без
-    пометок места и номеров (`_unmarked_errors`), по числу одинаковых. → строки `after` как есть.
-    """
-    was = collections.Counter(_unmarked_errors(refs, before['errors'], items))
+    was = collections.Counter(e.key for e in before['errors'])
     new = []
-    for e, key in zip(after['errors'], _unmarked_errors(refs, after['errors'], out)):
-        if was[key]:
-            was[key] -= 1
+    for e in after['errors']:
+        if was[e.key]:
+            was[e.key] -= 1
         else:
             new.append(e)
     return new
@@ -167,8 +147,8 @@ def apply(recipe, refs, items, op, name, on):
     Правка окна «Экипировка»: `op` — строка `APPLY_OPS` (надеть/снять, настроить/снять настройку) вещи `name`.
     Список без отметок «надето» сперва размечается сборкой (`marked_build`). Предел настройки и число настроенных — героя
     (сборка до правки: `attunement.total`, у Изобретателя 4/5/6; вещь, на которую не настроиться, предел не занимает).
-    Надеть и настроить проверяет сборка после правки (`slots.лишнее`: места, руки, надетая стопка;
-    `slots.лишняя_настройка`; `items._условие_настройки`): ошибка сборки, которой до правки не было (`_new_errors`:
+    Надеть и настроить проверяет сборка после правки (`slots.overflow`: места, руки, надетая стопка;
+    `slots.over_attunement`; `items._attune_condition`): ошибка сборки, которой до правки не было (`_new_errors`:
     без пометок места и номеров — переименование строки правкой ошибку новой не делает), — отказ `EquipError` с ней.
     Ошибки, что были до правки (лист, правленый руками), не мешают — этим окно мягче `dm char item`: движок
     отказывает в любой правке листа, где надето больше положенного. Правка, которая меняет ошибку по сути (ещё одно
@@ -180,9 +160,9 @@ def apply(recipe, refs, items, op, name, on):
     items, before = marked_build(recipe, refs, items)
     out = APPLY_OPS[op](refs, items, name, bool(on), before)
     if on:
-        new = _new_errors(refs, before, items, build(recipe, refs, items=out), out)
+        new = _new_errors(before, build(recipe, refs, items=out))
         if new:
-            raise EquipError('; '.join(new))
+            raise EquipError('; '.join(map(str, new)))
     return out
 
 
@@ -190,7 +170,8 @@ def _slot_cells(refs, items, rows):
     """
     Ячейки окна по местам словаря `slot` в его порядке: место с пределом — всегда, без предела (наготове, без
     места) — когда есть вещь. `used` — надетых строк; у «в руках» — сумма рук (`slots.held_hands`: щит держит одну; у
-    листа, правленого руками, бывает больше предела), предел — рук. `worn` — надетые, `fits` — ненадетые этого места (стопка — одной строкой, надевается одна).
+    листа, правленого руками, бывает больше предела), предел — рук. Что в ячейке надето и что подходит — строки `rows`
+    (`item_rows`) с её местом (`slot`) и отметкой `worn`.
     """
     slot = refs.dictionary()['slot']
     limits, out = slot.get('limits') or {}, []
@@ -198,34 +179,40 @@ def _slot_cells(refs, items, rows):
         mine = [x for x in rows if x['slot'] == code]
         if code not in limits and not mine:
             continue
-        worn = [x['name'] for x in mine if x['worn']]
-        used = sum(n for _name, n in held_hands(refs, items)) if code == 'held' else len(worn)
-        out.append({'id': code, 'label': label, 'limit': limits.get(code), 'unit': 'рук' if code == 'held' else 'вещей',
-                    'used': used, 'worn': worn, 'fits': [x['name'] for x in mine if not x['worn']]})
+        used = sum(n for _name, n in held_hands(refs, items)) if code == 'held' else sum(x['worn'] for x in mine)
+        out.append({'id': code, 'label': label, 'limit': limits.get(code), 'used': used})
     return out
 
 
-def board(refs, items, result):
+def item_rows(refs, items, result):
     """
-    Окно «Экипировка» готовыми полями по размеченному списку вещей `items` и его сборке `result` (`marked_build`:
-    строки, КД и атаки — по одному списку):
-    {slots: ячейки (`_slot_cells`), items: [{name, slot — место или None, worn, count, hands — сколько рук берёт
-    в руках, attunable — запись требует настройки, attuned, refused — фраза книги, если герою не настроиться,
-    unchecked — что не проверено}], attunement: {used, total}, ac: {v, hint} — плитка КД листа}. Вердикт настройки —
-    сборки (`result['attunement']`, по названию без «×N»); у вещи без условия — `refused` None.
+    Вещи окна «Экипировка» готовыми полями — по размеченному списку `items`, в его порядке, и его сборке `result`
+    (`marked_build`): [{name, title — название без «×N» и пометки места (`slots.base_name`: по нему страница находит
+    вещь после правки), slot — место или None, worn, count, attunable — запись требует настройки, attuned, refused —
+    фраза книги, если герою не настроиться, unchecked — что не проверено}]. Вердикт настройки — сборки
+    (`result['attunement']`, по названию без «×N»); у вещи без условия — `refused` None.
     """
     verdict = {x['name']: x for x in result['attunement']}
     rows = []
     for x in items:
-        n = вещь_листа(x)[1]
-        place = место(refs, x)
-        said = verdict.get(название(x)) or {}
-        rows.append({'name': x['name'], 'slot': place, 'worn': bool(x.get('worn')), 'count': n,
-                     'hands': руки(refs, x) if place == 'held' else 0,
-                     'attunable': attunable(refs, x),
+        said = verdict.get(title_(x)) or {}
+        rows.append({'name': x['name'], 'title': base_name(refs, x, items), 'slot': place_of(refs, x),
+                     'worn': bool(x.get('worn')), 'count': sheet_item(x)[1], 'attunable': attunable(refs, x),
                      'attuned': bool(x.get('attuned')), 'refused': said.get('refused'),
                      'unchecked': list(said.get('unchecked') or [])})
+    return rows
+
+
+def board(refs, items, result, rows):
+    """
+    Окно «Экипировка» готовыми полями — по тому же списку и сборке, что строки вещей `rows` (`item_rows`: строки, КД и
+    атаки — по одному списку): {slots: ячейки (`_slot_cells`), held: [{name, hands}] — чем заняты руки, щит тоже
+    (`slots.held_hands`; сумма — `used` ячейки «в руках»), attunement: {used, total, names — настроенные, что занимают
+    предел (`counted_attuned`)}, ac: {v, hint} — плитка КД листа (`id` `ac`)}.
+    """
     sheet = result['sheet']['sheet']
-    ac = next((t for t in sheet.get('stats') or [] if t['k'] == AC_TILE), {})
-    return {'slots': _slot_cells(refs, items, rows), 'items': rows,
-            'attunement': dict(sheet.get('attunement') or {}), 'ac': {'v': ac.get('v'), 'hint': ac.get('hint') or []}}
+    ac = next((t for t in sheet.get('stats') or [] if t.get('id') == 'ac'), {})
+    return {'slots': _slot_cells(refs, items, rows),
+            'held': [{'name': name, 'hands': n} for name, n in held_hands(refs, items)],
+            'attunement': dict(sheet.get('attunement') or {}, names=[x['name'] for x in attuned_of(
+                counted_attuned(items, refused_attuned(result['attunement'])))]), 'ac': {'v': ac.get('v'), 'hint': ac.get('hint') or []}}

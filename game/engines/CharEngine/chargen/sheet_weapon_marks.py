@@ -1,205 +1,205 @@
 # -*- coding: utf-8 -*-
 """
-Лист героя, строки атаки: пометки к строке оружия — пометки героя по строке (`_пометки_строки`: переброс промаха,
-▲▼ по характеристике или своей строке, переброс урона по режиму) и «от чего» атаки (`_атака_оружием`), броски строки
-(`_броски_оружия`: помеха «Тяжёлого»), props после режимов (`_пометки_оружия`: описание оружия, «Магическое» —
-`_магическое`, заклинания, меняющие оружие, — `_заклинания_оружия`, `_пометка_заклинания`, оружие умения, фокусировка,
-крит — `_порог_крита`, владение). Эти методы зовут через `self` строки оружия (`Атаки._оружие`, `_строка_оружия`),
-строки заговоров-клинков (`sheet_cantrips`) и лист (`sheet.Лист`: заклинания, меняющие оружие).
-Сами они берут через `self`: из `Атаки` — `_атака_урон`; из `WeaponFilter` — `_строка_подходит`,
-`_характеристика_строки`; из `sheet_cantrips.Заговоры` — `_заговоры`; из `sheet_spell_numbers` — `_хар_заклинания`; из `given`
-— `_данное`, `дано`; поля сборки `refs`, `size`. Константы строки атаки — у `sheet_attacks`.
+Лист героя, строки атаки: пометки к строке оружия — пометки героя по строке (`_own_row_marks`: переброс промаха,
+▲▼ по характеристике или своей строке, переброс урона по режиму) и «от чего» атаки (`_weapon_attack_mark`), броски строки
+(`_weapon_rolls`: помеха «Тяжёлого»), props после режимов (`_weapon_marks`: описание оружия, «Магическое» —
+`_magical`, заклинания, меняющие оружие, — `_weapon_spells`, `_spell_mark`, оружие умения, фокусировка,
+крит — `_crit_threshold`, владение). Эти методы зовут через `self` строки оружия (`Attacks._weapons`, `_weapon_row`),
+строки заговоров-клинков (`sheet_cantrips`) и лист (`sheet.Sheet`: заклинания, меняющие оружие).
+Сами они берут через `self`: из `Атаки` — `_attack_damage`; из `WeaponFilter` — `_row_fits`,
+`_row_ability`; из `sheet_cantrips.Cantrips` — `_cantrips`; из `sheet_spell_numbers` — `_spell_ability`; из `given`
+— `_granted`, `granted`; поля сборки `refs`, `size`. Константы строки атаки — у `sheet_attacks`.
 """
-from .abilities import ХАРАКТЕРИСТИКИ, подписи_характеристик
+from .abilities import ABILITIES, ability_captions
 from .gearrow import heavy_hinders, magic_item_of
-from .refs import CRIT_RULE, crit_threshold
-from .sheet_attacks import MAGIC_PROP, виды_режима, дальность, пометка_владения
+from .refs import CRIT_RULE
+from .refbuild import crit_threshold
+from .sheet_attacks import MAGIC_PROP, mode_kinds, mode_prop, weapon_range, proficiency_mark
 from .sheet_html import to_html
+from .spellprops import ATTACK_PROPS, prop_row
 
 
 # Что строка оружия знает о себе по «от чего» условия (`if.from`, коды движка `source.WEAPON_ATTACK`, `ITEM_WEAPON`) —
 # {безоружная: {код: да/нет}}: строка оружия и заговора-клинка — атака оружием и оружием-предметом; безоружный удар и
-# природное оружие — атака оружием, но не оружием-предметом. Решение — `WeaponMarks._атака_оружием`, у боя — `attackwith`.
+# природное оружие — атака оружием, но не оружием-предметом. Решение — `WeaponMarks._weapon_attack_mark`, у боя — `attackwith`.
 ROW_FROM_FACTS = {False: {'weapon_attack': True, 'item_weapon_attack': True},
                   True: {'weapon_attack': True, 'item_weapon_attack': False}}
 
 
 class WeaponMarks:
-    def _броски_оружия(self, ор, пометки_строк=()):
+    def _weapon_rolls(self, wpn, row_marks=()):
         """
         `rolls` атаки этим оружием: у свойства с флагом `heavy` («Тяжёлое») — помеха у размеров его `build.heavy.sizes`
-        (`gearrow.heavy_hinders`, то же правило у боя); пометки героя по строке (`_пометки_строки`).
+        (`gearrow.heavy_hinders`, то же правило у боя); пометки героя по строке (`_own_row_marks`).
         """
         out = []
-        if heavy_hinders(ор.свойства, self.size, self.refs.records.get):
+        if heavy_hinders(wpn.properties, self.size, self.refs.records.get):
             out.append({'effect': 'disadvantage', 'text': 'тяжёлое оружие (%s размер)'
                         % self.refs.label('size', [], self.size)})
-        return out + self._пометки_строки(ор, пометки_строк)
+        return out + self._own_row_marks(wpn, row_marks)
 
-    def _пометки_строки(self, ор, пометки):
+    def _own_row_marks(self, wpn, marks_list):
         """
-        Пометки героя, что ставятся по строке оружия `ор` (`Лист._пометка_строки`). Атака (переброс промаха; ▲▼ с
+        Пометки героя, что ставятся по строке оружия `wpn` (`SheetRolls._row_mark`). Атака (переброс промаха; ▲▼ с
         `attack_ability` — «Доспех без владения», с `own_row` — «Меч мести») — у строки целиком; с `own_row` — по своей
         строке записи-владельца (`of`: да — только у строки, чей `from` — она, нет — у всех прочих; режим «Двумя
-        руками» — та же строка); «от чего» — по тому, что строка знает о себе (`_атака_оружием`: атака оружием —
+        руками» — та же строка); «от чего» — по тому, что строка знает о себе (`_weapon_attack_mark`: атака оружием —
         да, оружием-предметом — да, у безоружного удара и природного оружия — нет, пометки нет); с `monk_weapon` —
         только у монашеского оружия, с
-        `attack_ability` — по характеристикам атаки строки (`ор.характеристики`): все из названных — безусловно, часть
+        `attack_ability` — по характеристикам атаки строки (`wpn.abilities`): все из названных — безусловно, часть
         (ничья с другой) — условной, ни одной — нет. Урон (`reroll_below` — «Сражение большим оружием») — по `mode`
-        пометки, отбором прибавок (`виды_режима`): вид основной строки — строке целиком (двуручное —
+        пометки, отбором прибавок (`mode_kinds`): вид основной строки — строке целиком (двуручное —
         `melee_two_hands`), вид режима «Двумя руками» универсального — с `prop: «Двумя руками»`; без `mode` — строке
         целиком; без урона у строки — нет.
         """
         out = []
-        for п in пометки:
-            if п.get('roll') == 'attack':
-                if п.get('monk_weapon') and not ор.монашеское:
+        for mark_entry in marks_list:
+            if mark_entry.get('roll') == 'attack':
+                if mark_entry.get('monk_weapon') and not wpn.monk_weapon:
                     continue
-                if 'own_row' in п and (ор.откуда == п['of']) != п['own_row']:
+                if 'own_row' in mark_entry and (wpn.origin == mark_entry['of']) != mark_entry['own_row']:
                     continue
-                пометка = {k: v for k, v in п.items() if k not in ('monk_weapon', 'attack_ability', 'own_row', 'of')}
-                названы = set(п.get('attack_ability') or ор.характеристики)
-                if not названы & ор.характеристики:
+                mark = {k: v for k, v in mark_entry.items() if k not in ('monk_weapon', 'attack_ability', 'own_row', 'of')}
+                named_abils = set(mark_entry.get('attack_ability') or wpn.abilities)
+                if not named_abils & wpn.abilities:
                     continue
-                if not ор.характеристики <= названы:
+                if not wpn.abilities <= named_abils:
                     # можно бить и другой — пометка, только если атака названной из годных строке (условие словами)
-                    усл = dict(п.get('if') or {}, attack_ability=[a for a in ХАРАКТЕРИСТИКИ
-                                                                  if a in названы & ор.характеристики])
-                    пометка.update({'if': усл, 'conditional': True,
-                                    'text': '%s (%s)' % (self.refs.if_words(усл), п['name'])})
-                пометка = self._атака_оружием(пометка, ор.безоружный)
-                if пометка:
-                    out.append(пометка)
+                    cond = dict(mark_entry.get('if') or {}, attack_ability=[a for a in ABILITIES
+                                                                  if a in named_abils & wpn.abilities])
+                    mark.update({'if': cond, 'conditional': True,
+                                    'text': '%s (%s)' % (self.refs.if_words(cond), mark_entry['name'])})
+                mark = self._weapon_attack_mark(mark, wpn.unarmed)
+                if mark:
+                    out.append(mark)
                 continue
-            if not ор.d:
+            if not wpn.d:
                 continue
-            mode = п.get('mode')
-            пометка = {k: v for k, v in п.items() if k != 'mode'}
-            if not mode or mode in виды_режима('одной рукой', ор.дальнобойное, ор.метательное, ор.одной_рукой,
-                                                 ор.двуручное):
-                out.append(пометка)
-            elif ор.w.get('versatile') and mode in виды_режима('двумя руками', ор.дальнобойное, ор.метательное,
-                                                                ор.одной_рукой, ор.двуручное):
-                out.append(dict(пометка, prop='Двумя руками'))
+            mode = mark_entry.get('mode')
+            mark = {k: v for k, v in mark_entry.items() if k != 'mode'}
+            if not mode or mode in mode_kinds('одной рукой', wpn.ranged, wpn.thrown, wpn.one_handed,
+                                                 wpn.two_handed):
+                out.append(mark)
+            elif wpn.w.get('versatile') and mode in mode_kinds('двумя руками', wpn.ranged, wpn.thrown,
+                                                                wpn.one_handed, wpn.two_handed):
+                out.append(dict(mark, prop=ATTACK_PROPS['versatile']))
         return out
 
-    def _атака_оружием(self, пометка, безоружный):
+    def _weapon_attack_mark(self, mark, unarmed):
         """
         Пометка атаки у строки оружия или заговора-клинка по «от чего» (`if.from` — «или») — тем, что строка знает о
         себе (`ROW_FROM_FACTS`): хоть одно значение строка выполняет — признак снят («Меч мести»: помеха другим оружием
         у строки топора), опустело условие — пометка безусловная; все значения строка опровергает — пометки нет
         (безоружный удар и природное оружие — не оружие-предмет); иначе — как есть. → пометка или None.
         """
-        усл = пометка.get('if') or {}
-        знает = ROW_FROM_FACTS[bool(безоружный)]
-        got = [знает.get(x) for x in усл.get('from') or []]
+        cond = mark.get('if') or {}
+        knows = ROW_FROM_FACTS[bool(unarmed)]
+        got = [knows.get(x) for x in cond.get('from') or []]
         if got and all(x is False for x in got):
             return None
         if not any(got):
-            return пометка
-        усл = {k: v for k, v in усл.items() if k != 'from'}
-        out = {k: v for k, v in пометка.items() if k not in ('if', 'conditional')}
-        if not усл:
-            return dict(out, text=пометка['name'])
-        return dict(out, **{'if': усл, 'conditional': True,
-                            'text': '%s (%s)' % (self.refs.if_words(усл), пометка['name'])})
+            return mark
+        cond = {k: v for k, v in cond.items() if k != 'from'}
+        out = {k: v for k, v in mark.items() if k not in ('if', 'conditional')}
+        if not cond:
+            return dict(out, text=mark['name'])
+        return dict(out, **{'if': cond, 'conditional': True,
+                            'text': '%s (%s)' % (self.refs.if_words(cond), mark['name'])})
 
-    def _пометки_оружия(self, ор, мод, мб, описание=True, заклинания=(), доп=(), хвост=''):
+    def _weapon_marks(self, wpn, modifier, pb, describe=True, spells=(), extra_=()):
         """
         props после режимов: описание оружия — дальность, свойства, вид урона импровизированного
         (`описание=False` — без него: строка заговора-клинка), пометка строки умения,
-        «Магическое», заклинания, меняющие это оружие (`_пометка_заклинания`: с атакой и уроном —
-        отсюда `мод`, `мб`; у строки клинка — с его костями `доп` и `хвост`), оружие умения,
+        «Магическое», заклинания, меняющие это оружие (`_spell_mark`: с атакой и уроном —
+        отсюда `modifier`, `pb`; у строки клинка — с его костями `extra_`), оружие умения,
         фокусировка (`weapon_bonus.focus`, тоже описание оружия), крит, владение.
         """
         props = []
-        if описание and ор.w.get('range'):
-            props.append({'k': 'Дальность', 'v': дальность(self.refs, ор.w['range'])})
-        if описание and ор.свойства:
-            props.append({'k': 'Свойства', 'v': ', '.join(p.lower() for p in ор.свойства)})
-        if описание and ор.импровизированное:
+        if describe and wpn.w.get('range'):
+            props.append(prop_row('range', weapon_range(self.refs, wpn.w['range']), ATTACK_PROPS))
+        if describe and wpn.properties:
+            props.append(prop_row('properties', ', '.join(p.lower() for p in wpn.properties), ATTACK_PROPS))
+        if describe and wpn.improvised:
             props.append({'k': 'Вид урона', 'v': 'по предмету — решает мастер'})
-        if ор.от_умения.get('note'):
-            props.append({'k': 'Пометка', 'v': to_html(ор.от_умения['note'])})
-        if ор.характеристика:
+        if wpn.from_feature.get('note'):
+            props.append({'k': 'Пометка', 'v': to_html(wpn.from_feature['note'])})
+        if wpn.ability:
             # характеристика умения больше своей: «ХАР («Проклятый воитель»)»
-            props.append({'k': 'Характеристика', 'v': ор.характеристика})
-        магическое = self._магическое(ор)
-        if магическое:
-            props.append({'k': MAGIC_PROP, 'v': магическое})
-        props += [self._пометка_заклинания(ор, мод, мб, src, wm, доп, хвост) for _x, src, wm in заклинания
-                  if self._строка_подходит(ор.основа, ор.свойства, ор.магия, ор.от_умения, wm['weapons'],
-                                           ор.безоружный, magic_item_of(ор.v))]
-        if ор.от_умения.get('bound'):
+            props.append({'k': 'Характеристика', 'v': wpn.ability})
+        magical = self._magical(wpn)
+        if magical:
+            props.append({'k': MAGIC_PROP, 'v': magical})
+        props += [self._spell_mark(wpn, modifier, pb, src, wm, extra_) for _x, src, wm in spells
+                  if self._row_fits(wpn.base_id, wpn.properties, wpn.magic, wpn.from_feature, wm['weapons'],
+                                           wpn.unarmed, magic_item_of(wpn.v))]
+        if wpn.from_feature.get('bound'):
             # привязанная вещь — оружие умения: «Оружие договора: да»
-            props.append({'k': ор.от_умения['name'], 'v': 'да'})
-        for _rid, wb in ор.прибавки:
+            props.append({'k': wpn.from_feature['name'], 'v': 'да'})
+        for _rid, wb in wpn.bonuses:
             # оружие — фокусировка («Улучшенное оружие договора»); у строки заговора-клинка — нет
-            if описание and wb.get('focus'):
+            if describe and wb.get('focus'):
                 props.append({'k': 'Фокусировка', 'v': to_html(wb['focus'])})
         # крит 19–20 Чемпиона — пометкой у атак оружием (слово игрока 21.10.2026); безоружный
         # удар — тоже атака оружием
-        крит = self._порог_крита()
-        if крит < self.refs.field(CRIT_RULE, 'build.crit'):
-            props.append({'k': 'Крит', 'v': '%d–20' % крит})
-        return props + пометка_владения(ор.владеет)
+        crit = self._crit_threshold()
+        if crit < self.refs.field(CRIT_RULE, 'build.crit'):
+            props.append({'k': 'Крит', 'v': '%d–20' % crit})
+        return props + proficiency_mark(wpn.is_proficient)
 
-    def _заклинания_оружия(self):
+    def _weapon_spells(self):
         """
         Заклинания героя любого уровня, которые меняют атаку оружием самого заклинателя, пока действуют
         (`mech.weapon_mode` без `targets`: «Дубинка», «Потусторонний облик Таши»; решения чата 2, п. 103):
         [(заклинание, источник, `weapon_mode`)]. Режим с `targets` (касанием на чужое оружие: «Магическое оружие»)
-        лист не показывает — его ведёт бой. Лист считает их один раз и отдаёт строкам оружия (`_оружие` →
-        `_строка_оружия` → `_пометки_оружия`); бонус режима (`attack`, `damage`) пометка не прибавляет — его считает бой.
+        лист не показывает — его ведёт бой. Лист считает их один раз и отдаёт строкам оружия (`_weapons` →
+        `_weapon_row` → `_weapon_marks`); бонус режима (`attack`, `damage`) пометка не прибавляет — его считает бой.
         """
         return [(x, src, m['weapon_mode'])
-                for x, src, m in self._заговоры(lambda m: m.get('weapon_mode') and not m.get('targets'), any_level=True)]
+                for x, src, m in self._cantrips(lambda m: m.get('weapon_mode') and not m.get('targets'), any_level=True)]
 
-    def _пометка_заклинания(self, ор, мод, мб, src, wm, доп=(), хвост=''):
+    def _spell_mark(self, wpn, modifier, pb, src, wm, extra_=()):
         """
         Пометка строки оружия от заклинания, пока оно действует (слово игрока 21.10.2026: «пока
         действует» — пометкой в основной строке): «С «Дубинкой»: +4, 1к8+2 дробящий, МДР,
         магическое» — ключ `label`, атака и урон в этом режиме, характеристика, от которой они
         посчитаны (`ability: spell`), `magic`. Атака и урон — той же функцией, что основная строка
-        «одной рукой» (`_атака_урон`): модификатор — базовой характеристики заклинания из
+        «одной рукой» (`_attack_damage`): модификатор — базовой характеристики заклинания из
         источника `src`, если он не меньше модификатора оружия («можете использовать» её вместо
-        Силы; у вещи героя без заклинательства её нет), иначе модификатор оружия (`_характеристика_строки`); кость — `dice`; `доп` и `хвост`
-        — как у `_атака_и_урон` (строка заговора-клинка).
+        Силы; у вещи героя без заклинательства её нет), иначе модификатор оружия (`_row_ability`); кость — `dice`; `extra_`
+        — как у `_attack_and_damage` (строка заговора-клинка). Способ атаки (`mode_prop`): характеристика и `magic` —
+        дополнением.
         """
-        подпись = None
+        caption = None
         if wm.get('ability') == 'spell':
-            своя = self._хар_заклинания(src)
-            if своя and мод[своя] >= ор.м:
-                ор, подпись = ор._replace(м=мод[своя]), подписи_характеристик(self.refs)[своя]
+            own_ = self._spell_ability(src)
+            if own_ and modifier[own_] >= wpn.ab_mod:
+                wpn, caption = wpn._replace(ab_mod=modifier[own_]), ability_captions(self.refs)[own_]
             else:
-                подпись = self._характеристика_строки(ор, мод)
-        if wm.get('dice') and ор.d:
-            ор = ор._replace(d=dict(ор.d, dice=wm['dice']))
-        части = []
-        if ор.d:
-            части += list(self._атака_урон(ор, мб, доп=доп, хвост=хвост))
-        # урон — уже разметка (пометка прибавки — `_режим_оружия`, `хвост` — у вызывающего); подписи записей — здесь
-        части += ([to_html(подпись)] if подпись else []) + ([to_html(wm['magic'])] if wm.get('magic') else [])
-        return {'k': to_html(wm['label']), 'v': ', '.join(части)}
+                caption = self._row_ability(wpn, modifier)
+        if wm.get('dice') and wpn.d:
+            wpn = wpn._replace(d=dict(wpn.d, dice=wm['dice']))
+        # урон — уже разметка (пометка прибавки — `_weapon_mode_bonuses`); подписи записей — здесь
+        return mode_prop(to_html(wm['label']), *(self._attack_damage(wpn, pb, extra_=extra_) if wpn.d else ()),
+                         note=', '.join(to_html(x) for x in (caption, wm.get('magic')) if x))
 
-    def _магическое(self, ор):
+    def _magical(self, wpn):
         """
         Пометка «Магическое» строки оружия или None — одна на строку, первая из: магическое оружие
         (правка предмета действует: её `note` или «да»), строка умения с `magic` (оружие договора),
-        умение `magic_attacks`, под чей фильтр подходит строка (`_строка_подходит`): природное
+        умение `magic_attacks`, под чей фильтр подходит строка (`_row_fits`): природное
         оружие «Формы зверя» со «Звериной душой», лук «Зачарованной стрелы».
         """
-        if ор.магия is not None:
-            return to_html(ор.магия.get('note')) or 'да'
-        if ор.от_умения.get('magic'):
-            return to_html(ор.от_умения['magic'])
-        return next((to_html(x['note']) for _rid, x in self.дано.get('magic_attacks') or []
-                     if self._строка_подходит(ор.основа, ор.свойства, ор.магия, ор.от_умения, x['weapons'],
-                                              ор.безоружный, magic_item_of(ор.v))), None)
+        if wpn.magic is not None:
+            return to_html(wpn.magic.get('note')) or 'да'
+        if wpn.from_feature.get('magic'):
+            return to_html(wpn.from_feature['magic'])
+        return next((to_html(x['note']) for _rid, x in self.granted.get('magic_attacks') or []
+                     if self._row_fits(wpn.base_id, wpn.properties, wpn.magic, wpn.from_feature, x['weapons'],
+                                              wpn.unarmed, magic_item_of(wpn.v))), None)
 
-    def _порог_крита(self):
+    def _crit_threshold(self):
         """
         Порог крита атак оружием героя: наименьший `build.crit` его умений (Чемпион — 19, 18), иначе книга — правило
         `CRIT_RULE` (`atk.nat-1-20`: 20). Пометка «Крит» строки оружия и поле `crit` строки — от него.
         """
-        return crit_threshold(self._данное('crit'), self.refs.field(CRIT_RULE, 'build.crit'))
+        return crit_threshold(self._granted('crit'), self.refs.field(CRIT_RULE, 'build.crit'))

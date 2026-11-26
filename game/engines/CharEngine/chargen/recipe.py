@@ -4,11 +4,13 @@
 уровням — порядок, в котором применяются источники; в конце — лист.
 """
 import heapq
+from itertools import zip_longest
 
 from .kinds import class_feature, subclass_feature
-from .levelscale import hero_level_at, recipe_order
+from .levelscale import MAX_LEVEL, default_order, hero_level_at, recipe_order
 from .nostack import no_stack_repeat
-from .refs import RefError
+from .recipeform import FIELD_TITLES, recipe_field
+from .refs import DEFAULT_BOOKS, RefError
 from .sheet_html import name_fault
 
 # Виды событий сборки (`_push_event`); число — и порядок на одном уровне и месте: умение,
@@ -25,36 +27,77 @@ CLASS_ENTRY_ORDER = -2
 def character_level(recipe):
     """
     Уровень персонажа по рецепту — длина его порядка уровней (`levelscale.recipe_order`: у верного рецепта — сумма
-    уровней классов), от 1 до 20: без сборки — бой
-    (`dmlib.hero.class_level`: заговоры `by_level`), уровень прочтения тома и переписанного в книгу «сейчас»
-    (`dmlib.commands.char_gear`, `spellbook.with_copied`). Сборка берёт уровень героя со своей шкалы (`hero_level`).
+    уровней классов, и несобранных — книга выключена), от 1 до `MAX_LEVEL`. Без сборки — бой (`dmlib.hero.class_level`:
+    заговоры `by_level`), уровень прочтения тома и переписанного в книгу «сейчас» (`dmlib.commands.char_gear`,
+    `spellbook.with_copied`); у сборки — предел этих уровней (`_tomes`, `_copied_events`), а числа героя — от уровня её
+    шкалы (`hero_level`).
     """
     return max(1, len(hero_order(recipe)))
+
+
+def can_raise(recipe):
+    """Есть ли герою рецепта куда расти: уровень героя (`character_level`) ниже предела."""
+    return character_level(recipe) < MAX_LEVEL
 
 
 def hero_order(recipe):
     """
     Порядок уровней рецепта, по которому собирается лист: `order[i]` — класс уровня героя `i + 1`
-    (`levelscale.recipe_order`: верное поле `order`, иначе классы подряд; не больше 20), без ошибок. Уровень героя
-    (`character_level`) и повышение уровня (`levelup`: прежние уровни стоят, новый — последним).
+    (`levelscale.recipe_order`: верное поле `order`, иначе классы подряд; не больше `MAX_LEVEL`), без ошибок. Уровень
+    героя (`character_level`) и повышение уровня (`levelup`: прежние уровни стоят, новый — последним).
     """
-    return recipe_order(class_levels(recipe), recipe.get('order'))[0]
+    return recipe_order(class_levels(recipe), recipe_field(recipe, 'order'))[0]
+
+
+def order_mixed(recipe):
+    """Классы взяты вперемешку: порядок уровней (`hero_order`) — не «подряд, с первого» (`default_order`)."""
+    return hero_order(recipe) != default_order(class_levels(recipe))[:MAX_LEVEL]
+
+
+def level_limits(recipe):
+    """До какого уровня можно поднять каждый класс рецепта {класс: уровень}: предел героя без уровней прочих классов."""
+    levels = class_levels(recipe)
+    return {cls: max(1, MAX_LEVEL - sum(n for c, n in levels if c != cls)) for cls, _level in levels if cls}
 
 
 def hp_rolls(recipe, level):
     """
     Выброшенное на кости хитов по уровням героя 1…`level` — поле рецепта `hp_rolls` (`[i]` — уровень героя `i + 1`, как
     у `order`; без модификатора Телосложения), ровно `level` значений: поля нет, оно `null` или короче — None (уровень
-    средним), длиннее — обрезано. Без проверки значений (её делает сборка, `Лист.level_rolls`). Одно приведение на
+    средним), длиннее — обрезано. Без проверки значений (её делает сборка, `Sheet._level_rolls`). Одно приведение на
     хиты листа и повышение (`levelup.raised`, `levelup.review`): нет поля и хвост из `null` — одно и то же.
     """
-    rolls = recipe.get('hp_rolls')
-    return ((list(rolls) if isinstance(rolls, list) else []) + [None] * level)[:level]
+    return ((recipe_field(recipe, 'hp_rolls') or []) + [None] * level)[:level]
+
+
+def without_changed_rolls(was, recipe):
+    """
+    (рецепт `recipe` без бросков хитов уровней, у которых со времени рецепта `was` того же героя сменился класс или
+    которых больше нет, уровни героя со сменившимся классом): кость к броску не хранится (`Sheet._level_rolls`), поэтому
+    бросок держится, пока класс уровня прежний (`hero_order`). В `was` классов нет — сравнить не с чем, рецепт как есть.
+    """
+    rolls, before, after = recipe_field(recipe, 'hp_rolls') or [], hero_order(was), hero_order(recipe)
+    gone = [i for i, (x, old, new) in enumerate(zip_longest(rolls, before, after)) if x is not None and old != new]
+    if not before or not gone:
+        return recipe, []
+    kept = [None if i in gone else x for i, x in enumerate(rolls)]
+    while kept and kept[-1] is None:
+        kept.pop()
+    out = dict(recipe, hp_rolls=kept)
+    if not kept:
+        del out['hp_rolls']
+    return out, [i + 1 for i in gone if i < len(after)]
+
+
+def books_of(recipe):
+    """Книги рецепта: поле `books`, без него (и пустое) — книга игрока."""
+    return list(recipe_field(recipe, 'books') or DEFAULT_BOOKS)
 
 
 def class_levels(recipe):
-    """Классы рецепта с уровнями: [(класс, уровень)], уровень — от 1 до 20 (класс без уровня — 1)."""
-    return [(k.get('class'), max(1, min(20, int(k.get('level') or 1)))) for k in recipe.get('classes') or []]
+    """Классы рецепта с уровнями: [(класс, уровень)], уровень — от 1 до `MAX_LEVEL` (класс без уровня — 1)."""
+    return [(k.get('class'), max(1, min(MAX_LEVEL, k.get('level') or 1)))
+            for k in recipe_field(recipe, 'classes') or []]
 
 
 def classes_text(classes, subclass_title):
@@ -69,13 +112,13 @@ def classes_text(classes, subclass_title):
 
 def classes_of(recipe):
     """Классы рецепта: [(класс, подкласс или None, уровень класса)]; класс без уровня — 1. Один список на лист и бой."""
-    return [(k['class'], k.get('subclass') or None, int(k.get('level') or 1))
-            for k in recipe.get('classes') or [] if k.get('class')]
+    return [(k['class'], k.get('subclass') or None, k.get('level') or 1)
+            for k in recipe_field(recipe, 'classes') or [] if k.get('class')]
 
 
 def classes_line(refs, recipe, part=None):
     """
-    Классы рецепта строкой (`classes_text`). Одна на подзаголовок листа (`sheet._лист_шапка`), строку «Класс»
+    Классы рецепта строкой (`classes_text`). Одна на подзаголовок листа (`sheet._sheet_header`), строку «Класс»
     биографии (`personality`) и ответ сборки сервера конструктора (`classes_line`: сводка и печать страницы).
     `part` — часть для шапки печати героя нескольких классов: `first` — первый класс без подкласса («Колдун 4 ур.»:
     клетка «класс», подкласс — своей клеткой; `first_class_line` сервера), `rest` — без первого (строка
@@ -89,98 +132,108 @@ def classes_line(refs, recipe, part=None):
     return classes_text(classes, refs.title)
 
 
-class Рецепт:
-    def собрать(self):
+class Recipe:
+    def assemble(self):
         r = self.r
-        раса, разн, пред = r.get('race'), r.get('subrace'), r.get('background')
-        классы = r.get('classes') or []
+        race, subrace, background = r.get('race'), r.get('subrace'), r.get('background')
+        classes = r.get('classes') or []
         if name_fault(r.get('name')):
-            self.ошибки.append('имя героя: %s' % name_fault(r.get('name')))
-        for поле, что in (('race', 'раса'), ('background', 'предыстория'), ('classes', 'класс')):
-            if not r.get(поле):
-                self.открыто.append({'path': поле, 'title': что, 'kind': поле})
+            self.fault('имя героя: %s' % name_fault(r.get('name')), 'name', where='')
+        for field in ('race', 'background', 'classes'):
+            if not r.get(field):
+                self.open_field(field)
         # Значения — до источников: прибавка «при максимуме 20» и требования черт их видят.
-        self.база = self.значения()
-        self._build_order(классы)
-        своя = None
-        if разн and раса:
-            rec = self._запись(разн, 'races', 'разновидность')
-            if rec and rec.get('base') != раса:
-                self.ошибки.append('«%s» — разновидность не расы «%s»' % (разн, раса))
+        self.base_scores = self.scores()
+        self._build_order(classes)
+        own_ = None
+        if subrace and race:
+            rec = self._record(subrace, 'races', 'разновидность', 'subrace', in_text=True)
+            if rec and rec.get('base') != race:
+                self.fault('«%s» — разновидность не расы «%s»' % (subrace, race), 'subrace', where='')
             elif rec:
-                своя = разн
-        if раса and self._запись(раса, 'races', 'раса'):
+                own_ = subrace
+        if race and self._record(race, 'races', 'раса', 'race'):
             # Разновидность заменяет поля и особенности основной расы своими (`replaces`:
             # вариант человека — прибавки, тифлинги MToF — ещё «Дьявольское наследие»).
-            self._раса(раса, tuple(self.refs.build(своя).get('replaces') or []) if своя else ())
+            self._race(race, tuple(self.refs.build(own_).get('replaces') or []) if own_ else ())
         # Разновидность обязательна, если есть хоть одна не `optional`.
-        if раса and not разн and any(not self.refs.build(x).get('optional') for x in self.разновидности(раса)):
-            self.открыто.append({'path': 'subrace', 'title': 'разновидность', 'kind': 'subrace',
-                                 'options': [{'id': x, 'title': x} for x in self.разновидности(раса)]})
-        if своя:
-            self._раса(своя)
-        if пред and self._запись(пред, 'backgrounds', 'предыстория'):
-            self.источник(пред)
-            умение = self._умение_предыстории(пред)
-            if умение in self.refs.records:
-                self.умение(умение, откуда=пред.lower())
-            self.снаряжение(пред)
+        if race and not subrace and any(not self.refs.build(x).get('optional') for x in self.subraces(race)):
+            self.opened_choices.append({'path': 'subrace', 'title': FIELD_TITLES['subrace'], 'kind': 'subrace',
+                                 'options': [{'id': x, 'title': x} for x in self.subraces(race)]})
+        if own_:
+            self._race(own_)
+        if background and self._record(background, 'backgrounds', 'предыстория', 'background'):
+            self.source(background)
+            feature = self._background_feature(background)
+            if feature in self.refs.records:
+                self.feature(feature, origin=background.lower())
+            self.starting_kit(background)
         places = {}
         for cls in dict.fromkeys(self.level_order):
             level = self.level_order.count(cls)
-            index = next(i for i, k in enumerate(классы) if k.get('class') == cls)
+            index = self.class_row(cls)
             if cls == self.level_order[0]:
                 # первый класс — `build` целиком, со снаряжением, на 1 уровне героя
-                self.источник(cls)
-                self.снаряжение(cls)
+                self.source(cls)
+                self.starting_kit(cls)
             else:
                 self._push_event(hero_level_at(self.level_order, cls, 1), CLASS_ENTRY_ORDER, CLASS_ENTRY, cls)
-            places[cls] = self._class_events(cls, level, self._подкласс(cls, level, классы[index].get('subclass'), index))
+            places[cls] = self._class_events(cls, level, self._subclass(cls, level, classes[index].get('subclass'), index))
         self._hero_events(places)
         self._run_events()
-        self.ур = 1
+        self.lvl = 1
         # вещи героя — после умений (копии изобретателя, предел настройки) и до всего, что
         # считает по значениям характеристик: «Повязка интеллекта» — и число подготовленных;
         # событий вещи не ставят: их заклинания (`build.spells`) — без уровня, сразу (`_item_spell_sources`)
-        self._вещи_в_деле()
-        self._подготовка()
-        self._проверить_требования()
-        self._проверить_условия()
-        self._проверить_компетентность()
-        self._проверить_оружие_на_выбор()
+        self._items_in_play()
+        self._preparation()
+        self._check_requirements()
+        self._check_conditions()
+        self._check_expertise()
+        self._check_weapon_choices()
         self.check_line_marks()
-        self.устарело = sorted(set(self.выборы) - self.использовано)
-        for путь in self.устарело:
-            self.ошибки.append('%s: такого выбора у героя нет' % путь)
+        self.stale = sorted(set(self.choices) - self.used_paths)
+        for path in self.stale:
+            self.fault('такого выбора у героя нет', path)
         # прибавляемые ресурсы (`adds_to`) — к запасу, не складывающиеся (`no_stack: best`) — одной записью, когда собраны
         # все источники
         self._join_pools()
         self._join_no_stack()
-        return self.лист()
+        return self.sheet_doc()
 
-    def _build_order(self, классы):
+    def open_field(self, field, title=''):
+        """
+        Несделанное поле рецепта `field` — в `open`: {path, kind, place — поле словом (`FIELD_TITLES`), title — что в
+        нём выбрать; пусто — само поле}.
+        """
+        self.opened_choices.append({'path': field, 'kind': field, 'place': FIELD_TITLES[field], 'title': title})
+
+    def _build_order(self, classes):
         """
         Шкала уровней героя (`level_order`) — до расы и предыстории: черта, взятая ими (вариант человека), и числа
         расы видят итоговый уровень героя. Порядок — поле рецепта `order` (`levelscale.recipe_order`: неверный —
         ошибки и порядок по умолчанию); без `order` — порядок по умолчанию (классы подряд, с первого), молча, без
         выбора (слово игрока 20.11): `order` пишет повышение (`levelup.raised`) — порядок, как повышали. Класс без
-        записи или вне книг рецепта — ошибка, его уровней в шкале нет; уровень класса вне 1–20 — ошибка, к краю.
+        записи или вне книг рецепта — ошибка, его уровней в шкале нет; уровень класса вне 1–`MAX_LEVEL` — ошибка, к
+        краю. Порядок с уровнями несобранных классов — `recipe_levels` (места полей рецепта `order`, `hp_rolls`), место
+        в нём каждого уровня шкалы — `level_places`.
         """
         found = set()
-        for k in классы:
-            cls, level = k.get('class'), int(k.get('level') or 1)
-            if not self._запись(cls, 'classes', 'класс'):
+        for i, k in enumerate(classes):
+            cls, level = k.get('class'), k.get('level') or 1
+            if not self._record(cls, 'classes', 'класс', 'classes/%d' % i):
                 continue
             found.add(cls)
-            if not 1 <= level <= 20:
-                self.ошибки.append('уровень класса — от 1 до 20, а не %d' % level)
-        order, faults = recipe_order(class_levels(self.r), self.r.get('order'))
-        self.ошибки += faults
-        self.level_order = [cls for cls in order if cls in found]
+            if not 1 <= level <= MAX_LEVEL:
+                self.fault('уровень класса — от 1 до %d, а не %d' % (MAX_LEVEL, level), 'classes/%d' % i, where='')
+        self.recipe_levels, faults = recipe_order(class_levels(self.r), self.r.get('order'))
+        self.put_faults(faults)
+        self.level_places = [i for i, cls in enumerate(self.recipe_levels) if cls in found]
+        self.level_order = [self.recipe_levels[i] for i in self.level_places]
 
-    def _class_events(self, кл, ур, подкласс):
+    def _class_events(self, class_id, lvl, subclass):
         """
-        Ставит в очередь (`_push_event`) события класса `кл` уровня `ур` с подклассом `подкласс`. Событие уровня класса
+        Ставит в очередь (`_push_event`) события класса `class_id` уровня `lvl` с подклассом `subclass`. Событие уровня класса
         `k` — на уровне героя, где класс взят `k`-й раз (`hero_level_of`); суффикс выбора — уровнем класса («@4»).
         По уровням: умения уровня, потом заклинания уровня — каждый выбор видит, что герой уже
         знает к этому уровню. Умение, которое даётся снова (Увеличение характеристик, Тайны
@@ -190,53 +243,54 @@ class Рецепт:
         (`replace.given`: «Родство со стихией»), — раньше него на том же уровне: замена его уже
         видит. Заглавная запись подкласса — источником с уровня выбора подкласса (заклинания домена).
         Выбранное умением с `known` (Тайны магии) — среди известных заклинаний класса: на этом
-        уровне класса новых по таблице меньше (`секреты` по ключу (класс, уровень класса)).
+        уровне класса новых по таблице меньше (`magical_secrets` по ключу (класс, уровень класса)).
         → (место «после заклинаний уровня», место томов) — для событий героя (`_hero_events`): заклинания,
         переписанные в книгу в игре, — после выборов книги уровня (их выбор переписанного не предлагает) и до выборов
         из книги («Мастерство заклинателя» этого уровня его видит); тома — после умений уровня.
         """
-        умения = [(rid, rec) for rid, rec in self.refs.where('classes', {'class': кл})
-                  if int(rec.get('level') or 0) <= ур and (
+        features_ = [(rid, rec) for rid, rec in self.refs.where('classes', {'class': class_id})
+                  if int(rec.get('level') or 0) <= lvl and (
                       class_feature(rec)
-                      or (подкласс and rec.get('subclass') == подкласс and subclass_feature(rec)))]
-        данные = {x for rid, _rec in умения for x in (self.refs.build(rid).get('replace') or {}).get('given') or []}
-        умения = sorted(умения, key=lambda x: (int(x[1].get('level') or 0), x[0] not in данные))
-        after_spells, tomes = len(умения), len(умения) + 2
-        for k, (rid, rec) in enumerate(умения):
-            своё = int(rec.get('level') or 1)
-            повторы = [n for n in self.refs.build(rid).get('levels') or [] if n <= ур]
-            self._push_event(self.hero_level_of(кл, своё), k, FEATURE, rid)
-            из_книги = any(ch.get('spellbook') for ch in self.refs.build(rid).get('choices') or [])
-            for n in повторы or [своё]:
-                self._push_event(self.hero_level_of(кл, n), after_spells + 1 if из_книги else k, SOURCE, rid,
-                                 '@%d' % n if повторы else '')
+                      or (subclass and rec.get('subclass') == subclass and subclass_feature(rec)))]
+        data = {x for rid, _rec in features_ for x in (self.refs.build(rid).get('replace') or {}).get('given') or []}
+        features_ = sorted(features_, key=lambda x: (int(x[1].get('level') or 0), x[0] not in data))
+        after_spells, tomes = len(features_), len(features_) + 2
+        for k, (rid, rec) in enumerate(features_):
+            own_one = int(rec.get('level') or 1)
+            repeats = [n for n in self.refs.build(rid).get('levels') or [] if n <= lvl]
+            self._push_event(self.hero_level_of(class_id, own_one), k, FEATURE, rid)
+            from_spellbook = any(ch.get('spellbook') for ch in self.refs.build(rid).get('choices') or [])
+            for n in repeats or [own_one]:
+                self._push_event(self.hero_level_of(class_id, n), after_spells + 1 if from_spellbook else k, SOURCE, rid,
+                                 '@%d' % n if repeats else '')
                 for ch in self.refs.build(rid).get('choices') or []:
-                    if ch.get('known') and (ch.get('level') or 0) <= ур:
-                        self.секреты[(кл, n)] = self.секреты.get((кл, n), 0) + ch.get('pick', 1)
-        for n in range(1, ур + 1):
-            self._push_event(self.hero_level_of(кл, n), after_spells, NEW_SPELLS, extra={'class': кл})
-        глава = self._глава_подкласса(кл, подкласс)
-        if глава:
-            self._push_event(self.hero_level_of(кл, глава[1]), after_spells, SOURCE, глава[0], '')
+                    if ch.get('known') and (ch.get('level') or 0) <= lvl:
+                        self.magical_secrets[(class_id, n)] = self.magical_secrets.get((class_id, n), 0) + ch.get('pick', 1)
+        for n in range(1, lvl + 1):
+            self._push_event(self.hero_level_of(class_id, n), after_spells, NEW_SPELLS, extra={'class': class_id})
+        sub_head = self._subclass_head(class_id, subclass)
+        if sub_head:
+            self._push_event(self.hero_level_of(class_id, sub_head[1]), after_spells, SOURCE, sub_head[0], '')
         return after_spells, tomes
 
     def _hero_events(self, places):
         """
-        События героя, не класса, — один раз на сборку: прочитанные тома (`_тома`) — источником на уровне прочтения,
+        События героя, не класса, — один раз на сборку: прочитанные тома (`_tomes`) — источником на уровне прочтения,
         после умений любого класса этого уровня (место — наибольшее из мест томов классов); заклинания, переписанные в
         книгу (`_copied_events`), — местом «после заклинаний уровня» класса с книгой волшебника (нет такого — первого
-        класса). `places` — {класс: (место после заклинаний, место томов)} от `_class_events`. Без класса — только
-        ошибки переписанного (`_copied_without_class`).
+        класса). Уровень записи рецепта — с несобранными классами, событие — на своём уровне шкалы (`scale_level`).
+        `places` — {класс: (место после заклинаний, место томов)} от `_class_events`. Без класса — только ошибки
+        переписанного (`_copied_without_class`).
         """
         if not places:
             self._copied_without_class()
             return
-        for t in self._тома(self.hero_level()):
-            self._push_event(t['level'], max(p[1] for p in places.values()), SOURCE, t['id'], '')
+        for t in self._tomes():
+            self._push_event(self.scale_level(t['level']), max(p[1] for p in places.values()), SOURCE, t['id'], '')
         book = next((cls for cls in places if any((self.refs.build(rid).get('spellcasting') or {}).get('spellbook')
                                                   for rid, _rec in self.refs.where('classes', {'class': cls}))),
                     next(iter(places)))
-        self._copied_events(self.hero_level(), places[book][0])
+        self._copied_events(places[book][0])
 
     def _push_event(self, n, order, kind, rid=None, suffix=None, extra=None):
         """
@@ -250,16 +304,16 @@ class Рецепт:
 
     def _run_events(self):
         """
-        Прогон очереди событий по порядку: `self.ур` — уровень героя события; запись с требованием
+        Прогон очереди событий по порядку: `self.lvl` — уровень героя события; запись с требованием
         (`requires`) — только если оно выполнено к её уровню («Идеальная броня (страж)» —
         бронику с моделью «Страж»); умение, которое уже дал класс, взятый раньше (`_no_stack_taken`), — не наступает;
         дальше — функция вида из `EVENT_KINDS`.
         """
         while self.events:
             n, _order, kind, _seq, rid, suffix, extra = heapq.heappop(self.events)
-            self.ур = n
-            треб = self.refs.build(rid).get('requires') if rid else None
-            if (треб and not self._выполнено(треб, rid, n)) or self._no_stack_taken(rid):
+            self.lvl = n
+            reqs = self.refs.build(rid).get('requires') if rid else None
+            if (reqs and not self._met(reqs, rid, n)) or self._no_stack_taken(rid):
                 continue
             self.EVENT_KINDS[kind](self, n, rid, suffix, extra)
 
@@ -271,42 +325,42 @@ class Рецепт:
         по уровню героя: «уже есть» — от класса, взятого раньше по `order`. Правило — `nostack.no_stack_repeat` (его же
         берёт справочник героя движка).
         """
-        return no_stack_repeat(rid, [u[0] for u in self.умения], self.refs.build, self.refs.title)
+        return no_stack_repeat(rid, [u[0] for u in self.features_], self.refs.build, self.refs.title)
 
     def _on_feature(self, n, rid, suffix, extra):
         """Умение класса или подкласса — строкой листа."""
-        self.умение(rid)
+        self.feature(rid)
 
     def _on_source(self, n, rid, suffix, extra):
         """Запись — источником: её `build` (выборы уровня — с суффиксом `suffix`)."""
-        self.источник(rid, при=suffix)
+        self.source(rid, at=suffix)
 
     def _on_new_spells(self, n, rid, suffix, extra):
         """Новые заговоры и заклинания класса события (`extra['class']`) на уровне героя `n`."""
-        self._новые_заклинания(n, extra['class'])
+        self._new_spells(n, extra['class'])
 
     def _on_trait(self, n, rid, suffix, extra):
         """
         Особенность расы с `level` («Сияющая душа» аасимара — с 3-го) на своём уровне героя: умение листа с
         подписью расы (`extra['label']`) и источник; её заклинания уровнем выше — своими событиями.
         """
-        self.умение(rid, откуда=extra['label'])
-        self.источник(rid)
+        self.feature(rid, origin=extra['label'])
+        self.source(rid)
 
     def _on_innate_spell(self, n, rid, suffix, extra):
         """
         Заклинание особенности `rid` с `level` выше уровня, на котором особенность дана (`extra`: `spell` — запись
-        `build.spells.spells[]`, `grant` — выдача особенности в `врождённые`): учится на своём уровне
-        (`_innate_spell`). Особенность, к этому уровню забытая (`_забыть` снял её из `врождённые`) или забытая и
+        `build.spells.spells[]`, `grant` — выдача особенности в `innate`): учится на своём уровне
+        (`_innate_spell`). Особенность, к этому уровню забытая (`_forget` снял её из `innate`) или забытая и
         взятая снова (у новой выдачи своё событие), по этой выдаче его не даёт; в данных такого нет — поздние
         заклинания только у рас и «Глаз тьмы», их не заменяют.
         """
-        if self.врождённые.get(rid) is extra['grant']:
+        if self.innate.get(rid) is extra['grant']:
             self._innate_spell(rid, extra['spell'])
 
     def _on_copied(self, n, rid, suffix, extra):
-        """Заклинание, переписанное в книгу в игре (`extra`: номер в `spellbook_copied` и id), на своём уровне."""
-        self._copy_into_book(n, extra['index'], extra['id'])
+        """Заклинание, переписанное в книгу в игре (`extra`: номер в `spellbook_copied`, id, уровень)."""
+        self._copy_into_book(n, extra['index'], extra['id'], extra['level'])
 
     def _on_class_entry(self, n, rid, suffix, extra):
         """Класс `rid`, взятый не первым, на уровне героя `n` его 1-го уровня (`multiclass._enter_class`)."""
@@ -315,118 +369,127 @@ class Рецепт:
     EVENT_KINDS = {FEATURE: _on_feature, SOURCE: _on_source, NEW_SPELLS: _on_new_spells, TRAIT: _on_trait,
                    INNATE_SPELL: _on_innate_spell, COPIED: _on_copied, CLASS_ENTRY: _on_class_entry}
 
-    def _подкласс(self, кл, ур, выбран, index):
+    def _subclass(self, class_id, lvl, chosen, index):
         """
-        Подкласс класса `кл` (строка `index` рецепта `classes`, уровень класса `ур`) — id заглавной записи (её же
+        Подкласс класса `class_id` (строка `index` рецепта `classes`, уровень класса `lvl`) — id заглавной записи (её же
         значение поля `subclass` у записей подкласса) — или None. Предлагаются заглавные записи из `subclasses` умения
         класса, с его уровня, — книг рецепта; в варианте `title` — название для показа. Не выбран — открытый выбор
-        `classes/<index>/subclass` (`kind: subclass`): путь — место ответа в рецепте.
+        `classes/<index>/subclass` (`kind: subclass`): путь — место ответа в рецепте, он же — у ошибок подкласса.
         """
-        умение = next(((rid, rec) for rid, rec in self.refs.where('classes', {'class': кл})
+        path = 'classes/%d/subclass' % index
+        feature = next(((rid, rec) for rid, rec in self.refs.where('classes', {'class': class_id})
                        if self.refs.build(rid).get('subclasses')), None)
-        if not умение:
-            if выбран:
-                self.ошибки.append('у класса «%s» подкласс не размечен' % кл)
+        if not feature:
+            if chosen:
+                self.fault('у класса «%s» подкласс не размечен' % class_id, path, where='')
             return None
-        rid, rec = умение
-        с_уровня = int(rec.get('level') or 1)
+        rid, rec = feature
+        from_level = int(rec.get('level') or 1)
         every = self.refs.build(rid)['subclasses']
-        варианты = [x for x in every if not self.refs.hidden(x, self.books)]
-        if ур < с_уровня:
-            if выбран:
-                self.ошибки.append('подкласс выбирается с %d уровня' % с_уровня)
+        options = [x for x in every if not self.refs.hidden(x, self.books)]
+        if lvl < from_level:
+            if chosen:
+                self.fault('подкласс выбирается с %d уровня' % from_level, path, where='')
             return None
-        if not выбран:
-            self.открыто.append({'path': 'classes/%d/subclass' % index, 'title': 'подкласс', 'kind': 'subclass',
-                                 'source': rid, 'source_ref': 'classes',
-                                 'options': [{'id': x, 'title': self.refs.title(x), 'record': x} for x in варианты]})
+        if not chosen:
+            self.opened_choices.append({'path': path, 'title': 'Подкласс', 'kind': 'subclass',
+                                 'source': rid, 'source_ref': 'classes', 'class': class_id,
+                                 'options': [{'id': x, 'title': self.refs.title(x), 'record': x} for x in options]})
             return None
-        if выбран in every and выбран not in варианты:
-            self.ошибки.append('подкласс «%s»: %s' % (выбран, self.refs.hidden(выбран, self.books)))
+        if chosen in every and chosen not in options:
+            self.fault('подкласс «%s»: %s' % (chosen, self.refs.hidden(chosen, self.books)), path, where='')
             return None
-        if выбран not in варианты:
-            self.ошибки.append('подкласс «%s» — нет среди: %s' % (выбран, ', '.join(варианты)))
+        if chosen not in options:
+            self.fault('подкласс «%s» — нет среди: %s' % (chosen, ', '.join(options)), path, where='')
             return None
-        return выбран
+        return chosen
 
-    def _глава_подкласса(self, кл, подкласс):
+    def _subclass_head(self, class_id, subclass):
         """(заглавная запись выбранного подкласса, уровень выбора) или None."""
-        if not подкласс:
+        if not subclass:
             return None
-        for rid, rec in self.refs.where('classes', {'class': кл}):
-            if подкласс in (self.refs.build(rid).get('subclasses') or []):
-                return подкласс, int(rec.get('level') or 1)
+        for rid, rec in self.refs.where('classes', {'class': class_id}):
+            if subclass in (self.refs.build(rid).get('subclasses') or []):
+                return subclass, int(rec.get('level') or 1)
         return None
 
-    def _тома(self, ур):
+    def _tomes(self):
         """
         Прочитанные тома и руководства (рецепт `tomes`: `[{id, level}]`, повторять можно) — записи
-        `magic-items` с `asi_max_raise`; уровень прочтения — уровень героя, не выше `ур` (нынешнего уровня героя).
-        Неверное — ошибкой, такой том не применяется.
+        `magic-items` с `asi_max_raise`; уровень прочтения — уровень героя (целое; не назван — 1), не выше нынешнего, по
+        рецепту (`character_level`). Неверное — ошибкой, такой том не применяется.
         """
-        out = []
+        out, lvl = [], character_level(self.r)
         for i, t in enumerate(self.r.get('tomes') or []):
-            rid, n = (t or {}).get('id'), int((t or {}).get('level') or 1)
+            rid, n = t.get('id'), t.get('level')
+            n = 1 if n is None else n
             if self.refs.file.get(rid) != 'magic-items' or not self.refs.build(rid).get('asi_max_raise'):
-                self.ошибки.append('tomes/%d: «%s» — не том и не руководство справочника магических предметов' % (i, rid))
-            elif not 1 <= n <= ур:
-                self.ошибки.append('tomes/%d: «%s» прочитан на %d уровне, а уровень героя — %d' % (i, rid, n, ур))
+                self.fault('«%s» — не том и не руководство справочника магических предметов' % rid, 'tomes/%d' % i)
+            elif type(n) is not int:
+                self.fault('«%s» — уровень прочтения %r: нужно число от 1 до %d (уровень героя)' % (rid, n, lvl), 'tomes/%d' % i)
+            elif not 1 <= n <= lvl:
+                self.fault('«%s» прочитан на %d уровне, а уровень героя — %d' % (rid, n, lvl), 'tomes/%d' % i)
             else:
                 out.append({'id': rid, 'level': n})
         return out
 
-    def _умение_предыстории(self, пред):
+    def _background_feature(self, background):
         """
         Умение предыстории — поле записи `feature`; `feature_options` сборки — умения, которые
         можно взять вместо него (благородный — «Слуги» вместо «Привилегированности»): выбор по
         желанию `<предыстория>#feature`, без ответа — умение записи. Того, что у записи и так
         есть, среди вариантов нет: рыцарю, у которого «Слуги», выбирать не из чего.
         """
-        умение = self.refs.get(пред).get('feature')
-        другие = [x for x in self.refs.build(пред).get('feature_options') or [] if x != умение]
-        if not другие:
-            return умение
-        x = self.выбор('%s#feature' % пред, {'title': 'Умение вместо «%s»' % self.refs.title(умение),
-                                             'pick': 1, 'features': другие},
-                       открыть=False, доп={'optional': True})
-        return x[0] if x else умение
+        feature = self.refs.get(background).get('feature')
+        other_features = [x for x in self.refs.build(background).get('feature_options') or [] if x != feature]
+        if not other_features:
+            return feature
+        x = self.choice('%s#feature' % background, {'title': 'Умение вместо «%s»' % self.refs.title(feature),
+                                             'pick': 1, 'features': other_features},
+                       to_open=False, extra_={'optional': True})
+        return x[0] if x else feature
 
-    def разновидности(self, раса):
+    def subraces(self, race):
         """Разновидности расы, размеченные для сборки (с `build`), книг рецепта."""
         return [rid for rid, rec in self.refs.records.items()
                 if self.refs.file[rid] == 'races' and rec.get('build') and not self.refs.hidden(rid, self.books)
-                and rec.get('base') == раса]
+                and rec.get('base') == race]
 
-    def _запись(self, rid, ref, что):
-        """Запись рецепта (раса, класс) или None с ошибкой: нет такой или её книга не включена."""
+    def _record(self, rid, ref, what, path, in_text=False):
+        """
+        Запись рецепта места `path` или None с ошибкой: нет такой или её книга не включена. `what` — слово места
+        («раса», «класс»): местом ошибки (`Fault.where`), а `in_text` — началом текста, когда без него неясно, чего
+        нет (разновидность: её место на странице — раса).
+        """
         try:
             rec = self.refs.get(rid, ref)
         except RefError:
-            self.ошибки.append('%s: нет записи «%s» в справочнике %s' % (что, rid, ref))
-            return None
-        why = self.refs.hidden(rid, self.books)
-        if why:
-            self.ошибки.append('%s «%s»: %s' % (что, rid, why))
-            return None
-        return rec
+            text = 'нет записи «%s» в справочнике %s' % (rid, ref)
+        else:
+            why = self.refs.hidden(rid, self.books)
+            text = why and '«%s» — %s' % (rid, why)
+        if not text:
+            return rec
+        self.fault('%s: %s' % (what, text) if in_text else text, path, where='' if in_text else what)
+        return None
 
-    def _раса(self, rid, кроме=()):
+    def _race(self, rid, except_=()):
         """
         Раса или разновидность: её `build`, затем особенности из `traits` — умениями листа со
         своим `build`. Особенность с полем записи `level` («Сияющая душа» аасимара — с 3-го) —
         событием на этот уровень героя (`TRAIT`, раньше событий класса того же уровня), если герой
-        до него дорос; без класса уровень героя 1, поздних событий нет. `кроме` — что заменила
+        до него дорос; без класса уровень героя 1, поздних событий нет. `except_` — что заменила
         разновидность (`replaces`): поля `build` и id особенностей расы — такой особенности у героя нет
         вовсе, событие для неё не ставится.
         """
-        self.источник(rid, кроме=кроме)
+        self.source(rid, except_=except_)
         for t in self.refs.get(rid).get('traits') or []:
             if isinstance(t, str) and t in self.refs.records:
-                своё = int(self.refs.get(t).get('level') or 0)
-                if t in кроме or своё > self.sheet_axis_level():
+                own_one = int(self.refs.get(t).get('level') or 0)
+                if t in except_ or own_one > self.sheet_axis_level():
                     continue
-                if своё > 1:
-                    self._push_event(своё, RACE_ORDER, TRAIT, t, extra={'label': rid.lower()})
+                if own_one > 1:
+                    self._push_event(own_one, RACE_ORDER, TRAIT, t, extra={'label': rid.lower()})
                     continue
-                self.умение(t, откуда=rid.lower())
-                self.источник(t)
+                self.feature(t, origin=rid.lower())
+                self.source(t)

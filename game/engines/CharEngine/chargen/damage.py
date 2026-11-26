@@ -9,59 +9,59 @@
 части одного вида, «к попаданию оружием», условие и рост от ячейки — одна сборка на лист и бой.
 """
 from . import ifform
-from .dice import add_dice, число
+from .dice import add_dice, num
 from .upcast import growth_words, part_at
 
-ВИДЫ = 'form.damage_types'
+KINDS = 'form.damage_types'
 # Модификатор характеристики словом — у урона и лечения заклинания без героя (каталог конструктора, `mod` None).
 MOD_WORD = 'мод.'
 # вид `weapon` — как у оружия строки: подпись — `plus` ключа `type` формы `on_hit`
-ОРУЖИЕ = 'weapon'
-ПО_ОРУЖИЮ = 'form.on_hit'
+WEAPON = 'weapon'
+ON_HIT_FORM = 'form.on_hit'
 
 
-def вид_урона(lookup, вид, у_оружия=None):
-    """Подпись вида урона («излучение»); `weapon` — вид урона оружия строки (`у_оружия`), без него — «как у оружия»."""
-    if вид == ОРУЖИЕ and у_оружия:
-        вид = у_оружия
-    if вид == ОРУЖИЕ:
-        return ((lookup(ПО_ОРУЖИЮ) or {}).get('keys', {}).get('type', {}).get('plus') or {}).get(ОРУЖИЕ, вид)
-    return ((lookup(ВИДЫ) or {}).get('values') or {}).get(вид, вид)
+def damage_kind(lookup, kind, of_weapon=None):
+    """Подпись вида урона («излучение»); `weapon` — вид урона оружия строки (`of_weapon`), без него — «как у оружия»."""
+    if kind == WEAPON and of_weapon:
+        kind = of_weapon
+    if kind == WEAPON:
+        return ((lookup(ON_HIT_FORM) or {}).get('keys', {}).get('type', {}).get('plus') or {}).get(WEAPON, kind)
+    return ((lookup(KINDS) or {}).get('values') or {}).get(kind, kind)
 
 
-def вид_кратко(lookup, вид):
+def kind_short(lookup, kind):
     """Вид урона на плашке: сокращение формы (`abbr`: «руб.»), без сокращения — полная подпись («огонь»)."""
-    return ((lookup(ВИДЫ) or {}).get('abbr') or {}).get(вид) or вид_урона(lookup, вид)
+    return ((lookup(KINDS) or {}).get('abbr') or {}).get(kind) or damage_kind(lookup, kind)
 
 
-def вид_части(lookup, часть, у_оружия=None):
+def part_kind(lookup, part, of_weapon=None):
     """
     Подпись вида части: один вид (`type`) или один из списка по условию либо на выбор (`types`: «звук или кислота»);
     без вида — ''.
     """
-    if часть.get('type'):
-        return вид_урона(lookup, часть['type'], у_оружия)
-    return ' или '.join(вид_урона(lookup, t) for t in часть.get('types') or [])
+    if part.get('type'):
+        return damage_kind(lookup, part['type'], of_weapon)
+    return ' или '.join(damage_kind(lookup, t) for t in part.get('types') or [])
 
 
-def с_видом(кости, вид):
+def with_kind(dice, kind):
     """«2к10» и «огонь» → «2к10 огонь»; без вида — кости как есть."""
-    return '%s %s' % (кости, вид) if вид else str(кости)
+    return '%s %s' % (dice, kind) if kind else str(dice)
 
 
-def урон(кости, прибавка, вид, сверх=()):
+def damage(dice, bonus, kind, beyond=()):
     """
     Урон строкой: «1к8+3 рубящий + 1к8 излучение». Кости без «к» («1» у безоружного удара) — сразу
-    числом, меньше 0 не бывает; `вид` — подпись (`вид_урона`); `сверх` — готовые части своим видом.
+    числом, меньше 0 не бывает; `kind` — подпись (`damage_kind`); `beyond` — готовые части своим видом.
     """
-    n = число(кости)
-    числом = str(max(0, n + прибавка)) if n is not None else add_dice(кости, прибавка)
-    return с_видом(числом, вид) + ''.join(' + ' + x for x in сверх)
+    n = num(dice)
+    as_number = str(max(0, n + bonus)) if n is not None else add_dice(dice, bonus)
+    return with_kind(as_number, kind) + ''.join(' + ' + x for x in beyond)
 
 
-def часть(lookup, часть_, прибавка=0, у_оружия=None):
+def part(lookup, part_, bonus=0, of_weapon=None):
     """Часть урона `{dice, type}` строкой: «1к8 рубящий», с прибавкой — «1к8+3 рубящий»."""
-    return урон(часть_['dice'], прибавка, вид_части(lookup, часть_, у_оружия))
+    return damage(part_['dice'], bonus, part_kind(lookup, part_, of_weapon))
 
 
 def spell_part(lookup, part, mod, level, slot, base, kind=None):
@@ -84,7 +84,7 @@ def spell_part(lookup, part, mod, level, slot, base, kind=None):
         text = add_dice(dice, (mod or 0) if part.get('mod') else 0) if dice else str(max(0, mod or 0))
     if count:
         text = '%d × %s' % (count, text)
-    return с_видом(text, вид_части(lookup, part) if kind is None else kind)
+    return with_kind(text, part_kind(lookup, part) if kind is None else kind)
 
 
 def spell_parts(lookup, deals, mod, level, slot, base):
@@ -98,7 +98,7 @@ def spell_parts(lookup, deals, mod, level, slot, base):
     for i, d in enumerate(deals):
         head = next((x for x in reversed(deals[:i + 1]) if not x.get('same_type')), d)
         after = deals[i + 1] if i + 1 < len(deals) else {}
-        kind = '' if after.get('same_type') else вид_части(lookup, head)
+        kind = '' if after.get('same_type') else part_kind(lookup, head)
         out.append((d, spell_part(lookup, d, mod, level, slot, base, kind)))
     return out
 

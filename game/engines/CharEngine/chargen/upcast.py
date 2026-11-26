@@ -9,8 +9,8 @@
 `mechanics.damage_at` и загрузчик ядра
 конструктора, как разворот затрат `refs.costs`.
 """
-from .common import на_уровне
-from .dice import add_dice, простые_кости
+from .common import at_level
+from .dice import add_dice, plain_dice
 from .refs import costs
 
 FORM = 'form.slot_growth'
@@ -47,8 +47,8 @@ def plain(obj):
 
 
 def _row(steps, at):
-    """Строки ступеней `steps` (`by_slot`, `by_level`), слитые до `at` (`common.на_уровне`), без `level` строки."""
-    row = на_уровне(steps, at)
+    """Строки ступеней `steps` (`by_slot`, `by_level`), слитые до `at` (`common.at_level`), без `level` строки."""
+    row = at_level(steps, at)
     row.pop('level', None)
     return row
 
@@ -70,7 +70,7 @@ def at_slot(obj, slot, base, lookup, level=None):
     функция итога на лист, бой и сверки; `lookup` — записи словаря механики по id (растущие ключи — `one_of` формы
     `slot_growth`). По порядку:
     - ступень уровня персонажа — строка `by_level` на `level` (заговор: кости, лучи «Мистического заряда»; None — нет);
-    - ступень ячейки — строки `by_slot` (форма `slot_steps`, `common.на_уровне`): ключи строки вместо своих;
+    - ступень ячейки — строки `by_slot` (форма `slot_steps`, `common.at_level`): ключи строки вместо своих;
     - рост `per_slot` (форма `slot_growth`) на столько уровней, на сколько ячейка выше заклинания, у каждого растущего
       ключа, который есть в объекте (None — не растёт):
       - `dice` — прибавка за каждый уровень выше, а с `every` — за каждые `every` уровней, целыми шагами вниз (порог
@@ -103,7 +103,7 @@ def _grown(k, value, plus, above, growth):
         if not steps:
             return value
         grown = add_dice(value, plus, steps)
-        top, got = простые_кости(growth.get('max')), простые_кости(grown)
+        top, got = plain_dice(growth.get('max')), plain_dice(grown)
         return growth['max'] if top and got and top[1] == got[1] and got[0] > top[0] else grown
     if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (value, plus)):
         return value + plus * above
@@ -129,7 +129,7 @@ def concentration_at(rec, slot):
     form = (rec.get('mech') or {}).get('duration')
     if not isinstance(form, dict):
         return None
-    return на_уровне(form.get('by_slot'), slot or 0).get('concentration', form.get('concentration'))
+    return at_level(form.get('by_slot'), slot or 0).get('concentration', form.get('concentration'))
 
 
 def concentration_words(slot, lookup, no_slot=False):
