@@ -11,9 +11,9 @@
 import copy
 
 from .gearrow import is_weapon
-from .slots import (_named, add_to_stack, attack_groups, item_base, item_resources, item_spell_build,
-                    own_part, record_of, stack_key, take_away, sheet_item, place_of,
-                    title_)
+from .slots import (add_to_stack, attack_groups, item_base, item_resources, item_spell_build,
+                    own_part, record_of, stack_key, take_away, place_of)
+from .stackcount import item_words, sheet_item, title_, with_count
 
 
 def record_ref(refs, x):
@@ -144,7 +144,7 @@ def _give(refs, items, row, k):
     place = place_of(refs, row)
     worn = bool(row.get('worn')) and not any(x.get('worn') and place_of(refs, x) == place for x in items)
     row = list_row(row)
-    return add_to_stack(refs, items, dict(row, name=_named(title_(row), k), worn=worn))[0]
+    return add_to_stack(refs, items, dict(with_count(row, title_(row), k), worn=worn))[0]
 
 
 def list_row(x):
@@ -193,7 +193,7 @@ def follow_copies(items, was, new):
 
 def _groups(refs, rows, near):
     """
-    Строки списка по вещам: {(тождество `slots.stack_key` — название без «×N», пометки места и номера правила стопки,
+    Строки списка по вещам: {(тождество `slots.stack_key` — название без пометки места и номера правила стопки,
     запись, основа, запас при находке `ref.stock`; `infusion`; своё `slots.own_part` — текст не записи и звезда): [строки]}, в порядке списка.
     Номер «№k» снимается по соседям `near` — строкам обеих сторон сравнения: «Палка №2» без «Палки» в новом списке —
     та же вещь, что «Палка» старого. Одноимённые копия изобретателя и найденная вещь — разные вещи (`infusion`), вещь со
@@ -207,13 +207,16 @@ def _groups(refs, rows, near):
 
 
 def _n(rows):
-    """Сколько штук в строках (сумма «×N»)."""
+    """Сколько штук в строках (сумма чисел строк, `stackcount.sheet_item`)."""
     return sum(sheet_item(x)[1] for x in rows)
 
 
 def _shown(x):
-    """Название строки в строках изменений; копия изобретателя — с пометкой: одноимённая найденная — другая вещь."""
-    return x.get('name', '') + (' (копия изобретателя)' if x.get('infusion') else '')
+    """
+    Строка в строках изменений словами для модели (`stackcount.item_words`: «Кинжал [2 шт.]»); копия изобретателя — с
+    пометкой: одноимённая найденная — другая вещь.
+    """
+    return item_words(x) + (' (копия изобретателя)' if x.get('infusion') else '')
 
 
 def _record_label(refs, x):
@@ -235,7 +238,7 @@ def _kin(refs, a, was, b, now):
 def _marks(was, now, name, old_name):
     """
     Надето/снято, настроено/настройка снята: одна строка с обеих сторон — её отметки (переименование и пометка места —
-    не «снято + надето»); несколько — по названиям без «×N» (`slots.title_`; число в стопке — не другая строка),
+    не «снято + надето»); несколько — по названиям без числа (`stackcount.title_`; число в стопке — не другая строка),
     старые — под новым именем вещи `name`.
     """
     lines = []

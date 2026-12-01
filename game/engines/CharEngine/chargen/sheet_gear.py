@@ -13,8 +13,9 @@ from .sheet_html import name_html, to_html
 from .slots import record_text, worn_marked
 
 
-# Правило КД без доспехов (PHB, гл. 1): `build.ac` — основа и характеристики (10 + ЛОВ), обе обязательны.
-NO_ARMOR_TITLE = 'Без доспехов'
+# Правило КД без доспехов (PHB, гл. 1; пометка записи `code`): `build.ac` — основа и характеристики (10 + ЛОВ), обе
+# обязательны.
+NO_ARMOR = 'unarmored'
 # Признаки условия `if` сборки (`build.if`, `ac.if`, `martial_arts.if`) и их значения, которые
 # сборка проверяет (`_worn_met`): что надето и два рукопашных в руках. Прочие признаки и значения
 # условие не гасят.
@@ -63,7 +64,7 @@ class Gear:
         """
         refs = self.refs
         options, shields, item_notes, no_ac, shell = [], [], {}, None, None
-        b = refs.field(NO_ARMOR_TITLE, 'build.ac', ('base', 'abilities'))
+        b = refs.field(refs.by_code(NO_ARMOR), 'build.ac', ('base', 'abilities'))
         options.append((b['base'] + sum(modifier[a] for a in b['abilities']),
                          False, 'без доспехов', True, None, None))
         no_armor = next((rid for rid, ac in self.ac if ac.get('no_armor')), None)

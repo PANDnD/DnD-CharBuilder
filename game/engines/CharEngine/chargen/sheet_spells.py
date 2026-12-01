@@ -10,8 +10,9 @@ from .spells import top_circle
 from .spellprops import (RITUAL, cast_fields, conc_fields, damage_words, prop_rows, range_words, reaction_when,
                          strike_props)
 
-# Подпись строки «Заклинательства» с числами заклинательства класса. Хозяин — этот модуль: по ней бой берёт числа
-# заклинания, чей источник не назван (`engine/dmlib/sheetfight.spell_numbers`).
+# Строка «Заклинательства» с числами заклинательства класса у героя с одним заклинателем: код (`id`) и подпись. Хозяин —
+# этот модуль: по ней бой берёт числа заклинания, чей источник не назван (`engine/dmlib/sheetfight.spell_numbers`).
+CLASS_ROW_ID = 'spell_ability'
 CLASS_ROW = 'Характеристика'
 # Правило СЛ спасброска от заклинаний (PHB, гл. 10): основа — `build.save_dc.base` этой записи (8 + мастерство +
 # модификатор базовой характеристики); атака заклинанием — та же формула без основы.

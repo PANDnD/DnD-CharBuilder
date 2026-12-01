@@ -13,7 +13,7 @@
   по вещам листа и рецепту, решение игрока 21.10.2026),
   заклинательство и известные заклинания; КД и строки атаки — по снаряжению листа,
   а не стартовому;
-- из листа — имя, кампания, вкладки (кроме прежнего стандартного названия бланка — `OLD_TAB_TITLES`: его
+- из листа — имя, приключение, вкладки (кроме прежнего стандартного названия бланка — `OLD_TAB_TITLES`: его
   заменяет название нового листа; это переход формы листа, а не отставание от рецепта — строкой в `form_changes`,
   не в `changes`, как и поля, которых в листе не было, — `NEW_FIELDS`), тема, текущие и временные хиты, остатки
   ресурсов и ячеек, эффекты, снаряжение, монеты, умения, добавленные в
@@ -41,11 +41,13 @@ import copy
 from .build import build
 from .hitdice import HIT_DICE, carried_parts, parts_words
 from .inventory import diff_lines, follow_copies, with_tables
-from .slots import title_, sheet_item, worn_marked
+from .slots import worn_marked
+from .stackcount import item_words, sheet_item, title_
 from .recipe import books_of, classes_of
 from .recipeform import broken, recipe_field, sift
 from .refbuild import numbered_base, resources_made
 from .refcosts import COMMON_SLOT, PACT_SLOT, SLOT_BLOCKS
+from .refs import COINS
 from .ownedline import OWNED_BLOCK_ID
 from .sheet_html import from_html
 
@@ -269,9 +271,24 @@ def _diff_header(out, old, before, new_sheet, gear_items, gear_lines, refs):
     # таблицы вещей — из записи: в игре они не правятся; в `changes` не идёт, это не изменение рецепта
     if s.get('equipment'):
         s['equipment'] = [with_tables(x, refs) for x in s['equipment']]
-    if o.get('coins') == before['sheet'].get('coins') and o.get('coins') != n['coins']:
+    # лист до кодов монет (ДР6) сравнивается без `id`: иначе неигранные монеты не сошлись бы со сборкой и остались без кода
+    if _coins_uncoded(o.get('coins')) == _coins_uncoded(before['sheet'].get('coins')) and o.get('coins') != n['coins']:
         s['coins'] = n['coins']
+    _code_coins(s.get('coins'), refs)
     return changes
+
+
+def _coins_uncoded(coins):
+    """Строки монет листа без поля `id` — для сравнения листа до кодов со сборкой."""
+    return [{k: v for k, v in c.items() if k != 'id'} if isinstance(c, dict) else c for c in coins or []]
+
+
+def _code_coins(coins, refs):
+    """Строке монеты без `id` с подписью курса (`COINS`) — `id` по подписи; своя строка вне курса — как есть. На месте."""
+    codes = {c['label']: c['id'] for c in refs.field(refs.by_code(COINS), 'coins')}
+    for c in coins or []:
+        if isinstance(c, dict) and not c.get('id') and c.get('k') in codes:
+            c['id'] = codes[c['k']]
 
 
 # Прежние названия вкладок бланка листа (`system/templates/sheet/meta.json`, `tabs`) по `id`: «Лист персонажа» —
@@ -648,10 +665,10 @@ def _mark_worn(gear_items, worn_names):
         is_worn = title_(x) in worn_names
         if is_worn and n > 1:
             changes.append('%s — не надет: надевается один — `dm char item "%s" --wear` отделит его'
-                       % (x.get('name'), title_(x)))
+                       % (item_words(x), title_(x)))
             is_worn = False
         elif is_worn:
-            changes.append('надето: %s' % x.get('name'))
+            changes.append('надето: %s' % item_words(x))
         out.append(dict(x, worn=is_worn))
     return out, changes
 

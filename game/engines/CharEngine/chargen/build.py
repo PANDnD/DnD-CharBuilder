@@ -217,7 +217,7 @@ def build(recipe, refs=None, items=None, offers=False):
     'stale': ответы на выборы, которых у героя уже нет — сменили расу или вариант,
     'given': {путь: заметка} — ответы, которых нет среди вариантов, потому что их уже дал источник раньше в
     сборке (они и в `errors`; снимает `build_without_stale(given=True)`),
-    'worn': названия надетых вещей (как в листе, без «×N») — у нового героя и у листа без
+    'worn': названия надетых вещей (как в листе: ключ строки, без числа) — у нового героя и у листа без
     отметок их выбирает сборка,
     'proficiencies': владения героя {skills, tools, languages, armor, weapons: [id]},
     'proficiency_sources': кто дал каждое владение {вид: {id: [{id, title, source_owner, class}]}}
@@ -241,11 +241,12 @@ def build(recipe, refs=None, items=None, offers=False):
     'spell_sources': чем герою дано каждое заклинание листа {название карточки: [{title, class, at, kind}]}
     (`SpellSources.spell_sources`): пометки колонки «Выбрано всего» шага «Заклинания»,
     'ability_parts': из чего значения характеристик {характеристика: {parts: [{id, title, source_owner, class, ref,
-    value, levels, set}], score}} (`AbilityScores.ability_parts`), 'skill_checks': числа навыков {навык: {mods: {none,
+    value, levels, set}], score, bonus}} (`AbilityScores.ability_parts`), 'skill_checks': числа навыков {навык: {mods: {none,
     proficient, expert}, expert_from: [{id, title, source_owner, class}]}} — без владения, с владением, с
     компетентностью, строка листа берёт одно из них (`Sheet._sheet_skills`), 'tool_checks': то же у инструментов героя,
     без `none` (`OwnedLines.tool_rows`) — блоки шага «Характеристики»: выбор навыков, отмеченный не до конца, ядро не
     видит, и число к отметке страница берёт готовым,
+    'height_cm': рост рецепта в сантиметрах или None (`Biography.height_cm`) — подпись под ростом шага «Личность»,
     'class_offers' (с `offers`): классы, которые можно взять следующим уровнем впервые, почему нельзя и требования той
     же формы (`Multiclass.class_offers`), и 'offer_scores': характеристики, по которым они сверены
     (`Multiclass.offer_scores`)}.
@@ -268,6 +269,7 @@ def build(recipe, refs=None, items=None, offers=False):
             'level_limits': level_limits(builder.r), 'order_mixed': order_mixed(builder.r), 'levels': builder.levels,
             'level_hp': builder.level_hp, 'spell_sources': builder.spell_sources(),
             'ability_parts': builder.ability_parts(), 'skill_checks': builder.skill_checks, 'tool_checks': builder.tool_checks,
+            'height_cm': builder.height_cm,
             **({'class_offers': builder.class_offers(None if offers is True else offers),
                 'offer_scores': builder.offer_scores()} if offers else {})}
 

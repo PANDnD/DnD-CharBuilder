@@ -4,7 +4,8 @@
 """
 from .gearrow import needs_attunement
 from .sheet_html import to_html
-from .slots import _named, add_to_stack, kit_contents, record_of, record_text, title_
+from .slots import add_to_stack, kit_contents, record_of, record_text
+from .stackcount import title_, with_count
 
 
 # Часть пути выбора стартового снаряжения: `<запись>#equipment/<строка>[/options/k][/choices/i]` (`starting_kit`); поле
@@ -14,11 +15,11 @@ STARTING_EQUIPMENT = '#equipment/'
 
 def _kit_row(v):
     """
-    Вещь стартового набора сборки — строкой листа для правила стопки: название с «×N», свой текст, ссылка на запись,
-    у копии изобретателя — отметка `infusion`.
+    Вещь стартового набора сборки — строкой листа для правила стопки: название с числом (`with_count`), свой текст,
+    ссылка на запись, у копии изобретателя — отметка `infusion`.
     """
-    return dict({'name': _named(v['name'], v['count']), 'text': v['text']},
-                **({'ref': {'id': v['id']}} if v['id'] else {}), **({'infusion': True} if v.get('копия') else {}))
+    return with_count(dict({'text': v['text']}, **({'ref': {'id': v['id']}} if v['id'] else {}),
+                           **({'infusion': True} if v.get('copy') else {})), v['name'], v['count'])
 
 
 class SourceKit:
@@ -88,16 +89,17 @@ class SourceKit:
     def kit_shares(self):
         """
         Доли стартового набора по выборам — строки листа с путём выбора, который их дал (`from`: строка снаряжения
-        записи, вариант `…/options/k`, выбор `…/choices/i`; копия изобретателя — id умения): название с «×N», описание
-        (своё или записи), ссылка, надето и настроено ли в наборе, `infusion` у копии. По ним сервер конструктора
-        меняет список при смене набора (`inventory.follow_kit`): выбор, чьи доли не изменились, вещей не трогает.
+        записи, вариант `…/options/k`, выбор `…/choices/i`; копия изобретателя — id умения): название с числом
+        (`with_count`), описание (своё или записи), ссылка, надето и настроено ли в наборе, `infusion` у копии. По ним
+        сервер конструктора меняет список при смене набора (`inventory.follow_kit`): выбор, чьи доли не изменились,
+        вещей не трогает.
         """
-        return [dict({'from': path, 'name': _named(row['name'], row['count']),
-                      'text': row['text'] or record_text(self.refs, row['id']), 'worn': bool(v.get('worn'))},
-                     **({'attuned': bool(v.get('attuned'))}
-                        if row['id'] and needs_attunement(self.refs.records.get(row['id']) or {}) else {}),
-                     **({'ref': {'id': row['id']}} if row['id'] else {}),
-                     **({'infusion': True} if row.get('копия') else {}))
+        return [with_count(dict({'from': path, 'text': row['text'] or record_text(self.refs, row['id']),
+                                 'worn': bool(v.get('worn'))},
+                                **({'attuned': bool(v.get('attuned'))}
+                                   if row['id'] and needs_attunement(self.refs.records.get(row['id']) or {}) else {}),
+                                **({'ref': {'id': row['id']}} if row['id'] else {}),
+                                **({'infusion': True} if row.get('copy') else {})), row['name'], row['count'])
                 for path, row, v in self.shares]
 
     def _to_kit(self, row, path):
@@ -111,7 +113,7 @@ class SourceKit:
         вещь, чьё название — запись снаряжения (`slots.record_of`, то же у `slots.renamed`), — эта запись со своим
         текстом: «Священный символ» Прислужника. Доля выбора `path` — в `shares` (`kit_shares`).
         """
-        rid = row['id'] or record_of(self.refs, {'name': row['name']})
+        rid = row['id'] or record_of(self.refs, name=row['name'])
         if rid != row['id']:
             row = dict(row, id=rid, ref=self.refs.file[rid])
         probes = [_kit_row(v) for v in self.gear_items]

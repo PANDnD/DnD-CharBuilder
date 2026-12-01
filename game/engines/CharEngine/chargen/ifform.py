@@ -9,6 +9,7 @@
 через `mechanics.if_words`) и листа конструктора; правило вещи «только надетой» (`worn_rules`) — одно у листа и боя.
 Движок не импортирует: записи по id даёт читатель.
 """
+from .kinds import is_condition
 
 FORM = 'form.if'
 # Служебный ключ признака формы: кто его проверяет, и его значения — сборка листа, бой, никто.
@@ -23,9 +24,6 @@ CHECKERS_SEP = '|'
 # Служебный ключ числового признака формы: шаблон подписи с одним `%s` под число («в пределах %s фт»);
 # без него — «<подпись признака>: <число>». Проверка — там же, где `checked_by`.
 PHRASE = 'phrase'
-# Ключ самой формы: тег записей, чей заголовок в подписи — со строчной (состояния: в книге
-# «очарован»; умения — с заглавной, «Ярость»). Тег — в словаре: движок, его хозяин, ifform не даёт.
-LOWER_TAG = 'lower_tag'
 TEXT = 'text'           # признак «условие словами»: дословно, последним
 # Условие строкой — старой формы нет: замечание `dm validate` (`mechcheck._check`) и отказ читателя
 # (`form_of`) — этими словами.
@@ -62,12 +60,12 @@ def words(cond, lookup):
     значений — «a, b или c»; число — шаблоном признака (`phrase`: «в пределах 5 фт»), без него —
     «<подпись>: <число>»; `text` — дословно последним. `lookup(id)` — запись по id: словарь
     механики раскрытым (форма `form.if`) и записи справочников (подпись id — заголовок без
-    уточнения в скобках; у записи с тегом формы `lower_tag` — со строчной: «очарован», прочие — как
+    уточнения в скобках; у состояния (`kinds.is_condition`) — со строчной: «очарован», прочие — как
     в книге: «Ярость»).
     """
     form = lookup(FORM) or {}
     features = form.get('keys') or {}
-    parts = [_feature_words(k, features.get(k) or {}, v, lookup, form.get(LOWER_TAG))
+    parts = [_feature_words(k, features.get(k) or {}, v, lookup)
              for k, v in form_of(cond).items() if k != TEXT]
     return ', '.join(parts + ([cond[TEXT]] if cond.get(TEXT) else []))
 
@@ -110,21 +108,21 @@ def value_words(cond, lookup):
         if k == TEXT:
             continue
         if spec.get('kind') in ('bool', 'number'):
-            out[k] = _feature_words(k, spec, v, lookup, form.get(LOWER_TAG))
+            out[k] = _feature_words(k, spec, v, lookup)
         else:
-            out[k] = _values_words(spec, v, lookup, form.get(LOWER_TAG))
+            out[k] = _values_words(spec, v, lookup)
     return out
 
 
-def _feature_words(key, spec, value, lookup, lower_tag):
+def _feature_words(key, spec, value, lookup):
     """Подпись признака `key` условия по его описанию в форме `spec` (`words`); описания нет —
-    имя признака. `lower_tag` — тег записей, чей заголовок со строчной (`LOWER_TAG` формы)."""
+    имя признака."""
     kind, names, label = spec.get('kind'), spec.get('values') or {}, spec.get('label') or key
     if kind == 'bool':
         return names.get('true' if value else 'false') or '%s: %s' % (label, 'да' if value else 'нет')
     if kind == 'number' and spec.get(PHRASE):
         return spec[PHRASE] % value
-    shown = _values_words(spec, value, lookup, lower_tag)
+    shown = _values_words(spec, value, lookup)
     if _own_phrases(spec, lookup):
         return shown
     return '%s: %s' % (label, shown)
@@ -149,11 +147,11 @@ def _own_phrases(spec, lookup):
     return all(names[k] != base.get(k) for k in names)
 
 
-def _values_words(spec, value, lookup, lower_tag):
+def _values_words(spec, value, lookup):
     """Значения признака (одно или список) подписями — своими (`values` описания `spec`) или
     заголовками записей по id, через «или» (`_or`)."""
     names = spec.get('values') or {}
-    return _or([str(names.get(x) or _title(x, lookup, lower_tag))
+    return _or([str(names.get(x) or _title(x, lookup))
                 for x in (value if isinstance(value, list) else [value])])
 
 
@@ -162,14 +160,14 @@ def _or(shown):
     return ' или '.join(x for x in (', '.join(shown[:-1]), ''.join(shown[-1:])) if x)
 
 
-def _title(rid, lookup, lower_tag):
-    """Подпись id записи: заголовок без уточнения в скобках; у записи с тегом `lower_tag` — со
+def _title(rid, lookup):
+    """Подпись id записи: заголовок без уточнения в скобках; у состояния (`kinds.is_condition`) — со
     строчной («Очарован (Charmed)» → «очарован»), прочие — как есть («Ярость»); записи нет — сам id."""
     rec = lookup(rid) if isinstance(rid, str) else None
     if not rec:
         return str(rid)
     title = str(rec.get('title') or rid).split(' (')[0]
-    if lower_tag and lower_tag in (rec.get('tags') or []):
+    if is_condition(rid):
         return title[:1].lower() + title[1:]
     return title
 

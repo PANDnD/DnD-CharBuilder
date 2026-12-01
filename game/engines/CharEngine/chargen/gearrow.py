@@ -140,7 +140,7 @@ def inactive_words(code):
     Почему вещь способа при себе не действует, словами: «вещь не настроена» (код `INACTIVE`); код, которого словарь не
     знает (лист новее движка), — как есть: «вещь <код>». Одни слова у «Наложения» листа
     (`sheet_spell_cards._casting_notes`), отказа боя (`dmlib.commands.castway._inactive_text`) и строки заклинания
-    `dm sheet --author` (`dmlib.sheetauthor._spell_line`).
+    `dm sheet --author` (`dmlib.sheetspells.spell_line`).
     """
     return 'вещь %s' % INACTIVE.get(code, code)
 

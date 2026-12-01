@@ -14,7 +14,7 @@ from .abilities import ABILITIES, ability_captions
 from .gearrow import heavy_hinders, magic_item_of
 from .refs import CRIT_RULE
 from .refbuild import crit_threshold
-from .sheet_attacks import MAGIC_PROP, mode_kinds, mode_prop, weapon_range, proficiency_mark
+from .sheet_attacks import MAGIC, ONE_HAND, TWO_HANDS, mode_kinds, mode_prop, weapon_range, proficiency_mark
 from .sheet_html import to_html
 from .spellprops import ATTACK_PROPS, prop_row
 
@@ -77,10 +77,10 @@ class WeaponMarks:
                 continue
             mode = mark_entry.get('mode')
             mark = {k: v for k, v in mark_entry.items() if k != 'mode'}
-            if not mode or mode in mode_kinds('одной рукой', wpn.ranged, wpn.thrown, wpn.one_handed,
+            if not mode or mode in mode_kinds(ONE_HAND, wpn.ranged, wpn.thrown, wpn.one_handed,
                                                  wpn.two_handed):
                 out.append(mark)
-            elif wpn.w.get('versatile') and mode in mode_kinds('двумя руками', wpn.ranged, wpn.thrown,
+            elif wpn.w.get('versatile') and mode in mode_kinds(TWO_HANDS, wpn.ranged, wpn.thrown,
                                                                 wpn.one_handed, wpn.two_handed):
                 out.append(dict(mark, prop=ATTACK_PROPS['versatile']))
         return out
@@ -128,7 +128,7 @@ class WeaponMarks:
             props.append({'k': 'Характеристика', 'v': wpn.ability})
         magical = self._magical(wpn)
         if magical:
-            props.append({'k': MAGIC_PROP, 'v': magical})
+            props.append(prop_row(MAGIC, magical, ATTACK_PROPS))
         props += [self._spell_mark(wpn, modifier, pb, src, wm, extra_) for _x, src, wm in spells
                   if self._row_fits(wpn.base_id, wpn.properties, wpn.magic, wpn.from_feature, wm['weapons'],
                                            wpn.unarmed, magic_item_of(wpn.v))]

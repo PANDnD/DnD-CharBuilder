@@ -7,7 +7,7 @@ from .common import signed, at_level
 from .abilities import ability_captions
 from .refs import RefError
 from .sheet_html import name_html, to_html
-from .sheet_spells import CLASS_ROW, SPELL_DC, spell_mod
+from .sheet_spells import CLASS_ROW, CLASS_ROW_ID, SPELL_DC, spell_mod
 
 
 def best_ability(abilities, mods):
@@ -141,7 +141,7 @@ class SpellNumbers:
         a = sc['ability']
         dc, attack = self._numbers(a, modifier, pb, class_)
         if not several:
-            out = [{'k': CLASS_ROW, 'v': '%s %s' % (captions[a], signed(modifier[a])), **self._number_fields(a, modifier, pb, class_),
+            out = [{'id': CLASS_ROW_ID, 'k': CLASS_ROW, 'v':'%s %s' % (captions[a], signed(modifier[a])), **self._number_fields(a, modifier, pb, class_),
                     'class': class_},
                    # число полное, вклад вещей — окном (`sheet_hints`)
                    {'k': 'СЛ спасброска', 'v': str(dc), **self._spells_window(dc, 'dc_bonus', class_)},

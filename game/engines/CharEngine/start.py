@@ -218,9 +218,17 @@ def stop(proc=None, say=print):
     return False
 
 
-def start(say=print) -> bool:
+def start(say=print, stoppable=False) -> bool:
+    """
+    Поднимает сервер отдельным процессом и ждёт, пока он ответит. `stoppable` — окна, которое его гасит, нет: страница
+    покажет кнопку «Выключить конструктор» (`server.paths.STOPPABLE`).
+    """
+    from server.paths import STOPPABLE
     cmd = [sys.executable, "-m", "uvicorn", "server.app:app", "--host", "127.0.0.1", "--port", str(PORT)]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    env.pop(STOPPABLE, None)
+    if stoppable:
+        env[STOPPABLE] = "1"
     flags = 0
     if os.name == "nt":
         flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
@@ -302,13 +310,16 @@ def prepare(say=print):
     return None
 
 
-def serve(say=print) -> int:
-    """Сервер работает: уже запущен или поднят. Код выхода: 0, 1 — не запустился, 2 — порт занят."""
+def serve(say=print, stoppable=False) -> int:
+    """
+    Сервер работает: уже запущен или поднят (`stoppable` — как у `start`). Код выхода: 0, 1 — не запустился, 2 — порт
+    занят.
+    """
     if alive():
         say(f"Уже запущен: {URL}")
     elif taken(say):
         return 2
-    elif not start(say):
+    elif not start(say, stoppable):
         return 1
     else:
         say(f"Запущен: {URL}")

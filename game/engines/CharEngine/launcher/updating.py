@@ -3,9 +3,12 @@
 
 Окно скачивает или берёт срез нового конструктора, распаковывает его во временную папку
 `%TEMP%\\DnD-CharBuilder-update-*` (в ней ZIP и срез: установщик в конце сам её убирает) и передаёт дело
-установщику: останавливает сервер, запускает `install.ps1 -Auto` из среза отдельным скрытым процессом
-и закрывается — установщик ждёт выхода окна (`-WaitPid`) и только потом трогает файлы. Удаление —
-так же, `uninstall.ps1 -Gui`. Все вызовы долгие: окно зовёт их из рабочих потоков.
+установщику: останавливает сервер, запускает установщик среза в режиме обновления отдельным процессом
+и закрывается — установщик ждёт выхода окна и только потом трогает файлы; его окно сразу на ходе
+обновления. Windows — `install\\install.ps1 -Auto … -WaitPid` (срез прежней раскладки — `install.ps1` из корня),
+Linux и macOS — `sh install_Linux.sh --auto … --wait-pid` (своей сессией: закрытие лаунчера его не задевает). Удаление —
+так же из папки `install` установки: `uninstall.ps1 -Gui` или `sh uninstall_Linux.sh`, окно удаления с вопросом. Все
+вызовы долгие: окно зовёт их из рабочих потоков.
 """
 import os
 import shutil
@@ -17,10 +20,10 @@ from pathlib import Path
 
 import start
 from update import archive, versions
+from update.installer import STATE_FILE, WORKDIR_PREFIX
 
-WORKDIR_PREFIX = "DnD-CharBuilder-update-"
-STATE_FILE = "install-state.json"
-UNINSTALL = "uninstall.ps1"
+# удаление в установке (путь от её корня), по `os.name`
+UNINSTALL = {"nt": "install/uninstall.ps1", "posix": "install/uninstall_Linux.sh"}
 POWERSHELL = ["powershell", "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"]
 UNINSTALL_QUESTION = "Удалить конструктор персонажа D&D? Сохранённые герои останутся."
 NOT_INSTALLED = ("Работает из репозитория, а не из установки: «Обновить» и «Удалить» "
@@ -43,12 +46,12 @@ def install_root():
         return None
 
 
-def is_installation(root) -> bool:
+def is_installation(root, system=os.name) -> bool:
     """
     Корень — настоящая установка, а не репозиторий разработки: в нём лежат запись установки и
-    удаление. Только в ней «Обновить» и «Удалить» включены.
+    удаление своей системы. Только в ней «Обновить» и «Удалить» включены.
     """
-    return bool(root) and all((Path(root) / name).is_file() for name in (STATE_FILE, UNINSTALL))
+    return bool(root) and all((Path(root) / name).is_file() for name in (STATE_FILE, UNINSTALL[system]))
 
 
 def day(version) -> str:
@@ -118,17 +121,28 @@ def unpack_zip(zip_path, say) -> Path:
     return _in_workdir(lambda work: archive.extract_archive(zip_path, work))
 
 
-def update_command(slice_dir, target, pid) -> list:
-    """Командная строка установщика из среза: режим обновления, ждёт выхода процесса `pid`."""
+def update_command(slice_dir, target, pid, system=os.name) -> list:
+    """
+    Командная строка установщика из среза: режим обновления, ждёт выхода процесса `pid`. Windows —
+    `install\\install.ps1`, у среза прежней раскладки (откат из ZIP) — `install.ps1` в корне; Linux и macOS —
+    `install_Linux.sh`, папку среза он передаёт установке сам.
+    """
     slice_dir = Path(slice_dir)
-    return [*POWERSHELL, str(slice_dir / "install.ps1"), "-Auto", "-Source", str(slice_dir),
+    if system != "nt":
+        return ["sh", str(slice_dir / "install_Linux.sh"), "--auto", "--target", str(target), "--wait-pid", str(pid)]
+    script = slice_dir / "install" / "install.ps1"
+    if not script.is_file():
+        script = slice_dir / "install.ps1"
+    return [*POWERSHELL, str(script), "-Auto", "-Source", str(slice_dir),
             "-Target", str(target), "-WaitPid", str(pid)]
 
 
-def uninstall_command(target, pid) -> list:
+def uninstall_command(target, pid, system=os.name) -> list:
     """Командная строка удаления из установки: окно с вопросом, ждёт выхода процесса `pid`."""
-    return [*POWERSHELL, str(Path(target) / UNINSTALL), "-Gui", "-WaitPid", str(pid),
-            "-Target", str(target)]
+    script = str(Path(target) / UNINSTALL[system])
+    if system != "nt":
+        return ["sh", script, "--wait-pid", str(pid), "--target", str(target)]
+    return [*POWERSHELL, script, "-Gui", "-WaitPid", str(pid), "-Target", str(target)]
 
 
 def hand_over(cmd, say) -> bool:
@@ -142,8 +156,8 @@ def hand_over(cmd, say) -> bool:
     # без DETACHED_PROCESS: PowerShell с окном WinForms без консоли выходит сразу с кодом 0, ничего не сделав
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     try:
-        subprocess.Popen(cmd, creationflags=flags, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+        subprocess.Popen(cmd, creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, close_fds=True, start_new_session=(os.name != "nt"))
     except OSError as e:
         say(f"Не удалось запустить установщик: {e}")
         return False

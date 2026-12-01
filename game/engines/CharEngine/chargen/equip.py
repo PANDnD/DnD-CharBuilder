@@ -13,8 +13,9 @@ import copy
 
 from .build import build
 from .gearrow import needs_attunement
-from .slots import (StackError, _row, attuned_of, back_to_stack, base_name, counted_attuned, held_hands, refused_attuned,
-                    take_one, take_to_wear, sheet_item, over_attunement, place_of, title_, worn_marked)
+from .slots import (_row, attuned_of, back_to_stack, base_name, counted_attuned, held_hands, refused_attuned,
+                    take_one, take_to_wear, over_attunement, place_of, worn_marked)
+from .stackcount import StackError, count_of, item_words, sheet_item, title_, with_count
 from .update import _mark_worn
 
 
@@ -66,7 +67,7 @@ def attune_refusal(refs, items, name, on, limit, refused=()):
         return None
     x = _row(items, name)
     if not attunable(refs, x):
-        return '«%s» настройки не требует' % name
+        return '«%s» настройки не требует' % item_words(x)
     after = counted_attuned([dict(e, attuned=True) if e is x else e for e in items], refused)
     problems = over_attunement(after, limit)
     return 'так не настроиться: %s' % '; '.join(problems) if problems else None
@@ -108,7 +109,7 @@ def marked(items, result):
     """
     Вещи с отметками «надето»: у списка без них ни у одной вещи (лист до отметок, новый герой) — те, что надела сборка
     `result` (`build()['worn']`: лучший доспех и щит), тем же правилом, что обновление листа (`update._mark_worn`:
-    строку «Щит ×2» надетой не отметить); с отметками — как есть.
+    строку «Щит» с `count` 2 надетой не отметить); с отметками — как есть.
     """
     return items if worn_marked(items) else _mark_worn(items, result['worn'])[0]
 
@@ -187,10 +188,10 @@ def _slot_cells(refs, items, rows):
 def item_rows(refs, items, result):
     """
     Вещи окна «Экипировка» готовыми полями — по размеченному списку `items`, в его порядке, и его сборке `result`
-    (`marked_build`): [{name, title — название без «×N» и пометки места (`slots.base_name`: по нему страница находит
+    (`marked_build`): [{name, title — название без пометки места (`slots.base_name`: по нему страница находит
     вещь после правки), slot — место или None, worn, count, attunable — запись требует настройки, attuned, refused —
     фраза книги, если герою не настроиться, unchecked — что не проверено}]. Вердикт настройки — сборки
-    (`result['attunement']`, по названию без «×N»); у вещи без условия — `refused` None.
+    (`result['attunement']`, по названию — ключу строки); у вещи без условия — `refused` None.
     """
     verdict = {x['name']: x for x in result['attunement']}
     rows = []
@@ -208,11 +209,14 @@ def board(refs, items, result, rows):
     Окно «Экипировка» готовыми полями — по тому же списку и сборке, что строки вещей `rows` (`item_rows`: строки, КД и
     атаки — по одному списку): {slots: ячейки (`_slot_cells`), held: [{name, hands}] — чем заняты руки, щит тоже
     (`slots.held_hands`; сумма — `used` ячейки «в руках»), attunement: {used, total, names — настроенные, что занимают
-    предел (`counted_attuned`)}, ac: {v, hint} — плитка КД листа (`id` `ac`)}.
+    предел (`counted_attuned`), строками {name, count?}: число страница пишет сама (`itemTitle` стола)}, ac: {v, hint} —
+    плитка КД листа (`id` `ac`)}.
     """
     sheet = result['sheet']['sheet']
     ac = next((t for t in sheet.get('stats') or [] if t.get('id') == 'ac'), {})
+    attuned = attuned_of(counted_attuned(items, refused_attuned(result['attunement'])))
     return {'slots': _slot_cells(refs, items, rows),
             'held': [{'name': name, 'hands': n} for name, n in held_hands(refs, items)],
-            'attunement': dict(sheet.get('attunement') or {}, names=[x['name'] for x in attuned_of(
-                counted_attuned(items, refused_attuned(result['attunement'])))]), 'ac': {'v': ac.get('v'), 'hint': ac.get('hint') or []}}
+            'attunement': dict(sheet.get('attunement') or {}, names=[with_count({}, x['name'], count_of(x))
+                                                                      for x in attuned]),
+            'ac': {'v': ac.get('v'), 'hint': ac.get('hint') or []}}

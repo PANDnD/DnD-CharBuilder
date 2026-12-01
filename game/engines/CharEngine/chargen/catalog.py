@@ -25,10 +25,10 @@ from .refs import BOOKS, COINS
 from .slots import GEAR_FILES, TOOLS_FILE, found_resources, kind_label, kit_contents, magic_build, place_of
 
 # Разделы `equipment.json`, записи которых (с ценой) — вещи сумки; еда, товары, постой, пропитание — нет.
-GEAR_SECTIONS = ('снаряжение', 'оружие', 'доспехи', 'наборы')
+GEAR_SECTIONS = ('gear', 'weapon', 'armor', 'kits')
 # Раздел пояснений: вещи приключений там без цены (книга не PHB), остальное — правила («О снаряжении», «Монеты»).
 # Временно: пока данные держат вещи приключений в «пояснениях»; уйдёт с переносом их в «снаряжение» (7.9в, замечено 3).
-ADVENTURE_SECTION = 'пояснения'
+ADVENTURE_SECTION = 'about'
 BASIC_BOOK = 'PHB'
 # Начало строки `unchecked` условия настройки с условием словами (`items._attune_condition`): у пометки окна — «решает
 # мастер: …» вместо него.
@@ -119,13 +119,13 @@ def _magic(refs, rid, variants=()):
 
 
 def _kind(refs, rid):
-    """Тип записи: вид DMG у магической; группа (`category`) у оружия и доспеха; иначе раздел справочника."""
+    """Тип записи: вид DMG у магической; группа (`category`) у оружия и доспеха; иначе заголовок раздела справочника."""
     rec = refs.records[rid]
     if refs.file.get(rid) == 'magic-items':
         return rec['magic_category']
     if refs.file.get(rid) == TOOLS_FILE:
         return 'инструменты'
-    return rec.get('category') or refs.section.get(rid)
+    return rec.get('category') or refs.section_title(rid)
 
 
 def _sections(refs, rid, slot):
@@ -260,7 +260,7 @@ def texts(refs, books):
     return {'tips': {rid: info.item(refs, rid)['tip'] for rid in ids},
             'lines': {x['id']: {'what': info.line(refs, x['id'], x['bases'].get('fixed')),
                                 **{k: table_cell(refs.records[x['id']], k) for k in ('price', 'weight')}} for x in rows},
-            'coins': [{'id': c['id'], 'label': c['label'].lower()} for c in refs.field(COINS, 'coins')],
+            'coins': [{'id': c['id'], 'label': c['label'].lower()} for c in refs.field(refs.by_code(COINS), 'coins')],
             'names': {k: v for x in rows for k, v in _names(refs, x).items()},
             'spells': {rid: spell_options(refs, rid, books) for rid in ids if held_spell_level(refs, rid) is not None}}
 

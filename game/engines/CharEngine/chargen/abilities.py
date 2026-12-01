@@ -197,8 +197,9 @@ class AbilityScores:
 
     def ability_parts(self):
         """
-        Из чего значения характеристик — для шага «Характеристики» конструктора: {характеристика: {parts, score}}:
-        `parts` — прибавки по источникам, `score` — значение листа (`_values`): основа (`_base`) и все `value`. Строка `parts` — {id, title, class — источник (`_giver`), ref —
+        Из чего значения характеристик — для шага «Характеристики» конструктора: {характеристика: {parts, score, bonus}}:
+        `parts` — прибавки по источникам, `score` — значение листа (`_values`): основа (`_base`) и все `value`;
+        `bonus` — итог прибавок, `score` без основы (у блока характеристики — одним числом, `parts` — подсказкой). Строка `parts` — {id, title, class — источник (`_giver`), ref —
         его справочник, value, levels — уровни героя прибавок одного источника («Увеличение характеристик» 4 и 8), set — «равно N» вещи
         или None}: сначала настоящие прибавки (журнал `_add_bonus`: раса, черта, увеличение, том), потом надетые вещи
         (`_item_parts`). Прибавка, целиком съеденная пределом, строки не имеет.
@@ -216,8 +217,8 @@ class AbilityScores:
         parts = {a: list(rows[a].values()) for a in ABILITIES}
         for a, rid, n, set_ in self._item_parts(self._values(with_items=False)):
             parts[a].append(line(rid, n, set_))
-        score = self._values()
-        return {a: {'parts': parts[a], 'score': score[a]} for a in ABILITIES}
+        score, base = self._values(), self._base()
+        return {a: {'parts': parts[a], 'score': score[a], 'bonus': score[a] - base[a]} for a in ABILITIES}
 
     def _base(self):
         """

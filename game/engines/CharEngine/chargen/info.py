@@ -227,4 +227,4 @@ def contents(r, c):
         # (купец: ремесленные инструменты владения), второй раз не спрашивается; взято там другое (язык) — на выбор.
         out.append({"id": None, "name": ch.get("title") or "на выбор", "count": 1,
                     "short": "взятые во владение, иначе на выбор" if ch.get("same_as") else "на выбор", "tip": ""})
-    return {"items": out, "coins": sheet_coins(c.get("coins") or {}, r.field(COINS, "coins"))}
+    return {"items": out, "coins": sheet_coins(c.get("coins") or {}, r.field(r.by_code(COINS), "coins"))}

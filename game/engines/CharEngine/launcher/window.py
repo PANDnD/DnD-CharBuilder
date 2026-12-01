@@ -27,6 +27,7 @@ TITLE = "Конструктор персонажа D&D"
 ICON = start.ROOT / "launcher" / "icon.ico"
 ART = start.ROOT / "launcher" / "art"
 ERROR_LOG = start.ROOT / "launcher.log"
+RAISE_SIGNAL = start.ROOT / ".launcher.raise"  # Linux и macOS: второй запуск просит окно выйти вперёд (`__main__`)
 POLL_MS = 2000
 PUMP_MS = 100
 LOOK = {state.Status.RUNNING: "running", state.Status.STOPPED: "idle",  # цвет и точка: layout.STATUS_COLORS
@@ -56,7 +57,11 @@ def brown_caption(root):
 
 def log_error(exc, value, tb):
     """Трасса необработанной ошибки в `launcher.log`: под `pythonw` консоли нет. Путь файла или None."""
-    text = "".join(traceback.format_exception(exc, value, tb))
+    return log_line("".join(traceback.format_exception(exc, value, tb)))
+
+
+def log_line(text):
+    """Запись с датой в `launcher.log` (консоли у окна нет). Путь файла или None — не записалось."""
     try:
         with open(ERROR_LOG, "a", encoding="utf-8") as f:
             f.write(f"--- {datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n{text}\n")
@@ -80,11 +85,8 @@ class Window:
         root.resizable(False, False)
         root.report_callback_exception = self.report
         threading.excepthook = self.thread_failed
-        try:
-            root.iconbitmap(str(ICON))
-        except tk.TclError:
-            pass  # файла значка нет — окно без значка
         self.build()
+        self.set_icon()
         brown_caption(root)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.pump()
@@ -125,11 +127,12 @@ class Window:
         self.message = s.text(mg.x + mg.w / 2, mg.y + mg.h / 2, "", L.TEXT_PX, fill=hex_color(L.MESSAGE_COLOR),
                               anchor="center", width=mg.w, family=L.PLAIN_FONT, justify="center")
         m = L.MAIN
-        self.main_label = L.LABELS["main"]
-        px, icon_x, text_x = L.main_label(s.measure(self.main_label))
+        self.main_key = "main"           # ключ подписи главной кнопки в `L.LABELS`
+        caption = L.LABELS[self.main_key]
+        px, icon_x, text_x = L.main_label(s.measure(caption))
         self.main_btn = ArtButton(s, m, self.open_constructor, "button_main", "icon_play",
                                   (icon_x, m.y + (m.h - L.MAIN_ICON) / 2),
-                                  self.main_label, (text_x, m.y + m.h / 2), px)
+                                  caption, (text_x, m.y + m.h / 2), px)
         ArtButton(s, L.SETTINGS, self.settings, icon="icon_settings")
         self.menu = self.build_menu()
         s.text(*L.VERSION, self.version_text(), L.SMALL_PX, fill=hex_color(L.VERSION_COLOR), anchor="e",
@@ -138,6 +141,19 @@ class Window:
         self.show_status(self.status)
         if not self.installation:
             self.tell(updating.NOT_INSTALLED)
+
+    def set_icon(self):
+        """
+        Значок окна: на Windows — `icon.ico`; на Linux и macOS (`.ico` там Tk не читает) — медальон набора
+        картинок. Файла нет — окно без значка.
+        """
+        try:
+            if os.name == "nt":
+                self.root.iconbitmap(str(ICON))
+            else:
+                self.root.iconphoto(True, self.scene.image("logo"))
+        except tk.TclError:
+            pass
 
     def column_button(self, name, command, **mark):
         """Кнопка столбика под строкой состояния: рамка, иконка слева, подпись."""
@@ -197,9 +213,10 @@ class Window:
         self.scene.canvas.itemconfigure(self.dot, image=self.scene.image(f"dot_{look}"))
         self.scene.set_text(self.state_text, layout.STATUS_WORDS[status.name.lower()],
                             hex_color(layout.STATUS_COLORS[look]))  # полное — строкой сообщения
-        label = layout.LABELS["main_running" if status is state.Status.RUNNING else "main"]
-        if label != self.main_label:
-            self.main_label = label
+        key = "main_running" if status is state.Status.RUNNING else "main"
+        if key != self.main_key:
+            self.main_key = key
+            label = layout.LABELS[key]
             self.main_btn.relabel(label, *layout.main_label(self.scene.measure(label)))
         if changed and look == "other":
             self.tell(f"{status.value[:1].upper()}{status.value[1:]}.")
@@ -230,7 +247,21 @@ class Window:
                 break
             func()
         if not self.gone:
+            self.raise_on_signal()
             self.root.after(PUMP_MS, self.pump)
+
+    def raise_on_signal(self):
+        """Linux и macOS: второй запуск оставил сигнал (`RAISE_SIGNAL`) — окно выходит вперёд, сигнал убирается."""
+        if os.name == "nt" or not RAISE_SIGNAL.exists():
+            return
+        RAISE_SIGNAL.unlink(missing_ok=True)
+        root = self.root
+        root.deiconify()
+        root.lift()
+        # macOS не даёт окну фоновой программы выйти вперёд одним lift: «поверх всех» на миг
+        root.attributes("-topmost", True)
+        root.after(200, lambda: self.gone or root.attributes("-topmost", False))
+        root.focus_force()
 
     def thread_failed(self, args):
         """Необработанная ошибка рабочего потока — туда же, куда ошибки обработчиков окна."""
@@ -401,7 +432,6 @@ class Window:
         self.root.destroy()
 
 
-def run():
-    root = tk.Tk()
+def run(root):
     Window(root)
     root.mainloop()

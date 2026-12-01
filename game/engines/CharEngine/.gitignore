@@ -2,6 +2,9 @@
 .server.pid
 server.log
 launcher.log
+# один лаунчер на установку (Linux, macOS): блокировка и сигнал второго запуска
+.launcher.lock
+.launcher.raise
 # последняя папка героя, открытая или сохранённая конструктором
 .last-hero
 # замеры прогонов run_tests.py

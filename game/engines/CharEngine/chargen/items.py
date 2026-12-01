@@ -17,8 +17,8 @@ from .ownedline import line_marks
 from .refbuild import numbered_ids, part_resource, resource_title
 from .slots import (GEAR_FILES, attack_groups, attunement_limit, base_name, counted_attuned, found_resources, item_base,
                     item_charges, item_part_resources, item_spell_build, magic_build,
-                    refused_attuned, stock_flag, overflow, over_attunement, place_of,
-                    title_, attuned_of, sheet_item)
+                    refused_attuned, stock_flag, overflow, over_attunement, place_of, attuned_of)
+from .stackcount import sheet_item, title_
 
 # Место ошибки вещей (надето или настроено больше положенного, условие настройки) — список вещей героя.
 ITEMS_PATH = ('items',)
@@ -153,7 +153,7 @@ class MagicItems:
             file_ = self.refs.file.get(rid)
             if file_ not in GEAR_FILES:
                 continue
-            # название листа без «×N»: им названы окна КД («Кольчуга отца») и надетое; строка атаки — вещью (`item`)
+            # название листа (ключ строки, без числа): им названы окна КД («Кольчуга отца») и надетое; строка атаки — вещью (`item`)
             name = title_(x) or rid
             g = groups[id(x)]
             out.append({'id': rid, 'ref': file_, 'name': name, 'sheet_row': x, 'item': g['name'], 'first': g['first'],
@@ -309,7 +309,7 @@ class MagicItems:
         настройка их не возвращают (слово ведущего чата 3 по совету Р3). Одна копия записи — id ресурса записи,
         несколько (стопка «×2», отделённая «№2») — `<id>_1`, `<id>_2` по порядку (одно правило с ресурсом выбора двух и
         больше — `refbuild.numbered_ids`). Название — `refbuild.resource_title`: ресурса (`name`), иначе вещи (имя строки
-        атаки `item`: без «×N» и пометки места, с «№N» отделённой) с подписью свойства (`label`: «Клинок удачи:
+        атаки `item`: без пометки места, с «№N» отделённой) с подписью свойства (`label`: «Клинок удачи:
         исполнение желаний»); у нескольких копий одной вещи (стопка) — с номером копии в скобках перед подписью. Вещь со ссылкой
         на чужой счётчик (`counter`: «Камни послания» — пара, счёт у другого листа, движок — `commands.gearcounter`)
         своей строки ресурса не даёт.

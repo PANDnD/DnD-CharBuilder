@@ -5,6 +5,8 @@
 и без импортов. Файл справочника выбирает вызывающий: `base` есть и у вещей, `class` у вариантов.
 """
 
+CONDITION_PREFIX = 'cond.'      # код id состояний (`is_condition`)
+
 
 def class_head(rid, rec):
     """Заглавная запись класса: её `class` — она сама."""
@@ -63,3 +65,14 @@ def is_armor(rec, build=None):
 def is_shield(rec):
     """Щит справочника снаряжения: доспех (`is_armor`) с прибавкой к КД (`build.ac.bonus`), а не основой."""
     return is_armor(rec) and 'bonus' in rec['build']['ac']
+
+
+def is_condition(rid):
+    """Состояние: код id `cond.*` (новый вид записи — свой префикс, `!JSON-format.md` §3); тег «состояние» — для
+    поиска."""
+    return str(rid).startswith(CONDITION_PREFIX)
+
+
+def is_statblock(rec):
+    """Статблок справочника: есть шапка `stats`; тег «статблок» — для поиска, он стоит и у статей о статблоках."""
+    return isinstance(rec.get('stats'), dict)

@@ -16,7 +16,7 @@ from .abilities import INITIATIVE_ABILITY, ability_captions
 from .common import signed
 from .refs import costs
 from .refcosts import cost_words
-from .sheet_attacks import mode_kinds, proficiency_bonus
+from .sheet_attacks import ONE_HAND, mode_kinds, proficiency_bonus
 from .sheet_html import name_html
 
 # Правило пассивных проверок (PHB, гл. 7): основа — `build.passive_base` этой записи.
@@ -162,7 +162,7 @@ class NumberWindows:
         видны в уроне. Прибавок нет — пусто.
         """
         plus = (wpn.magic or {}).get('bonus') or 0
-        kinds = mode_kinds('одной рукой', wpn.ranged, wpn.thrown, wpn.one_handed, wpn.two_handed)
+        kinds = mode_kinds(ONE_HAND, wpn.ranged, wpn.thrown, wpn.one_handed, wpn.two_handed)
         lines = []
         if plus:
             whose_item = self._unarmed_item() if wpn.unarmed else wpn.v['id']

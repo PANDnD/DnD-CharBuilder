@@ -16,7 +16,7 @@ from .gearrow import gear_row
 from .common import word
 from .refs import UNIT_KINDS, VALUE_KINDS, object_keys, of_names, record_inherited_build, record_texts, unfold
 
-# Общие ключи записи справочника — описание словаря механики (раздел «справочник»); его
+# Общие ключи записи справочника — описание словаря механики (раздел `reference`); его
 # подписи и `when` — по умолчанию для всех справочников. Хозяин имени — этот модуль.
 COMMON = 'doc.record'
 # Что из описания ключа идёт в показ — и всё, что общий ключ может переопределить в `fields`.
@@ -24,10 +24,11 @@ SHOWN = ('label', 'when', 'note')
 # Вид значения для показа: вид и ключи объекта или списка объектов (`of` формы раскрыт) — у общего
 # ключа из словаря, у своего — из `fields`; переопределить их нельзя.
 SHAPE = ('kind', 'keys')
-# Перечень словаря механики (раздел «формы») по имени формы.
+# Перечень словаря механики (раздел `forms`) по имени формы.
 FORM = 'form.%s'
-# `when` описания ключа: «по запросу» — только с --full, иначе лишь упоминается. Хозяин — этот модуль.
-WHEN_LATER = 'по запросу'
+# `when` описания ключа: `later` (по запросу) — только с --full, иначе лишь упоминается; ключа нет — сразу. Хозяин —
+# этот модуль.
+WHEN_LATER = 'later'
 # Пустое значение в строке показа (None, пустая ячейка таблицы).
 EMPTY = '—'
 
@@ -45,7 +46,7 @@ def form_values(form, lookup):
 def labels(fields, common, lookup):
     """
     Подписи ключей записи для показа: {ключ: {label, when, note, …}}. `common` — общие ключи записи
-    (`common_keys`) у справочника, пусто — у файла кампании; поверх них — словарь полей файла
+    (`common_keys`) у справочника, пусто — у файла приключения; поверх них — словарь полей файла
     `fields`: свой ключ как есть, у общего — переопределение показа по признаку. Описание в
     `fields` — объект или краткая строка-подпись (как в `docform.field_spec`). Вид значения
     (`SHAPE`): у общего ключа — `kind` и `keys` словаря. Формы раскрывает `refs.unfold`, вглубь
@@ -109,7 +110,7 @@ def field_text(spec, value, readers, full=False):
     Значение ключа записи одной строкой для человека (`dm get`, подача сцены, `lore`) по описанию `spec`
     из `labels`. Объект с ключами описания — `object_line`: виден один ключ — значение без подписи
     («компоненты: В, С»), несколько — «подпись: значение» через «; »; список объектов — объект за объектом
-    через « · », с подписями. Ключ с `when` «по запросу» без `full` не печатается; скрыты все — поле идёт в
+    через « · », с подписями. Ключ с `when: later` без `full` не печатается; скрыты все — поле идёт в
     «ещё есть» (`later`, решает читатель). Прочее — код подписью (`shown_value`) и запасной показ `plain_text`.
     """
     keys = (spec or {}).get('keys')
@@ -122,15 +123,15 @@ def field_text(spec, value, readers, full=False):
 
 def later(spec, value, full=False):
     """
-    Поле записи без `full` идёт в «ещё есть», а не в строку: у описания `spec` `when` «по запросу» — или у значения
-    (объекта, списка объектов) все ключи «по запросу» (`field_text` их не печатает, поле не пропадает молча).
+    Поле записи без `full` идёт в «ещё есть», а не в строку: у описания `spec` `when: later` — или у значения
+    (объекта, списка объектов) все ключи `later` (`field_text` их не печатает, поле не пропадает молча).
     Одно условие у `dm get` (`brief_record`, подача сцены) и `lore get`.
     """
     return not full and ((spec or {}).get('when') == WHEN_LATER or _keys_later(spec, value))
 
 
 def _keys_later(spec, value):
-    """Все ключи значения по описанию `spec` — с `when` «по запросу»; рост от ячейки не в счёт."""
+    """Все ключи значения по описанию `spec` — с `when: later`; рост от ячейки не в счёт."""
     keys = (spec or {}).get('keys')
     items = value if isinstance(value, list) else [value]
     if not keys or not items or not all(isinstance(x, dict) for x in items):
@@ -311,6 +312,15 @@ def with_heading(rid, title):
     return '%s (%s)' % (rid, t)
 
 
+def _count_tail(n, spec):
+    """
+    Число `n` при записи вида counts: шаблоном описания `phrase` (`ifform.PHRASE`: «Внимательность +5», «Средний
+    доспех — до 3»), без него — штуки: « ×N», одна — без числа.
+    """
+    phrase = spec.get(ifform.PHRASE)
+    return phrase % n if phrase else ' ×%s' % n if n != 1 else ''
+
+
 def value_text(v, spec, readers):
     """Значение простого вида (`SIMPLE_KINDS`) по описанию `spec` одной строкой."""
     kind = spec.get('kind')
@@ -330,8 +340,7 @@ def value_text(v, spec, readers):
         names = spec.get('values') or {}
         return ', '.join(str(names[x]) if x in names else with_heading(x, readers.title) for x in v or [])
     if kind == 'counts':
-        return ', '.join(with_heading(rid, readers.title) + (' ×%s' % n if n != 1 else '')
-                         for rid, n in (v or {}).items())
+        return ', '.join(with_heading(rid, readers.title) + _count_tail(n, spec) for rid, n in (v or {}).items())
     if kind in ('numbers', 'texts') or kind == 'text|texts' and isinstance(v, list):
         return ', '.join(str(x) for x in v or [])
     if kind == 'table':
@@ -347,7 +356,7 @@ def object_line(x, keys, readers, full=True, skip=(), alone=False):
     `_labelled`); рост от ячейки — словами (`upcast.growth_words`, растущий ключ — подписью из `keys`) сразу после
     растущего ключа, ступени — в конце. Ключ простого вида — `value_text`, с ключами описания — вложенно в
     «{…}» или «[… · …]», прочий — запасным показом (`plain_text`): не теряется. `skip` — ключи, что
-    печатаются отдельно (вложенные строки `spec_lines`); ключ с `when` «по запросу» без `full` не
+    печатаются отдельно (вложенные строки `spec_lines`); ключ с `when: later` без `full` не
     печатается. `alone` — виден один ключ: его значение без подписи; флаг (bool) — с подписью всегда: голое «да»
     ничего не говорит («сколько угодно: да», решения чата 2, п. 41).
     """

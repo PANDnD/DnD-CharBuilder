@@ -25,10 +25,23 @@ SIZE = 'size'
 SIZE_ROW = (SIZE, 'Размер')
 APPEARANCE = (('gender', 'Пол'), ('age', 'Возраст'), ('height', 'Рост'), ('weight', 'Вес'),
              ('eyes', 'Глаза'), ('skin', 'Кожа'), ('hair', 'Волосы'))
-# Пол героя (рецепт `bio.gender`; слово игрока 13.11: пока два): значение рецепта → слово шапки листа после расы
-# («Полуорк (Мужчина) · Воин 5 ур.»). Список окна «Личность» — отсюда (`/api/catalog` → `genders`); подзаголовок с ним
-# разбирает движок (`dmlib.hero.parse_subtitle`: скобки пола — не подкласс).
-GENDERS = {'мужской': 'Мужчина', 'женский': 'Женщина'}
+# Пол героя (рецепт `bio.gender`; слово игрока 13.11: пока два): код рецепта → (слово строки «Пол» листа, слово шапки
+# листа после расы — «Полуорк (Мужчина) · Воин 5 ур.»). Список окна «Личность» — отсюда (`/api/catalog` → `genders`);
+# подзаголовок с ним разбирает движок (`dmlib.hero.parse_subtitle`: скобки пола — не подкласс).
+GENDERS = {'male': ('мужской', 'Мужчина'), 'female': ('женский', 'Женщина')}
+
+
+def gender_code(v):
+    """
+    Код пола (`GENDERS`) значения рецепта `bio.gender`: код — он сам, слово строки или шапки (любой регистр) — его код,
+    своё слово поля — None. Слово на входе — рецепт, сохранённый до кода: читается как прежде.
+    """
+    if v in GENDERS:
+        return v
+    word = str(v or '').strip().lower()
+    return next((code for code, words in GENDERS.items() if word in (w.lower() for w in words)), None)
+
+
 IDEAL = 'bg.ideal'        # правило «идеал»: мировоззрения пометок — поле `alignment_groups`
 GROUPS = 'form.alignment_groups'     # подписи пометок идеала: слово заметки
 # Оси таблицы мировоззрений (`alignment_table`) группами мировоззрений, по порядку: строки, столбцы. Средняя — чего нет
@@ -84,13 +97,18 @@ def body(refs, race, subrace):
         else (refs.build(race).get('height') if race else None)
 
 
+def centimeters(inches):
+    """68 → 173: рост в сантиметрах целыми — строка листа (`height_text`) и подпись под ростом конструктора."""
+    return round(int(inches) * 2.54)
+
+
 def height_text(inches):
     """68 → «5 футов 8 дюймов (173 см)» — как в PHB."""
     feet, inches_left = divmod(int(inches), 12)
     parts = ['%d %s' % (feet, word(feet, ('фут', 'фута', 'футов')))] if feet else []
     if inches_left:
         parts.append('%d %s' % (inches_left, word(inches_left, ('дюйм', 'дюйма', 'дюймов'))))
-    return '%s (%d см)' % (' '.join(parts), round(int(inches) * 2.54))
+    return '%s (%d см)' % (' '.join(parts), centimeters(inches))
 
 
 def weight_text(pounds):
@@ -117,17 +135,27 @@ def _identity_row(row, value):
     return {'id': row[0], 'k': row[1], 'v': value}
 
 
+def measure_ok(k, v):
+    """Рост или вес `k` рецепта годен: число (не строка цифрами и не да/нет) от 1 до предела `MEASURES`."""
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and 1 <= v <= MEASURES[k][1]
+
+
 class Biography:
     def _measure(self, k, v):
         """
-        Рост или вес `k` рецепта строкой листа; не число (строка цифрами — тоже), меньше 1 или больше предела
-        (`MEASURES`) — ошибка и None.
+        Рост или вес `k` рецепта строкой листа; не годен (`measure_ok`) — ошибка и None.
         """
         text, most, need = MEASURES[k]
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 1 <= v <= most:
+        if not measure_ok(k, v):
             self.fault('%s от 1 до %d, а не %r' % (need, most, v), 'bio/%s' % k, where='')
             return None
         return text(v)
+
+    @property
+    def height_cm(self):
+        """Рост рецепта в сантиметрах (`centimeters`) — подпись под полями роста конструктора; нет или не годен — None."""
+        v = (self.r.get('bio') or {}).get('height')
+        return centimeters(v) if measure_ok('height', v) else None
 
     def _biography(self, bl):
         """
@@ -161,6 +189,9 @@ class Biography:
             k, v = row[0], bio.get(row[0])
             if k in MEASURES and v not in (None, ''):
                 v = self._measure(k, v)
+            if k == 'gender' and gender_code(v):
+                # пол — словом строки по коду (`GENDERS`); своё слово — как есть
+                v = GENDERS[gender_code(v)][0]
             v = to_html(str(v).strip()) if v not in (None, '') else None
             if v:
                 items.append(_identity_row(row, v))

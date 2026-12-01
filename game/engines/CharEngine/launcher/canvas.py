@@ -25,6 +25,7 @@ class Scene:
         self.folder = art_dir / str(scale)
         self.images = {}            # PhotoImage живёт, пока на него есть ссылка
         self.fonts = {}
+        self.families = None        # шрифты системы: читаются при первом шрифте
         w, h = layout.WINDOW
         self.canvas = tk.Canvas(root, width=self.p(w), height=self.p(h), highlightthickness=0, borderwidth=0)
         self.canvas.pack()
@@ -38,9 +39,15 @@ class Scene:
         return self.images[name]
 
     def font(self, px, family=layout.FONT):
-        """Шрифт `family` высотой `px` логических точек (в пикселях экрана — × масштаб)."""
+        """
+        Шрифт высотой `px` логических точек (в пикселях экрана — × масштаб): первый из списка `family`, что есть
+        в системе (`layout.pick_family`).
+        """
         if (family, px) not in self.fonts:
-            self.fonts[family, px] = tkfont.Font(root=self.canvas, family=family, size=-self.p(px))
+            if self.families is None:
+                self.families = set(tkfont.families(self.canvas))
+            name = layout.pick_family(family, self.families)
+            self.fonts[family, px] = tkfont.Font(root=self.canvas, family=name, size=-self.p(px))
         return self.fonts[family, px]
 
     def measure(self, text, family=layout.FONT):

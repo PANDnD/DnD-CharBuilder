@@ -76,7 +76,8 @@
    "score": 10,
    "mod": "+0",
    "save": false,
-   "saveMod": "+0"
+   "saveMod": "+0",
+   "id": "str"
   },
   {
    "k": "ЛОВ",
@@ -84,7 +85,8 @@
    "score": 10,
    "mod": "+0",
    "save": false,
-   "saveMod": "+0"
+   "saveMod": "+0",
+   "id": "dex"
   },
   {
    "k": "ТЕЛ",
@@ -92,7 +94,8 @@
    "score": 10,
    "mod": "+0",
    "save": false,
-   "saveMod": "+0"
+   "saveMod": "+0",
+   "id": "con"
   },
   {
    "k": "ИНТ",
@@ -100,7 +103,8 @@
    "score": 10,
    "mod": "+0",
    "save": false,
-   "saveMod": "+0"
+   "saveMod": "+0",
+   "id": "int"
   },
   {
    "k": "МДР",
@@ -108,7 +112,8 @@
    "score": 10,
    "mod": "+0",
    "save": false,
-   "saveMod": "+0"
+   "saveMod": "+0",
+   "id": "wis"
   },
   {
    "k": "ХАР",
@@ -116,98 +121,99 @@
    "score": 10,
    "mod": "+0",
    "save": false,
-   "saveMod": "+0"
+   "saveMod": "+0",
+   "id": "cha"
   }
  ],
  "skills": [
   {
    "name": "Акробатика (Лов)",
-   "ability": "ЛОВ",
+   "ability": "dex",
    "mod": "+0"
   },
   {
    "name": "Анализ (Инт)",
-   "ability": "ИНТ",
+   "ability": "int",
    "mod": "+0"
   },
   {
    "name": "Аркана (Инт)",
-   "ability": "ИНТ",
+   "ability": "int",
    "mod": "+0"
   },
   {
    "name": "Атлетика (Сил)",
-   "ability": "СИЛ",
+   "ability": "str",
    "mod": "+0"
   },
   {
    "name": "Восприятие (Мдр)",
-   "ability": "МДР",
+   "ability": "wis",
    "mod": "+0"
   },
   {
    "name": "Выживание (Мдр)",
-   "ability": "МДР",
+   "ability": "wis",
    "mod": "+0"
   },
   {
    "name": "Выступление (Хар)",
-   "ability": "ХАР",
+   "ability": "cha",
    "mod": "+0"
   },
   {
    "name": "Запугивание (Хар)",
-   "ability": "ХАР",
+   "ability": "cha",
    "mod": "+0"
   },
   {
    "name": "История (Инт)",
-   "ability": "ИНТ",
+   "ability": "int",
    "mod": "+0"
   },
   {
    "name": "Ловкость рук (Лов)",
-   "ability": "ЛОВ",
+   "ability": "dex",
    "mod": "+0"
   },
   {
    "name": "Медицина (Мдр)",
-   "ability": "МДР",
+   "ability": "wis",
    "mod": "+0"
   },
   {
    "name": "Обман (Хар)",
-   "ability": "ХАР",
+   "ability": "cha",
    "mod": "+0"
   },
   {
    "name": "Природа (Инт)",
-   "ability": "ИНТ",
+   "ability": "int",
    "mod": "+0"
   },
   {
    "name": "Проницательность (Мдр)",
-   "ability": "МДР",
+   "ability": "wis",
    "mod": "+0"
   },
   {
    "name": "Религия (Инт)",
-   "ability": "ИНТ",
+   "ability": "int",
    "mod": "+0"
   },
   {
    "name": "Скрытность (Лов)",
-   "ability": "ЛОВ",
+   "ability": "dex",
    "mod": "+0"
   },
   {
    "name": "Убеждение (Хар)",
-   "ability": "ХАР",
+   "ability": "cha",
    "mod": "+0"
   },
   {
    "name": "Уход за животными (Мдр)",
-   "ability": "МДР",
+   "ability": "wis",
    "mod": "+0"
   }
  ],
@@ -215,7 +221,7 @@
  "passive": {
   "k": "Пассивная внимательность",
   "v": "10",
-  "ability": "МДР"
+  "ability": "wis"
  },
  "abilitiesNote": "",
  "features": [
@@ -247,19 +253,23 @@
  "coins": [
   {
    "k": "ММ",
-   "v": 0
+   "v": 0,
+   "id": "cp"
   },
   {
    "k": "СМ",
-   "v": 0
+   "v": 0,
+   "id": "sp"
   },
   {
    "k": "ЗМ",
-   "v": 0
+   "v": 0,
+   "id": "gp"
   },
   {
    "k": "ПМ",
-   "v": 0
+   "v": 0,
+   "id": "pp"
   }
  ],
  "coinsNote": "",

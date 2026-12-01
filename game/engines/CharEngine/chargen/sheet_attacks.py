@@ -13,7 +13,7 @@
 строка заговора;
 коды характеристик, которыми строка посчитана (`row_abilities`; у строки,
 чьё число не от характеристики, — нет). Оружие снаряжения — одна строка на вещь (шаг 7.11,
-`_attack_items`): имя — название вещи без «×N», пометки места и номера стопки («Кинжал ×2» и «Кинжал
+`_attack_items`): имя — название вещи без пометки места и номера стопки («Кинжал» с `count` 2 и «Кинжал
 (правая рука)» — одна строка «Кинжал»), своя строка — у вещи с другими числами или своим названием
 (`slots.attack_names`); `item` — название строки листа этой вещи (по нему движок её находит).
 
@@ -28,9 +28,9 @@
 `_blades`) — `sheet_cantrips.py`; урон клинка по условию (звук при уходе цели, огонь второй цели) — «По ходу атаки
 или перемещения».
 
-Режим атаки — какие прибавки умений (`weapon_bonus`) к ней идут: «одной рукой» (основная строка:
-по виду оружия), «двумя руками» (универсальное оружие), «бросок» (рукопашное метательное),
-«второй рукой» и «второй рукой, бросок» (бонусным действием — только у размеченных рук: что в
+Режим атаки — какие прибавки умений (`weapon_bonus`) к ней идут: `ONE_HAND` (основная строка:
+по виду оружия), `TWO_HANDS` (универсальное оружие), `THROW` (рукопашное метательное),
+`OFFHAND` и `OFFHAND_THROW` (бонусным действием — только у размеченных рук: что в
 руках — `_held_items`). Урон любого режима собирает одна функция (`chargen.damage.damage`).
 
 Какие прибавки умений и предметов идут строке и какой характеристикой она бьёт — фильтр оружия
@@ -58,20 +58,29 @@ from .sheet_html import name_html, to_html
 from .spellprops import ATTACK_PROPS, prop_row
 
 
+# Режим атаки строки оружия (`mode_kinds`, `_attack_damage`): одной рукой (основная строка), двумя руками
+# (универсальное), бросок (рукопашное метательное), второй рукой и второй рукой броском.
+ONE_HAND = 'one_hand'
+TWO_HANDS = 'two_hands'
+THROW = 'throw'
+OFFHAND = 'offhand'
+OFFHAND_THROW = 'offhand_throw'
+
+
 def mode_kinds(mode_, ranged, thrown, one_handed, two_handed=False):
     """
     Какие значения `mode` (`weapon_bonus.mode`, `magic_weapon.extra.mode`, `mech.rolls` урона) идут к атаке в этом
-    режиме: «одной рукой» (основная строка) — по виду оружия (`ranged` — дальнобойное, `thrown` — метательное
+    режиме: `ONE_HAND` (основная строка) — по виду оружия (`ranged` — дальнобойное, `thrown` — метательное
     дальнобойное (дротик), `melee_one_hand` — рукопашное в одной руке без второго оружия в руках, `melee` —
-    рукопашное, `melee_two_hands` — рукопашное двуручное: его основная строка — хват двумя руками); «двумя руками»
-    (универсальное) — `melee` и `melee_two_hands`; «второй рукой» — `melee`; «бросок» рукопашного метательного и
-    «второй рукой, бросок» — `thrown` (бросок — не рукопашная атака: «Дуэлянт» и кости `melee` к нему не идут).
+    рукопашное, `melee_two_hands` — рукопашное двуручное: его основная строка — хват двумя руками); `TWO_HANDS`
+    (универсальное) — `melee` и `melee_two_hands`; `OFFHAND` — `melee`; `THROW` рукопашного метательного и
+    `OFFHAND_THROW` — `thrown` (бросок — не рукопашная атака: «Дуэлянт» и кости `melee` к нему не идут).
     """
-    if mode_ in ('бросок', 'второй рукой, бросок'):
+    if mode_ in (THROW, OFFHAND_THROW):
         return {'thrown'}
-    if mode_ == 'двумя руками':
+    if mode_ == TWO_HANDS:
         return {'melee', 'melee_two_hands'}
-    if mode_ == 'второй рукой':
+    if mode_ == OFFHAND:
         return {'melee'}
     return {k for k, yes in (('ranged', ranged), ('thrown', thrown and ranged),
                             ('melee_one_hand', one_handed), ('melee', not ranged),
@@ -80,7 +89,8 @@ def mode_kinds(mode_, ranged, thrown, one_handed, two_handed=False):
 
 # Пометка строки атаки «оружие магическое» (prop, `_magical`): по ней бой знает, что атака
 # магическая (`dmlib/commands/attackwith.attack_magic`).
-MAGIC_PROP = 'Магическое'
+MAGIC = 'magic'
+MAGIC_PROP = ATTACK_PROPS[MAGIC]
 
 # пометка строки без владения — у оружия и у строки умения
 NO_PROFICIENCY = 'нет — бонус мастерства не прибавлен'
@@ -121,8 +131,10 @@ def is_weapon_row(row):
 
 
 # Режимы строки оружия сверх основной — `_attack_and_damage` показывает те, что в наборе: «Двумя руками»,
-# «Метнуть», «С «Стрелы +1»», «Бонусным действием», «Второй рукой»
-MODES = frozenset({'двумя руками', 'бросок', 'боеприпасы', 'бонусным', 'вторая рука'})
+# «Метнуть», «С «Стрелы +1»» (`AMMO`), «Бонусным действием» (`BONUS`), «Второй рукой»
+AMMO = 'ammo'
+BONUS = 'bonus'
+MODES = frozenset({TWO_HANDS, THROW, AMMO, BONUS, OFFHAND})
 
 
 _Weapon = namedtuple('_Weapon', 'v magic w properties base_id ab_mod ability abilities from_feature is_proficient ranged '
@@ -212,7 +224,7 @@ class Attacks:
                   and (rec['build'].get('proficient') or (rec['build'].get('improvised') and self._is_proficient('weapons', rid)))]
         # природное оружие (укус, когти) — строкой перед безоружным ударом, не вместо него
         unarmed = self._unarmed_record()
-        common_ids = [x for rid in common_ids for x in ([{'id': rid, 'ref': 'equipment', 'природное': True}]
+        common_ids = [x for rid in common_ids for x in ([{'id': rid, 'ref': 'equipment', 'natural': True}]
                                               if self.natural_weapon and rid == unarmed else [])
                   + [{'id': rid, 'ref': 'equipment'}]]
         # строка от умения — выбранное им оружие, не вещь («Оружие договора (длинный меч)»: `row`);
@@ -285,7 +297,7 @@ class Attacks:
         надет и настроен); природное оружие она не трогает.
         """
         if rec['build'].get('unarmed'):
-            if v.get('природное'):
+            if v.get('natural'):
                 return None
             gear_item = self._unarmed_item()
             return self.refs.build(gear_item)['magic_weapon'] if gear_item else None
@@ -421,10 +433,10 @@ class Attacks:
         beyond += [part(self.refs.records.get, x, of_weapon=wpn.d and wpn.d['type'])
                   + (' (%s)' % to_html(x['note']) if x.get('note') else '')
                   for x in (wpn.magic or {}).get('extra') or [] if not x.get('mode') or x['mode'] in kinds]
-        damage_mod = wpn.ab_mod if not mode_.startswith('второй рукой') or wpn.ab_mod < 0 or 'mod' in self.offhand else 0
+        damage_mod = wpn.ab_mod if mode_ not in (OFFHAND, OFFHAND_THROW) or wpn.ab_mod < 0 or 'mod' in self.offhand else 0
         return wpn.ab_mod + aa + plus, damage_mod + uu + plus, beyond
 
-    def _attack_damage(self, wpn, pb, mode_='одной рукой', die=None, plus=0, extra_=()):
+    def _attack_damage(self, wpn, pb, mode_=ONE_HAND, die=None, plus=0, extra_=()):
         """
         (атака, урон) строкой в режиме `mode_` (`_weapon_mode_bonuses`): атака — мастерство при владении и прибавки режима,
         урон — кость `die` (нет — кость строки) с прибавками режима, кости сверх и `extra_`; `plus` —
@@ -449,27 +461,27 @@ class Attacks:
         d, w = wpn.d, wpn.w
         attack, row_damage = self._attack_damage(wpn, pb, extra_=extra_)
         props = [prop_row('attack', attack), prop_row('damage', row_damage if d else '—')]
-        if w.get('versatile') and 'двумя руками' in modes:
-            hit, two_hands = self._attack_damage(wpn, pb, 'двумя руками', die=w['versatile'], extra_=extra_)
+        if w.get('versatile') and TWO_HANDS in modes:
+            hit, two_hands = self._attack_damage(wpn, pb, TWO_HANDS, die=w['versatile'], extra_=extra_)
             # `v` — только урон (его читают бой и печать): попадание — в `mode`
             props.append(dict(mode_prop(None, hit, two_hands, key='versatile'), v=two_hands))
         # «Метнуть» — у всякого рукопашного метательного (шаг 8.1б) и у импровизированного (20/60):
         # бросок — не рукопашная атака, «Дуэлянт» и кара к нему не идут (`mode_kinds`)
-        if (wpn.thrown or wpn.improvised) and d and not wpn.ranged and 'бросок' in modes:
-            props.append(mode_prop(None, *self._attack_damage(wpn, pb, 'бросок'), key='thrown', distance=self._throw_range(wpn)))
+        if (wpn.thrown or wpn.improvised) and d and not wpn.ranged and THROW in modes:
+            props.append(mode_prop(None, *self._attack_damage(wpn, pb, THROW), key='thrown', distance=self._throw_range(wpn)))
         # магические боеприпасы наготове — режимом «С «Стрелы +1»» у оружия, что ими стреляет
         # (шаг 8.1ж): прибавки основной строки и бонус боеприпаса сверх (с магическим луком — складываются)
-        for bb, weapon_edit in self._ammo(w.get('ammo')) if d and w.get('ammo') and 'боеприпасы' in modes else []:
+        for bb, weapon_edit in self._ammo(w.get('ammo')) if d and w.get('ammo') and AMMO in modes else []:
             props.append(mode_prop('С «%s»' % name_html(bb['name']),
                                    *self._attack_damage(wpn, pb, plus=weapon_edit.get('bonus') or 0), note='магическое'))
         more = wpn.from_feature.get('bonus_attacks')
         # вторая атака в свободной руке (`free_hand`: второй «Психический клинок») — нет, если в
         # размеченных руках что-то есть или надет щит (первая — в одной руке, вещь — в другой)
-        if more and d and 'бонусным' in modes and not (more.get('free_hand') and (self._held_items() or self.worn_state['shield'])):
+        if more and d and BONUS in modes and not (more.get('free_hand') and (self._held_items() or self.worn_state['shield'])):
             # вторая атака своей костью («Психический клинок»: 1к4) — с прибавками основной строки
             props.append(self._extra_attacks(more, self._attack_damage(wpn, pb, die=more['dice'])
                                          if more.get('dice') else None))
-        if 'вторая рука' in modes:
+        if OFFHAND in modes:
             props += self._offhand_props(wpn, pb)
         return props
 
@@ -480,7 +492,7 @@ class Attacks:
         в руках два таких оружия — у строк вещей, что в руках; в руках одно такое, вторая рука свободна
         (щит не надет) — у таких вещей, у которых есть копия вне рук (её можно взять в ход: «Кинжал ×3»,
         один в руке, — и у него), не у вещи, чья единственная копия в руке.
-        «Второй рукой (бонусное действие)» — атака и урон режима «второй рукой» (`_weapon_mode_bonuses`:
+        «Второй рукой (бонусное действие)» — атака и урон режима `OFFHAND` (`_weapon_mode_bonuses`:
         модификатор к урону — по правилу), у рукопашного метательного — ещё «Метнуть второй рукой».
         """
         hands_needed, weapon = self._held_items(), self._held_weapons()
@@ -494,9 +506,9 @@ class Attacks:
         if not show:
             return []
         props = []
-        for mode_, k in (('второй рукой', 'Второй рукой (бонусное действие)'),
-                         ('второй рукой, бросок', 'Метнуть второй рукой')):
-            throw = mode_.endswith('бросок')
+        for mode_, k in ((OFFHAND, 'Второй рукой (бонусное действие)'),
+                         (OFFHAND_THROW, 'Метнуть второй рукой')):
+            throw = mode_ == OFFHAND_THROW
             if throw and not (wpn.thrown and not wpn.ranged):
                 continue
             props.append(mode_prop(k, *self._attack_damage(wpn, pb, mode_),

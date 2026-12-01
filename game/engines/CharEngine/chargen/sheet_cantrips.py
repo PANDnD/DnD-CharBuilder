@@ -10,6 +10,7 @@
 from .abilities import row_abilities, save_words
 from .common import signed, key
 from .dice import average
+from .sheet_attacks import ONE_HAND, TWO_HANDS
 from .sheet_html import name_html, to_html
 from .spellprops import ATTACK_PROPS, prop_row
 from .spellrange import spell_range
@@ -106,7 +107,7 @@ class Cantrips:
             wpn = self._weapon_context(v, rec, modifier)
             if wpn.ranged or not wpn.d:
                 continue
-            _a, damage_bonus, beyond = self._weapon_mode_bonuses(wpn, 'одной рукой')
+            _a, damage_bonus, beyond = self._weapon_mode_bonuses(wpn, ONE_HAND)
             candidates.append((wpn, average(wpn.d['dice'], strict=True) + damage_bonus
                               + sum(average(x.split()[0], strict=True) for x in beyond)))
         own = [x for x in candidates if x[0].is_proficient] or candidates
@@ -126,7 +127,7 @@ class Cantrips:
         `spellrange`), а не оружие; футов у него нет — поля нет. Пометки урона — оружия (`_weapon_rolls`): кость заговора не их.
         """
         on_hit_extras = [s for d, s in bb['parts'] if d.get('extra') and s]
-        props = self._attack_and_damage(wpn, pb, on_hit_extras, modes={'двумя руками'})
+        props = self._attack_and_damage(wpn, pb, on_hit_extras, modes={TWO_HANDS})
         props.append(prop_row('weapon', name_html(wpn.name), ATTACK_PROPS))
         props += self._weapon_marks(wpn, modifier, pb, describe=False, spells=weapon_spells,
                                       extra_=on_hit_extras)

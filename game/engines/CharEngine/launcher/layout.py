@@ -53,8 +53,10 @@ MUTED = (150, 135, 115)             # подпись неактивной кно
 MESSAGE_COLOR = (224, 207, 174)
 VERSION_COLOR = (190, 160, 120)
 
-FONT = "Georgia"                    # подписи кнопок
-PLAIN_FONT = "Segoe UI"             # состояние, сообщение, версия: мелкий текст без засечек
+# Шрифт — первый из списка, что есть в системе (`pick_family`): первый — Windows и вид окна в `build_art.py`; дальше —
+# macOS и Linux, где Georgia или Segoe UI нет.
+FONT = ("Georgia", "DejaVu Serif", "Liberation Serif", "Noto Serif")    # подписи кнопок
+PLAIN_FONT = ("Segoe UI", "Helvetica Neue", "DejaVu Sans", "Liberation Sans", "Noto Sans")  # мелкий текст без засечек
 TEXT_PX = 12                        # подписи кнопок, строка состояния, сообщение: обычный размер текста Windows
 MAIN_PX = 16                        # «Запустить конструктор»
 SMALL_PX = 10                       # версия
@@ -81,6 +83,11 @@ def pick_scale(dpi, screen):
     want = dpi / 96 * 100
     fits = [s for s in SCALES if all(WINDOW[i] * s / 100 <= screen[i] - SCREEN_MARGIN[i] for i in (0, 1))]
     return min(fits or SCALES[:1], key=lambda s: abs(s - want))
+
+
+def pick_family(names, available):
+    """Первый шрифт из `names`, который есть среди `available`; нет ни одного — первый (Tk подставит похожий)."""
+    return next((n for n in names if n in available), names[0])
 
 
 def main_label(measure):

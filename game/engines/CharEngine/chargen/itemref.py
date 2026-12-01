@@ -16,8 +16,9 @@ from .dice import RollError, roll_bounds
 from .gearrow import is_weapon
 from .items import weapon_fits
 from .common import named_numbers, key
-from .slots import (GEAR_FILES, TOOLS_FILE, _named, base_name, found_resources, kit_contents, magic_build,
-                    kind_label, record_text, stock_flag, sheet_item, place_of)
+from .slots import (GEAR_FILES, TOOLS_FILE, base_name, found_resources, kit_contents, magic_build,
+                    kind_label, record_text, stock_flag, place_of)
+from .stackcount import item_words, typed_count, with_count
 
 
 class ItemRefError(ValueError):
@@ -140,9 +141,11 @@ def default_name(refs, rid, of=None, spell=None):
     return '%s; %s)' % (rid[:-1], of) if rid.endswith(')') else '%s (%s)' % (rid, of)
 
 
-def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None, about_too=False):
+def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None, about_too=False,
+             count=1):
     """
-    Новая строка снаряжения листа: название `name` («Кинжал ×3» — три), ссылка на запись `rid` с основой `of`,
+    Новая строка снаряжения листа: название `name` (ключ строки, без числа) из `count` штук (`stackcount.with_count`;
+    хвост числа во вводе разбирает вызывающий — `stackcount.typed_count`), ссылка на запись `rid` с основой `of`,
     запасом при находке `stock` и заклинанием внутри `spell` (книги `books` — `item_spell`) (`item_ref`; отказ —
     `ItemRefError`), описание — `text` или, без него, текст записи; `about_too` — своё, за ним с новой строки
     текст записи (галка окна «Добавить вещь»); сюжетная — `quest`. Ссылка
@@ -152,7 +155,8 @@ def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, 
     """
     for named, flag, what in ((stock_named(stock), '--stock', 'запаса при находке'), (spell, '--spell', 'заклинания')):
         if named and not rid:
-            raise ItemRefError('«%s» — без записи справочника %s нет: `%s` лишний' % (name, what, flag))
+            raise ItemRefError('«%s» — без записи справочника %s нет: `%s` лишний'
+                               % (item_words(with_count({}, name, count)), what, flag))
     if rid and refs.file.get(rid) == TOOLS_FILE and not of:
         item_stock(refs, rid, stock)
         item_spell(refs, rid, spell, books)
@@ -160,8 +164,8 @@ def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, 
     else:
         ref, about, tables = item_ref(refs, rid, of, stock, spell, books) if rid else (None, '', [])
     words = '%s\n%s' % (text, about) if text and about and about_too else text or about
-    row = dict({'name': name, 'text': words}, **({'quest': True} if quest else {}),
-               **({'ref': ref} if ref else {}), **({'tables': tables} if tables else {}))
+    row = with_count(dict({'text': words}, **({'quest': True} if quest else {}),
+                          **({'ref': ref} if ref else {}), **({'tables': tables} if tables else {})), name, count)
     return row, about
 
 
@@ -170,23 +174,25 @@ def kit_command(rid):
     return '`--add "%s" --ref "%s"`' % (rid, rid)
 
 
-def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None, about_too=False):
+def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None, about_too=False,
+              count=1):
     """
-    Новые строки снаряжения по `new_item` → (строки, описание записи, набор ли). Набор снаряжения (`rid` — запись с
+    Новые строки снаряжения по `new_item` → (строки, описание записи, набор ли); `name` — без числа, сколько — `count`.
+    Набор снаряжения (`rid` — запись с
     `build.contents`, `slots.kit_contents`) — не вещь: его вещи, каждая своей строкой со своей записью, числом из
-    состава, умноженным на «×N» названия («Набор путешественника ×2» — 20 факелов); описание — пусто. Отказы набору:
+    состава, умноженным на `count` («Набор путешественника» ×2 — 20 факелов); описание — пусто. Отказы набору:
     основа, свой текст, «сюжетная», запас и заклинание (они у вещи, а не у пачки вещей); название не набора («Рюкзак» со ссылкой на набор
     положил бы весь набор молча); название набора без ссылки (своя вещь под ним снова стала бы набором строкой).
     Прочее — одна строка `new_item`. Одна на `dm char item --add` и окно «Добавить вещь» конструктора; тексты отказов
     — с флагами движка, страница переводит их `page_text`.
     """
     parts = kit_contents(refs, rid) if rid else []
-    stem = base_name(refs, {'name': name})
+    stem = base_name(refs, name=name)
     if not rid and kit_contents(refs, stem):
         raise ItemRefError('«%s» — набор снаряжения, а не вещь: своими вещами он ложится по ссылке на запись (%s)'
                            % (stem, kit_command(stem)))
     if not parts:
-        row, about = new_item(refs, name, rid, of, text, quest, stock, spell, books, about_too)
+        row, about = new_item(refs, name, rid, of, text, quest, stock, spell, books, about_too, count)
         return [row], about, False
     # основа — первой: с ней окно «Добавить вещь» зовёт набор по записи и основе (`default_name`), не его названием
     # названо ли — явно у каждого: `0 in (None, False, '')` истинно (0 == False), запас 0 потерялся бы молча
@@ -199,8 +205,8 @@ def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None,
     if stem != rid:
         raise ItemRefError('«%s» — не название набора «%s»: набор кладётся под своим названием (%s), «×N» — сколько '
                            'наборов' % (stem, rid, kit_command(rid)))
-    parts = kit_contents(refs, rid, sheet_item({'name': name})[1])
-    return [new_item(refs, _named(x, k), x)[0] for x, k in parts], '', True
+    parts = kit_contents(refs, rid, count)
+    return [new_item(refs, x, x, count=k)[0] for x, k in parts], '', True
 
 
 def _ammo(refs, weapons):
@@ -448,12 +454,12 @@ BUNDLE = re.compile(r' \(\d+\)$')
 def nearest_records(refs, name):
     """
     Записи снаряжения и магических предметов, близкие к названию своей вещи `name` («Стрелы ×20» без ссылки), — для
-    подсказки «такой записи нет, ближайшая — …»; название (без «×N» и пометки места, `slots.base_name`) — запись или
+    подсказки «такой записи нет, ближайшая — …»; название (без хвоста числа ввода и пометки места, `slots.base_name`) — запись или
     пусто — []. Ближе — запись, с которой начинается название по целому слову («Длинный меч деда» → «Длинный меч»,
     длинная первой); затем запись, где название — целые слова («Стрелы» → «Стрелы (20)», «Болты» → «Арбалетные болты
     (20)»), по порядку справочников. Не больше `NEAREST_MAX`. Одна на `dm char item --add` и окно «Добавить вещь».
     """
-    stem = base_name(refs, {'name': name}).strip()
+    stem = base_name(refs, name=typed_count(name)[0]).strip()
     if not stem or refs.file.get(stem) in GEAR_FILES:
         return []
     low = stem.lower()

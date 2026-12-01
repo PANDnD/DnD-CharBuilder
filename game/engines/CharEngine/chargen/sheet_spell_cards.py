@@ -10,7 +10,7 @@ from .gearrow import inactive_words
 from .slots import item_charges
 from .sheet_html import name_html
 from .sheet_spells import spell_mod
-from .spellprops import COMPONENT_LETTERS, cast_fields, heal_words, material, prop_rows, targets_words
+from .spellprops import COMPONENT_LETTERS, MATERIAL_LETTER, cast_fields, heal_words, material, prop_rows, targets_words
 from .spellprops import letters as record_letters
 
 
@@ -20,14 +20,14 @@ class SpellCards:
         Что показ берёт из способа `how` (`_cast_how`: одного источника или всех, `_how`): буквы компонентов
         (без `no_components` способа — практики, «Техника тени»; наложение за ресурс `spend` компонентов само не снимает:
         «Глаза тьмы»; без всех у вещи — DMG, «Заклинания»), дистанцию
-        («На себя» у `self_only`: «Дуэргарская магия», «Доспех теней») и материал, если «М» осталась. `bb` — `_fight_props`.
+        («На себя» у `self_only`: «Дуэргарская магия», «Доспех теней») и материал, если буква `MATERIAL_LETTER` осталась. `bb` — `_fight_props`.
         """
         without = set(how.get('no_components') or [])
         if how.get('item'):
             without |= {t for t, _k in COMPONENT_LETTERS}
         property_abbrs = record_letters(rec, without)
         return {'letters': property_abbrs, 'range': 'На себя' if how.get('self_only') else bb['range'],
-                'material': material(rec) if 'М' in property_abbrs else None}
+                'material': material(rec) if MATERIAL_LETTER in property_abbrs else None}
 
     @staticmethod
     def _common_view(views):

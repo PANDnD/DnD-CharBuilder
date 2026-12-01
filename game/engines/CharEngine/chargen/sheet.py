@@ -15,9 +15,10 @@ from .ownedline import LINE_TITLES, OWNED_BLOCK_ID, OWNED_BLOCK_TITLE, OWNED_LIN
 from .refs import COINS, SPEED_AS_WALK, costs, sheet_coins, speed_kinds
 from .refcosts import block_costs
 from .abilities import INITIATIVE_ABILITY, ABILITIES, skills as all_skills, ability_captions, ability_titles, skill_suffix
-from .personality import GENDERS
+from .personality import GENDERS, gender_code
 from .recipe import classes_line, hp_rolls
 from .sheet_html import to_html
+from .stackcount import with_count
 
 
 PASSIVE_SKILL = 'skill.perception'
@@ -152,13 +153,13 @@ class Sheet:
         return sum(n for n, _name in bonus_rows), [(n, name) for n, name in bonus_rows if n]
 
     def _sheet_abilities(self, s, captions, val, own, modifier, half_pb, rolls, checks):
-        """Строки характеристик по порядку бланка: подпись словаря (`k`, `captions`), полное название (`title`,
+        """Строки характеристик по порядку бланка: код (`id`, `ABILITIES`), подпись словаря (`k`, `captions`), полное название (`title`,
         `ability_titles`: заголовок блока характеристики на столе), значение, модификатор, проверка без навыка
         (`checkMod` — только если отличается от модификатора, `_check_row`), владение спасброском
         (`save`), окно — откуда значение (`hint`), пометки проверки и спасброска (`rolls`)."""
         titles = ability_titles(self.refs)
         for a, row in zip(ABILITIES, s['abilities']):
-            row.update(k=captions[a], title=titles[a], score=val[a], mod=signed(modifier[a]), save=a in self.saves)
+            row.update(id=a, k=captions[a], title=titles[a], score=val[a], mod=signed(modifier[a]), save=a in self.saves)
             check = self._check_row(a, modifier, half_pb, checks)
             if check != modifier[a]:
                 row['checkMod'] = signed(check)
@@ -171,12 +172,12 @@ class Sheet:
 
     def _sheet_skills(self, s, modifier, pb, half_pb, rolls, checks, superseded):
         """
-        Навыки — из справочника навыков, книжными именами; `ability` — подпись характеристики навыка, как `k` строки
-        `abilities` (печать группирует навыки под характеристиками); число проверки (`_check_row`:
+        Навыки — из справочника навыков, книжными именами; `ability` — код характеристики навыка, как `id` строки
+        `abilities` (стол и печать группируют навыки под характеристиками); число проверки (`_check_row`:
         мастерство дважды при компетентности, половина — `_half_proficiency`, бонус ко всем
         проверкам), пометки (`rolls`: свои, проверки характеристики навыка, с владением; компетентность по условию — с
         прибавкой `add`, `_expertise_bonus`); пассивная
-        Внимательность — своим полем листа (`ability` — характеристика её навыка, той же подписью); окно блока (`checksHint`, `_checks_window`) — половина
+        Внимательность — своим полем листа (`ability` — код характеристики её навыка); окно блока (`checksHint`, `_checks_window`) — половина
         мастерства без владения, бонусы ко всем проверкам и что можно включить («Ярость»); окно пассивной Внимательности (`passive.hint`,
         `_passive_window`). Число строки — одно из трёх чисел навыка (`skill_checks` ответа сборки: без владения, с
         владением, с компетентностью) — по тому, чем герой владеет. → {навык: пассивное значение} для табло.
@@ -194,7 +195,7 @@ class Sheet:
             self.skill_checks[rid] = {'mods': mods, 'expert_from': self.expert_from('skills', rid)}
             state = ('expert' if expert else 'proficient') if present else 'none'
             proficiency_bonus = bonuses[state]
-            skill = {'name': '%s (%s)' % (refs.short(rid), abbrs[a]), 'ability': caption[a],
+            skill = {'name': '%s (%s)' % (refs.short(rid), abbrs[a]), 'ability': a,
                      'mod': mods[state], 'prof': present, '_id': rid}
             if expert:
                 skill['exp'] = True
@@ -218,7 +219,7 @@ class Sheet:
         s['skills'] = skills
         if PASSIVE_SKILL in passives:
             s['passive']['v'] = str(passives[PASSIVE_SKILL])
-            s['passive']['ability'] = caption[refs.records[PASSIVE_SKILL]['ability']]
+            s['passive']['ability'] = refs.records[PASSIVE_SKILL]['ability']
             window = self._passive_window(PASSIVE_SKILL, passives[PASSIVE_SKILL], pb, checks)
             if window:
                 s['passive']['hint'] = window
@@ -438,14 +439,14 @@ class Sheet:
             # копии: лист не делит словари со списком вызывающего
             s['equipment'] = [with_tables(x, self.refs) for x in copy.deepcopy(self.on_hand)]
         else:
-            s['equipment'] = [dict({'name': v['name'] + (' ×%d' % v['count'] if v['count'] != 1 else ''),
-                                    'text': v['text'] or self._item_about(v), 'quest': False, 'worn': bool(v.get('worn'))},
+            s['equipment'] = [with_count(dict({'text': v['text'] or self._item_about(v), 'quest': False,
+                                               'worn': bool(v.get('worn'))},
                                    **({'attuned': bool(v.get('attuned'))} if v['id'] and needs_attunement(self.refs.records.get(v['id']) or {}) else {}),
-                                   **({'infusion': True} if v.get('копия') else {}),
+                                   **({'infusion': True} if v.get('copy') else {}),
                                    **({'ref': {'id': v['id']}} if v['id'] else {}),
-                                   **self.refs.tables_field(v['id'])) for v in self.gear_items]
+                                   **self.refs.tables_field(v['id'])), v['name'], v['count']) for v in self.gear_items]
         s['attunement'] = self._attunement()
-        s['coins'] = sheet_coins(self.coins, self.refs.field(COINS, 'coins'))
+        s['coins'] = sheet_coins(self.coins, self.refs.field(self.refs.by_code(COINS), 'coins'))
         # подпись блока «Снаряжение и ресурсы»: грузоподъёмность, расчёт — в окне
         s['carry'] = self._carry(val)
 
@@ -507,9 +508,9 @@ class Sheet:
         классы с уровнями (`recipe.classes_line`), предыстория, мировоззрение. Строки рецепта — разметкой (почему —
         `sheet_html`)."""
         who = self.r.get('subrace') or self.r.get('race') or ''
-        half_pb = GENDERS.get((self.r.get('bio') or {}).get('gender'))
-        if who and half_pb:
-            who = '%s (%s)' % (who, half_pb)
+        gender = gender_code((self.r.get('bio') or {}).get('gender'))
+        if who and gender:
+            who = '%s (%s)' % (who, GENDERS[gender][1])
         m['name'] = to_html(self.r.get('name')) or 'Безымянный'
         m['subtitle'] = to_html(' · '.join(x for x in (who, classes_line(self.refs, self.r), self.r.get('background'),
                                                        self.r.get('alignment')) if x))
@@ -575,8 +576,9 @@ class Sheet:
         `speed_bonus_kinds`, `speed_bonus_kinds`: «Лазание 30 фт (Табакси, Превосходная мобильность)»; позднее поверх, у
         вещей — наибольшая) или равной ходьбе (`speed` со значением `refs.SPEED_AS_WALK`: «Атлетичный» — лазание) — что
         больше, отдельно от перекрытия чисел:
-        строка {'text': «Плавание 30 фт (Тритон)», 'differs': True} — отличается от обычного
-        правила, стол показывает её ещё строкой «Передвижение» в умениях. Без своего —
+        строка {'text': «Плавание 30 фт (Тритон)», 'differs': True, 'kind': 'swim'} — отличается от обычного
+        правила, стол показывает её ещё строкой «Передвижение» в умениях; `kind` — вид скорости (по нему ход по
+        карте узнаёт свою скорость лазания, не по подписи). Без своего —
         виды обычного правила (`build.climb_swim` записи `move.climb-swim`: `speeds` — лазание и
         плавание) по его цене фута (`foot_cost`): каждый фут за 2 фута ходьбы. Виды и их порядок — ключи
         словаря `build.speed` (`refs.speed_kinds`). Скорость по
@@ -620,7 +622,7 @@ class Sheet:
             if k in own:
                 n, rid, bonuses = own[k]
                 lines.append({'text': self._source_line('speed', k, n, rid, provisos.get((rid, k), []), bonuses),
-                               'differs': True})
+                               'differs': True, 'kind': k})
             elif k in rule['speeds']:
                 share = ('%g' % (walk / rule['foot_cost'])).replace('.', ',')
                 lines.append({'text': '%s %s — каждый фут за %d фута ходьбы'
@@ -631,7 +633,7 @@ class Sheet:
             n = walk if n == SPEED_AS_WALK else n + sum(m for m, _r in bonuses)
             lines.append({'text': self._source_line('speed', k, n, rid, [condition, *provisos.get((rid, k), [])],
                                                      [r for _m, r in bonuses]),
-                           'differs': True, 'conditional': True})
+                           'differs': True, 'conditional': True, 'kind': k})
         return walk, lines
 
     def _ability_window(self, a, caption, value, own_one):

@@ -17,7 +17,7 @@ EXPERTISE_FIELDS = {'expertise': 'skills', 'expertise_tools': 'tools'}
 
 def tools(refs):
     """
-    Записи справочника инструментов, кроме справочных статей раздела «общее»; категории
+    Записи справочника инструментов, кроме справочных статей раздела `general`; категории
     («Игровой набор») выбор раскрывает в свои записи.
     """
     return [rid for rid in refs.records if refs.file[rid] == 'tools' and refs.section[rid] != TOOLS_GENERAL]
@@ -191,7 +191,7 @@ class Sources:
                            ' '.join('Копия «%s» — описание в «Снаряжении».' % x for x in magic_items) or None)
             for x in magic_items:
                 v = {'id': x, 'ref': 'magic-items', 'name': x, 'count': 1, 'text': record_text(self.refs, x),
-                     'копия': True}
+                     'copy': True}
                 self.gear_items.append(v)
                 self.shares.append((rid, dict(v), v))
             return

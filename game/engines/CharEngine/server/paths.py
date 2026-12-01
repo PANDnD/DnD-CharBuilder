@@ -7,6 +7,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 LAST = ROOT / ".last-hero"
+# переменная окружения сервера: «1» — у сервера нет окна-лаунчера, которое его гасит (Linux без кириллицы в Tk: сервер и
+# браузер), и страница показывает кнопку «Выключить конструктор» (`/api/stop`); ставит `start.start(stoppable=True)`
+STOPPABLE = "CHARGEN_STOPPABLE"
 
 
 def first():

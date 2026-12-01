@@ -5,7 +5,7 @@
 
 Ядро не знает правил — только где они лежат. Что даёт раса, класс или
 предыстория, записано полем `build` в их записях; словарь этого поля —
-раздел «сборка» справочника `mechanics`. Кампании ядру не нужно.
+раздел `build` справочника `mechanics`. Приключения ядру не нужно.
 """
 import copy
 import functools
@@ -119,7 +119,7 @@ BY_BOOK = ('classes', 'feats', 'races', 'spells')
 # основы не берёт (`Refs.tables`). Хозяин — этот модуль.
 VARIANT_ROW_FILES = ('magic-items',)
 # Раздел справочных статей `tools.json`: это не инструменты, а ключа у статей нет.
-TOOLS_GENERAL = 'общее'
+TOOLS_GENERAL = 'general'
 # Виды ключа словаря со списком значений (`values`): перечень общей формы (`of`) раскрывается в
 # них. Хозяин — этот модуль: раскрытие, подписи для показа (`shown`) и проверки словаря движка.
 VALUE_KINDS = ('value', 'values', 'values|ids', 'number|value')
@@ -130,10 +130,10 @@ UNIT_KINDS = ('number', 'number|value')
 # одного. Своё правило описания, без него — его основы `of` (формы или поля, `inherited_rule`). Хозяин —
 # этот модуль: его берут раскрытие форм (`unfold`) и проверка словаря движка (`dmlib.mechanics`).
 OBJECT_RULES = ('one_of', 'exclusive')
-# Словари полей записи в справочнике mechanics — по тегу записи: `mech` — раздел «поля» (что применяет
-# бой), `build` — раздел «сборка» (что даёт сборка героя). Хозяин — этот модуль: его берут `Refs.dictionary`
-# и словари движка (`dmlib.mechanics.dictionary`).
-DICTIONARY_TAGS = {'mech': 'поле механики', 'build': 'поле сборки'}
+# Поля записи со словарём в справочнике mechanics — записи `<поле>.<ключ>`: `mech` — что применяет бой, `build` — что
+# даёт сборка героя. Хозяин — этот модуль: его берут `Refs.dictionary`, словари движка (`dmlib.mechanics.dictionary`)
+# и показ `lore`.
+DICTIONARY_FIELDS = ('mech', 'build')
 # Форма «когда восстанавливается» (`short`, `long`, `dawn`) в справочнике mechanics. Лист пишет код формы ключом
 # `restore` ресурса и ячеек, подпись для показа — `restoreLabel`, при рассвете — и сколько восстанавливается
 # (элемент `regain` с `when: dawn`; `restore_fields`). Хозяин — этот модуль.
@@ -161,13 +161,25 @@ class RefError(ValueError):
     """
 
 
-# Записи правил, чьи числа читают и конструктор, и движок: id — здесь, рядом с их читателем `record_field`; движок берёт
-# их через `dmlib.mechanics.chargen_module('refs')`.
-COINS = 'Монеты'            # курс монет (equipment.json, поле `coins`): порядок, подписи, `in_change`
+# Записи правил, чьи числа читают и конструктор, и движок: пометка записи `code` (у `SIZES` — id) — здесь, рядом с их
+# читателем `record_field`; id по пометке — `coded`, у `Refs` — `by_code`; движок берёт их через
+# `dmlib.mechanics.chargen_module('refs')`.
+COINS = 'coins'             # курс монет (equipment.json, поле `coins`): порядок, подписи, `in_change`
 SIZES = 'size.categories'   # категории размера по порядку (rules-core.json, `mech.levels`): сторона, порядок
 # основа свитков заклинаний (magic-items.json, `build.scroll_copy`): правило переписывания в книгу у строки снаряжения
 # без своей записи — читает движок (`dm char spellbook --scroll`)
-SPELL_SCROLL = 'Свиток заклинания'
+SPELL_SCROLL = 'spell_scroll'
+
+
+def coded(records, code):
+    """
+    Id записи с пометкой `code` (ключ записи `code`, `doc.record`) среди пар `records` (id, запись). Нет такой или их
+    несколько — `RefError`: правило без своей записи молча не считается, а пометка одна на установку.
+    """
+    found = [rid for rid, rec in records if isinstance(rec, dict) and rec.get('code') == code]
+    if len(found) != 1:
+        raise RefError('записи с кодом «%s» %s' % (code, ', '.join(found) and 'несколько: ' + ', '.join(found) or 'нет'))
+    return found[0]
 
 
 def record_field(rid, rec, path, keys=()):
@@ -176,7 +188,7 @@ def record_field(rid, rec, path, keys=()):
     «coins», «mech.levels») записи `rec` с id `rid`; у объекта — с ключами `keys`. Нет записи (`rec` None), шага пути,
     значения (пусто — то же) или ключа — `RefError` с id записи и путём: правило без своих чисел молча не считается.
     Запись даёт читатель, и какая она — его дело: `Refs.field` — сырая запись общих справочников (без
-    `inherited_build` и без слоя кампании), кошелёк движка (`dmlib.sheet.coin_rates`) — запись своего файла канона.
+    `inherited_build` и без слоя приключения), кошелёк движка (`dmlib.sheet.coin_rates`) — запись своего файла канона.
     """
     if rec is None:
         raise RefError('нет записи «%s»' % rid)
@@ -195,7 +207,7 @@ def coins_copper(coins, rates):
     rate = {c['id']: c['copper'] for c in rates}
     unknown = [k for k in coins if k not in rate]
     if unknown:
-        raise RefError('монеты %s нет в записи «%s»' % (', '.join(unknown), COINS))
+        raise RefError('монеты %s нет в записи курса (код %s)' % (', '.join(unknown), COINS))
     return sum(rate[k] * n for k, n in coins.items())
 
 
@@ -228,9 +240,10 @@ def coins_top(coins, rates):
 
 
 def sheet_coins(coins, rates):
-    """Сумма монетами (форма `coins`) строками листа [{'k': подпись, 'v': сколько}] — по монетам записи курса `rates`,
-    от младшей к старшей; не называемая в сдаче (`in_change: false` — электрум) — только когда она есть."""
-    return [{'k': c['label'], 'v': coins.get(c['id'], 0)} for c in rates
+    """Сумма монетами (форма `coins`) строками листа [{'id': код монеты, 'k': подпись, 'v': сколько}] — по монетам
+    записи курса `rates`, от младшей к старшей; не называемая в сдаче (`in_change: false` — электрум) — только когда она
+    есть."""
+    return [{'id': c['id'], 'k': c['label'], 'v': coins.get(c['id'], 0)} for c in rates
             if c.get('in_change', True) or coins.get(c['id'])]
 
 
@@ -242,7 +255,7 @@ def load_json(path):
 def unfolded_dictionary(records):
     """
     {id: запись} справочника mechanics → те же записи с общими формами на месте: формы —
-    записи раздела «формы» (ключ `form`). Ключ со списком значений (`VALUE_KINDS`) с
+    записи раздела `forms` (ключ `form`). Ключ со списком значений (`VALUE_KINDS`) с
     `of: "<форма>"` или списком форм получает их значения подряд (с `only` — только эти, с `plus` —
     свои после них, свой `values` — подписи поверх подписей формы; ключ вида `UNIT_KINDS` без своей меры
     числа `unit` — меру формы); ключ
@@ -258,13 +271,13 @@ def unfolded_dictionary(records):
 def dictionary_of(records, field):
     """
     {поле: описание} словаря поля записи `field` (`mech`, `build`) среди записей словаря механики `records`
-    ({id: запись}, формы раскрыты — `unfolded_dictionary`): записи с тегом `DICTIONARY_TAGS[field]` и ключом
-    `field`, каждая — копией с `id` записи. Одна выборка и одна форма на всех: конструктор (`Refs.dictionary`),
-    движок (`mechanics.dictionary`), `lore`.
+    ({id: запись}, формы раскрыты — `unfolded_dictionary`): записи с id `<field>.<поле>` и ключом `field` (код id, не
+    тег: тег «поле механики» — для поиска), каждая — копией с `id` записи. Одна выборка и одна форма на всех:
+    конструктор (`Refs.dictionary`), движок (`mechanics.dictionary`), `lore`.
     """
-    tag = DICTIONARY_TAGS[field]
+    head = field + '.'
     return {rec['field']: dict(rec, id=rid) for rid, rec in records.items()
-            if tag in (rec.get('tags') or []) and rec.get('field')}
+            if rid.startswith(head) and rec.get('field')}
 
 
 def expanded_first(rid, expanded, fallback):
@@ -301,7 +314,7 @@ def speed_kinds(spec):
 
 
 def forms(records):
-    """{имя формы: запись формы} — записи раздела «формы» среди `records` ({id: запись}), ключ `form`."""
+    """{имя формы: запись формы} — записи раздела `forms` среди `records` ({id: запись}), ключ `form`."""
     return {rec['form']: rec for rec in records.values() if isinstance(rec, dict) and rec.get('form')}
 
 
@@ -419,7 +432,7 @@ def record_inherited_build(rec, lookup, seen=()):
     «Меч ответа (Возразитель)» — «Меч ответа») берёт поля сборки основы (поле `base` записи, вглубь — так же),
     свои — вместо них. Без `inherit_base` основа не наследуется: `base` разновидности расы и прочих магических
     предметов только называет основу. Сборка — из самой записи: у записей справочников конструктора и тестовых `id`
-    нет. `lookup(id)` — запись основы или None (бой — с записями кампании). Записи нет или `build` не словарь — пусто;
+    нет. `lookup(id)` — запись основы или None (бой — с записями приключения). Записи нет или `build` не словарь — пусто;
     основа, уже пройденная по цепочке (`seen`: на себя, A → B → A), не наследуется — своя сборка.
     """
     b = rec.get('build') if isinstance(rec, dict) else None
@@ -527,6 +540,8 @@ class Refs:
         self.records = {}      # id → запись
         self.file = {}         # id → имя справочника без .json
         self.section = {}      # id → раздел
+        self.codes = {}        # пометка `code` → id (`by_code`)
+        self.titles = {}       # (справочник, раздел) → заголовок раздела
         self.members = {}      # (справочник, category) → [id] по порядку файла
         self.fields = {}       # справочник → его словарь полей `fields` (подписи — `shown.labels`)
         for name in sorted(os.listdir(root)):
@@ -538,6 +553,7 @@ class Refs:
                 raise RefError('справочник %s: нет разделов `sections`' % name)
             self.fields[ref] = doc.get('fields') or {}
             for sid, sec in doc['sections'].items():
+                self.titles[ref, sid] = sec.get('title') or sid
                 for rid, rec in (sec.get('records') or {}).items():
                     if not isinstance(rec, dict):
                         continue
@@ -547,6 +563,10 @@ class Refs:
                     self.records[rid] = rec
                     self.file[rid] = ref
                     self.section[rid] = sid
+                    if rec.get('code'):
+                        if rec['code'] in self.codes:
+                            raise RefError('код «%s» дважды: %s и %s' % (rec['code'], self.codes[rec['code']], rid))
+                        self.codes[rec['code']] = rid
                     cat = rec.get('category')
                     if cat:
                         self.members.setdefault((ref, cat), []).append(rid)
@@ -557,6 +577,16 @@ class Refs:
         self.blank = {b: load_json(os.path.join(blank, b + '.json')) for b in BLOCKS}
         self._dictionaries = {}
 
+    def by_code(self, code):
+        """Id записи с пометкой `code` (`coded`); нет — `RefError`."""
+        if code not in self.codes:
+            raise RefError('записи с кодом «%s» нет' % code)
+        return self.codes[code]
+
+    def section_title(self, rid):
+        """Заголовок раздела записи `rid` (`title`; нет — id раздела); id раздела — код, его не показывают."""
+        return self.titles.get((self.file.get(rid), self.section.get(rid)))
+
     def get(self, rid, ref=None):
         """Запись по id; с `ref` — только из этого справочника."""
         if rid not in self.records or (ref and self.file[rid] != ref):
@@ -566,7 +596,7 @@ class Refs:
     def field(self, rid, key, keys=()):
         """Поле `key` (путь через точку) записи `rid` — числа правила, которые код берёт из данных (курс монет,
         грузоподъёмность); у объекта — с ключами `keys`. Читает `record_field` по сырой записи общих справочников:
-        без наследования основы (`build` — тоже как записан) и без слоя кампании. Нет записи, поля или ключа —
+        без наследования основы (`build` — тоже как записан) и без слоя приключения. Нет записи, поля или ключа —
         `RefError` с id записи и путём."""
         return record_field(rid, self.get(rid), key, keys)
 
@@ -659,8 +689,8 @@ class Refs:
 
     def dictionary(self, field='build'):
         """
-        {поле: описание} — словарь поля записи `field` (`DICTIONARY_TAGS`): `build` — раздел «сборка»
-        справочника mechanics, `mech` — раздел «поля»; общие формы в описаниях раскрыты. Один раз на
+        {поле: описание} — словарь поля записи `field` (`DICTIONARY_FIELDS`, `dictionary_of`): записи `build.*` и
+        `mech.*` справочника mechanics; общие формы в описаниях раскрыты. Один раз на
         поле, как `dmlib.mechanics.dictionary`.
         """
         if field not in self._dictionaries:

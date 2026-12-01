@@ -11,6 +11,28 @@ from .multiclass import MULTICLASS_ROOT
 from .sources_kit import STARTING_EQUIPMENT
 
 
+def sheet_tail(n):
+    """Хвост числа `n` штук в названии варианта снаряжения для страницы — вид листа игрока «×N» (`itemTitle`)."""
+    return ' ×%d' % n if n != 1 else ''
+
+
+def contents_words(c, count_tail=sheet_tail):
+    """
+    Вариант состава снаряжения `c` (`equipment`, `tools` — {id записи: сколько}, `items`, `choices`) словами: записи с
+    числом хвостом `count_tail` — у страницы «Кинжал ×2» (`sheet_tail`), модели — «Кинжал [2 шт.]»
+    (`stackcount.count_words`), свои вещи (`count` — тем же хвостом), вложенные выборы.
+    """
+    parts = []
+    for ref in ('equipment', 'tools'):
+        for rid, n in (c.get(ref) or {}).items():
+            parts.append(rid + count_tail(n))
+    for it in c.get('items') or []:
+        parts.append(it['name'] + count_tail(it.get('count', 1)))
+    for ch in c.get('choices') or []:
+        parts.append('%s (выбор)' % (ch.get('title') or 'на выбор'))
+    return ', '.join(parts)
+
+
 class Choices:
     def _choice_keys(self):
         """
@@ -220,7 +242,7 @@ class Choices:
         n = len(c.get('options') or [])
         choice_info = dict(self._origin(path), path=path, title=c.get('title') or 'Снаряжение',
                         pick=pick, kind='options', repeat=False, via=self.via[-1] if self.via else None,
-                        options=[{'id': i, 'title': self._contents_words(o), 'contents': o}
+                        options=[{'id': i, 'title': contents_words(o), 'contents': o}
                                  for i, o in enumerate(c['options'])],
                         value=value, optional=bool(c.get('optional')))
         self.all_choices.append(choice_info)
@@ -232,17 +254,6 @@ class Choices:
             self.fault('нужно %d номер(а) варианта от 0 до %d, а не %s' % (pick, n - 1, value), path)
             return []
         return value
-
-    def _contents_words(self, c):
-        parts = []
-        for ref in ('equipment', 'tools'):
-            for rid, n in (c.get(ref) or {}).items():
-                parts.append(rid + (' ×%d' % n if n != 1 else ''))
-        for it in c.get('items') or []:
-            parts.append(it['name'])
-        for ch in c.get('choices') or []:
-            parts.append('%s (выбор)' % (ch.get('title') or 'на выбор'))
-        return ', '.join(parts)
 
     def _replacement(self, rid, sc, lvl):
         """

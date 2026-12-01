@@ -10,19 +10,21 @@
 перезаписывается только с явным подтверждением.
 """
 import copy
+import os
+import signal
 import sys
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from .dialog import ask_dir  # noqa: E402
-from .paths import ROOT  # noqa: E402
+from .paths import ROOT, STOPPABLE  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 
-from chargen import Refs, build, build_without_stale, save, update  # noqa: E402
+from chargen import Refs, build, build_without_stale, save, slots, update  # noqa: E402
 from chargen import catalog as gear_catalog  # noqa: E402
 from chargen import equip  # noqa: E402
 from chargen.abilities import ABILITIES, ability_titles, skills as all_skills, ability_captions  # noqa: E402
@@ -39,6 +41,7 @@ from chargen.levelup import gains as levelup_gains, own_class, raised, review as
 from chargen.refs import BOOKS, DEFAULT_BOOKS, RefError, reference_dir, sheet_blank_dir  # noqa: E402
 from chargen.shown import form_values, key_label  # noqa: E402
 from chargen.spellprops import book_view  # noqa: E402
+from chargen.stackcount import old_rows, old_rows_words  # noqa: E402
 from chargen import info  # noqa: E402
 
 from . import inventory  # noqa: E402
@@ -77,8 +80,25 @@ def _recipe_of(path):
 
 
 def _read(path):
-    """Рецепт, пять блоков листа (или None) и список блоков, которые в папке уже есть."""
-    return _recipe_of(path), save.read_sheet(path), save.existing(path)
+    """
+    Рецепт, пять блоков листа (или None), список блоков, которые в папке уже есть, и строка о переводе листа (None —
+    переводить нечего). Лист старой формы — число вещей хвостом названия «Кинжал ×3» — переводится в памяти
+    (`_converted`): страница, «Обновить» и сохранение видят одну форму, файл пишет следующее сохранение.
+    """
+    sheet_doc = save.read_sheet(path)
+    items, said = _converted(sheet_doc["sheet"].get("equipment") or []) if sheet_doc else (None, None)
+    if said:
+        sheet_doc["sheet"]["equipment"] = items
+    return _recipe_of(path), sheet_doc, save.existing(path), said
+
+
+def _converted(items):
+    """
+    Вещи `items` в нынешней форме (`slots.convert`: решение игрока 01.12 — лист переводится сам при первом открытии) и
+    строка о переводе (`slots.convert_words`); переводить нечего — строка None.
+    """
+    out, done, apart = slots.convert(refs(), items)
+    return out, slots.convert_words(done, apart) if done else None
 
 
 def _as_update(recipe, r, read, items=None):
@@ -89,30 +109,54 @@ def _as_update(recipe, r, read, items=None):
     с листом (без него — правило движка: снаряжение листа как есть). None — в папке нет листа или рецепта, из
     которого он собран.
     """
-    old_recipe, old_sheet, _existing = read
+    old_recipe, old_sheet, _existing, _said = read
     return update(old_sheet, old_recipe, recipe, r, items=items) if old_sheet and old_recipe else None
 
 
 def _hero(path, read_data=None):
     """
     Что лежит в папке героя: путь, рецепт (от него пошёл список вещей), есть ли уже лист, список вещей листа
-    (`items`; листа или рецепта нет — None). Подготовленные заклинания в
+    (`items`; листа или рецепта нет — None), `converted` — строка о переводе листа старой формы (`_read`; нет — нет
+    ключа). Подготовленные заклинания в
     рецепте — как в листе: в игре их меняет `dm char prepare`; в книгах рецепта (`books`) —
     книги его записей: герой, собранный до этого поля, открывается без правки. `read_data` —
     уже прочитанное `_read(path)`, чтобы не ходить на диск второй раз.
     """
-    recipe, sheet_doc, present = read_data or _read(path)
+    recipe, sheet_doc, present, said = read_data or _read(path)
     if recipe is not None:
         recipe = with_books(prepared_from_sheet(recipe, sheet_doc, refs()), refs())
     # без рецепта лист не этого конструктора: вещи из него не берутся (у страницы остаются свои)
     items = inventory.bare(sheet_doc["sheet"].get("equipment") or []) if sheet_doc and recipe is not None else None
     return {"path": str(path), "sheetDir": save.sheet_dir(path), "recipe": recipe, "existing": present,
-            "items": items}
+            "items": items, **({"converted": said} if said else {})}
 
 
 @app.get("/api/ping", response_class=PlainTextResponse)
 def ping():
     return "ok"
+
+
+def _stoppable():
+    """Окна-лаунчера, которое гасит сервер, нет (`STOPPABLE` от `start.start`): страница выключает его сама."""
+    return os.environ.get(STOPPABLE) == "1"
+
+
+@app.get("/api/stop")
+def can_stop():
+    """Показывать ли кнопку «Выключить конструктор»: {"allowed": да/нет}."""
+    return {"allowed": _stoppable()}
+
+
+@app.post("/api/stop")
+def stop_server(tasks: BackgroundTasks):
+    """
+    Кнопка «Выключить конструктор»: сервер гасит себя после ответа. У сервера с окном-лаунчером — 409: его гасит окно.
+    `.server.pid` не убирается: `start.py` узнаёт умерший процесс и снимает файл сам.
+    """
+    if not _stoppable():
+        raise HTTPException(409, "Конструктор запущен из окна: выключите его там.")
+    tasks.add_task(os.kill, os.getpid(), signal.SIGTERM)
+    return {"ok": True}
 
 
 @app.get("/api/root", response_class=PlainTextResponse)
@@ -179,7 +223,9 @@ def _info_card(r, rid, captions, books=DEFAULT_BOOKS):
                               "chips": [], "details": _by_levels(r, [
                                   y for y, z in r.where("classes", {"class": rid})
                                   if z.get("subclass") == x and subclass_feature(z)])})
-        return {"id": rid, "title": rid, "badge": b.get("hit_die") or "",
+        # бейдж — кость хитов; `badgeTip` — подсказка у значка: что это за кость
+        hit_die = b.get("hit_die") or ""
+        return {"id": rid, "title": rid, "badge": hit_die, "badgeTip": "Кость хитов: " + hit_die if hit_die else "",
                 "summary": rec.get("summary") or "", "chips": marks_, "details": details,
                 # основные характеристики класса — id; `text` — как у метки («СИЛ или ЛОВ»)
                 "primary": {"ids": primary_ids, "text": primary},
@@ -223,7 +269,8 @@ def _info_card(r, rid, captions, books=DEFAULT_BOOKS):
         # шаг «Личность»: таблица роста и веса — у разновидности своя, иначе расы (решает ядро,
         # `body`; страница это правило не повторяет), возраст расы
         base_id = rec.get("base") or ""
-        return {"id": rid, "title": rid, "badge": "%d фт" % speed if speed else "",
+        # скорость — только меткой «Скорость»: бейджем в углу она повторялась бы (слово игрока 01.12)
+        return {"id": rid, "title": rid, "badge": "",
                 "summary": rec.get("text") or rec.get("asi") or "", "full": rec.get("text") or "",
                 "chips": marks_, "details": details,
                 "height": body(r, base_id or rid, rid if base_id else None),
@@ -315,15 +362,16 @@ def catalog(books: str = ""):
                             if r.records[s].get("base") == x])
              for x in records_of("races", is_race)]
     classes = [_info_card(r, x, captions, books) for x in _class_ids(r, marked_up)]
-    # Все навыки — для списка на шаге «Характеристики»: книжное имя, характеристика, где применяется.
-    skills = sorted(({"id": x, "title": r.short(x), "ability": captions[r.records[x]["ability"]],
+    # Все навыки — для списка на шаге «Характеристики»: книжное имя, код характеристики, где применяется.
+    skills = sorted(({"id": x, "title": r.short(x), "ability": r.records[x]["ability"],
                       "tip": info.tip(r, x)}
                      for x in all_skills(r)),
                     key=lambda s: key(s["title"]))
     alignments, alignment_axes = alignment_table(r)
     return {"races": races, "classes": classes, "alignments": alignments, "alignment_axes": alignment_axes,
             "legend": info.legend(r),
-            "genders": list(GENDERS),
+            # пол: `id` — код рецепта, `label` — слово строки «Пол» листа
+            "genders": [{"id": code, "label": row} for code, (row, _head) in GENDERS.items()],
             "skills": skills, "spells": _spells(r),
             "backgrounds": [_info_card(r, x, captions, books) for x in records_of("backgrounds", is_background)],
             # `label` — подпись листа («СИЛ»), `title` — название («Сила»): заголовок блока печати
@@ -370,7 +418,8 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     `levelup.review`), поля сборки об уровнях героя (`build`): `level`, `can_raise`, `level_limits`, `order_mixed`,
     `levels`, `level_hp`. Открытый герой (`path`) без `items` — список и рецепт его папки
     (`_hero`: одна истина — лист, и тогда, когда обновлением его не записать); без листа в папке — стартовый список
-    рецепта. Тело без `recipe`, `items` не списком или `was` не рецептом — 400.
+    рецепта. `items` старой формы («Кинжал ×3») — переводятся (`_converted`), строка о переводе — первой в `notes`.
+    Тело без `recipe`, `items` не списком или `was` не рецептом — 400.
     Шапка печати героя нескольких классов (`recipe.classes_line`, `part`): `first_class_line` — первый класс без
     подкласса («Колдун 4 ур.», клетка «класс»), `other_classes_line` — классы без первого (строка «Мультикласс: …»; у
     одного класса — пустая).
@@ -390,6 +439,8 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     if body.get("was") is not None and not isinstance(body["was"], dict):
         raise HTTPException(400, "was — рецепт прошлой сборки героя, а не %s" % type(body["was"]).__name__)
     items, = _rows(body, "items")
+    # черновик страницы со старыми строками («Кинжал ×3») — переводится тем же правилом, что лист (`_converted`)
+    items, converted = _converted(items) if items is not None else (None, None)
     was = body.get("was")
     r = refs()
     recipe, dropped_rolls = without_changed_rolls({} if levelup else was or {}, body["recipe"])
@@ -410,7 +461,7 @@ def build_sheet(body: dict = Body(...), path: str | None = None, levelup: bool =
     if items != inventory.start_list(result):
         # список без отметок «надето» — размеченный сборкой: КД, атаки и окно «Экипировка» по одному списку
         items, result = equip.marked_build(recipe, r, items)
-    result["notes"][:0] = dropped
+    result["notes"][:0] = dropped + ([converted] if converted else [])
     result.update(offers, dropped_rolls=dropped_rolls)
     if levelup:
         result["levelup"] = levelup_review(_levelup_recipe(path), recipe, r, with_offers=True, built=without_items)
@@ -556,7 +607,8 @@ def _class_ids(r, ids):
 def save_hero(body: dict = Body(...)):
     """
     {recipe, items?, path?, mode?}. `items` — список вещей героя со страницы: лист собирается по нему (нет —
-    стартовый набор), обновление — тоже, в `changes` — разница с листом. Без path — окно выбора папки. Выбранная
+    стартовый набор), обновление — тоже, в `changes` — разница с листом; строки с числом в названии или испорченным
+    числом (`stackcount.old_rows`) — 400. Без path — окно выбора папки. Выбранная
     папка без листа — та, где
     герои лежат: пишется в её новую папку «Имя (Класс)». Готовый лист без `mode` не трогается:
     ответ {exists: [...], changes?: [...]} — страница спрашивает игрока и повторяет с `mode`:
@@ -571,6 +623,11 @@ def save_hero(body: dict = Body(...)):
     if not isinstance(recipe, dict):
         raise HTTPException(400, "тело сохранения — {recipe, items?, path?, mode?}: рецепт полем recipe")
     items, = _rows(body, "items")
+    bad = old_rows(items)
+    if bad:
+        # страница шлёт список после сборки, а сборка переводит старую форму (`_converted`): сюда доходит испорченное
+        raise HTTPException(400, "%s — лист не сохранён: убери эти строки целиком и положи вещи заново."
+                                 % old_rows_words(bad))
     r = refs()
     result = build(recipe, r, items=items)
     mode_ = body.get("mode")

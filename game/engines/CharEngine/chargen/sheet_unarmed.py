@@ -46,7 +46,7 @@ class Unarmed:
         """
         d, name, origin = w.get('damage'), v.get('name') or v['id'], (v.get('row') or {}).get('source') or v['id']
         if d and rec['build'].get('unarmed'):
-            if v.get('природное'):
+            if v.get('natural'):
                 origin, natural_weapon = self.natural_weapon
                 d = dict(d, dice=natural_weapon['dice'], type=natural_weapon['type'])
                 name = '%s (безоружный удар)' % natural_weapon['name']

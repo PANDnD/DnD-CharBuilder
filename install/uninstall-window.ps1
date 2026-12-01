@@ -70,7 +70,7 @@ function Show-UninstallWindow {
     $problem = Get-UninstallProblem $Target
     $tools = if ($problem) { @{ What = $null } } else { Get-UninstallTools (Read-InstallState $Target) }
     $title = 'Удаление конструктора персонажа D&D'
-    $iconRoot = if (Test-Path -LiteralPath (Join-Path $Target "$AppRel\launcher\icon.ico")) { $Target } else { $ScriptFolder }
+    $iconRoot = if (Test-Path -LiteralPath (Join-Path $Target "$AppRel\launcher\icon.ico")) { $Target } else { Split-Path -Parent $ScriptFolder }
 
     $form = New-WindowForm $title $iconRoot
     $ui = @{ Title = $title }

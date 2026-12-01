@@ -9,7 +9,7 @@
   "dialect_of": {"label": "диалект языка", "kind": "id", "ref": "languages", "note": "язык, диалект которого эта запись (PHB, гл. 4: Акван, Ауран, Игнан, Терран — Первичного); говорящие на разных диалектах одного языка понимают друг друга; диалект, который даёт раса, — `build.dialects`"}
  },
  "sections": {
-  "общее": {
+  "general": {
    "title": "Языки персонажа",
    "tags": ["языки", "создание персонажа"],
    "required": ["text", "source"],
@@ -44,7 +44,7 @@
     }
    }
   },
-  "обычные": {
+  "standard": {
    "title": "Обычные языки",
    "tags": ["языки", "обычные языки"],
    "required": ["category", "speakers", "script", "source", "english"],
@@ -59,7 +59,7 @@
     "Эльфийский": {"speakers": "Эльфы", "script": "Эльфийская", "category": "Обычные языки", "source": "PHB", "tags": ["языки", "Обычные языки"], "english": "Elvish"}
    }
   },
-  "экзотические": {
+  "exotic": {
    "title": "Экзотические языки",
    "tags": ["языки", "экзотические языки"],
    "required": ["category", "speakers", "script", "source", "english"],
@@ -76,7 +76,7 @@
     "Друидический": {"speakers": "Друиды", "category": "Тайные языки", "source": "PHB", "tags": ["языки", "Тайные языки"], "english": "Druidic"}
    }
   },
-  "чудовищ": {
+  "monster": {
    "title": "Языки чудовищ",
    "tags": ["языки", "языки чудовищ"],
    "required": ["category", "english", "source"],

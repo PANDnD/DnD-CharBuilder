@@ -13,36 +13,15 @@
 import copy
 import re
 
+from .common import word
 from .gearrow import gear_row, hands_of, item_text, magic_item_text
 from .refbuild import numbered_base, resources_made
 from .sheet_html import to_html
+from .stackcount import TAIL, StackError, count_of, item_words, sheet_item, tail_words, title_, typed_count, with_count
 
 GEAR_FILES = ('equipment', 'magic-items')   # справочники вещей листа: снаряжение и магические предметы
 TOOLS_FILE = 'tools'   # справочник инструментов: стартовый набор и окно «Добавить вещь» кладут их ссылкой на запись
 HANDS = ('right_hand', 'left_hand')         # пометки рук (`words` словаря `slot`), правая первой
-
-
-def _name_and_count(x):
-    """(название без «×N», сколько) вещи листа: «Ручной топор ×2» → («Ручной топор», 2)."""
-    m = re.match(r'^(.*?)(?: ×(\d+))?$', str(x.get('name') or '').strip())
-    return m.group(1), int(m.group(2) or 1)
-
-
-def title_(x):
-    """
-    Название вещи листа без «×N» («Щит ×2» → «Щит»): им сборка называет надетое (`build()['worn']`), по нему
-    обновление ставит отметки «надето»; строку атаки — вещью (`attack_groups`).
-    """
-    return _name_and_count(x)[0]
-
-
-def sheet_item(x):
-    """
-    Вещь снаряжения листа → (id записи, сколько): по ссылке `ref.id`, без неё — по названию
-    («Ручной топор ×2» → «Ручной топор», 2). Записи может и не быть — тогда id это название.
-    """
-    name, n = _name_and_count(x)
-    return (x.get('ref') or {}).get('id') or name, n
 
 
 def worn_marked(items):
@@ -275,8 +254,8 @@ def hands_needed(refs, x):
 
 
 def _row_name(x):
-    """Название строки листа — как есть: с «×N», пометкой места и номером."""
-    return x.get('name')
+    """Строка листа словами для отказа: с числом, пометкой места и номером (`stackcount.item_words`)."""
+    return item_words(x)
 
 
 def held_hands(refs, items, name=_row_name):
@@ -288,7 +267,7 @@ def held_hands(refs, items, name=_row_name):
     out = []
     for x in items:
         item_place = x.get('worn') and place_of(refs, x)
-        if item_place in ('held', 'shield') and sheet_item(x)[1] == 1:
+        if item_place in ('held', 'shield') and count_of(x) == 1:
             out.append((name(x), hands_needed(refs, x) if item_place == 'held' else 1))
     return out
 
@@ -309,7 +288,7 @@ def overflow(refs, items, name=_row_name):
     for x in items:
         if not x.get('worn'):
             continue
-        item_place, count = place_of(refs, x), sheet_item(x)[1]
+        item_place, count = place_of(refs, x), count_of(x)
         if count > 1 and item_place != 'ammo':
             out.append('«%s» %s — %s одна: сними и надень снова — `--wear` отделит её из стопки'
                        % (name(x), *(('в руках', 'берётся') if item_place == 'held' else ('надета', 'надевается'))))
@@ -324,10 +303,6 @@ def overflow(refs, items, name=_row_name):
         out.append('заняты больше рук, чем есть (%d): %s'
                    % (limits['held'], ', '.join('%s — %d' % x for x in on_hand)))
     return out
-
-
-class StackError(ValueError):
-    """Отказ правила стопки: убрать больше, чем есть, или вещи с таким названием нет."""
 
 
 def record_text(refs, rid, of=None):
@@ -378,7 +353,7 @@ def place_marks(refs):
 
 def split_mark(stem, marks, is_record):
     """
-    (название без пометки места и номера, код пометки или None) — название `stem` уже без «×N», пометки
+    (название без пометки места и номера, код пометки или None) — название `stem` — ключ строки, без числа, пометки
     `marks` — `mark_labels`. Пометка — только точная подпись в скобках в конце названия: «Стрелы (20)»,
     «Камень Йоун (Защита)» — названия, не пометки. Номер «№k» — артефакт правила стопки (`free_name`), не
     своё имя: снимается, когда `is_record(название без него)` — вещь та же (`_parts`: запись вещи или
@@ -400,39 +375,42 @@ def _record(x, plain):
     return ref.get('id') or plain, ref.get('of')
 
 
-def _parts(refs, x, items=()):
+def _parts(refs, x, items=(), name=None):
     """
-    (название без «×N», пометки места и номера — `split_mark`; код пометки или None; сколько). Номер
+    (название без пометки места и номера — `split_mark`; код пометки или None; сколько) строки `x` или, без
+    неё, названия `name` (ключ строки без числа: одна штука без ссылки — новая вещь до строки). Номер
     снимается, когда без него название — запись вещи (у вещи со ссылкой — её `ref.id`, без ссылки — запись
     снаряжения или магического предмета, которую поставит `renamed`: «Кинжал №2» → «Кинжал»), или когда в
-    списке `items` есть другая строка того же названия (без пометки и «×N», её номер не снимается) и той же
+    списке `items` есть другая строка того же названия (без пометки, её номер не снимается) и той же
     записи (`_record`): «Палка №2» рядом с «Палкой», «Кольцо деда №2 (кольцо)» рядом с «Кольцом деда» на
     «Кольце плавания» — та же вещь. «Ключ №3» один, без записи — своё название. Сама строка в `items` не
     мешает: её номер в сравнении не снимается.
     """
-    stem, n = _name_and_count(x)
-    rid = (x.get('ref') or {}).get('id')
+    row = x or {}
+    stem, n = (title_(row), count_of(row)) if x is not None else (name, 1)
+    rid = (row.get('ref') or {}).get('id')
     marks = place_marks(refs)
 
     def is_record(plain):
         if rid == plain if rid else refs.file.get(plain) in GEAR_FILES:
             return True
         return any(split_mark(title_(y), marks, lambda _p: False)[0] == plain
-                   and _record(y, plain) == _record(x, plain) for y in items)
+                   and _record(y, plain) == _record(row, plain) for y in items)
     return (*split_mark(stem, marks, is_record), n)
 
 
-def base_name(refs, x, items=()):
+def base_name(refs, x=None, items=(), name=None):
     """
-    Название вещи листа без «×N» и без пометки места: «Кинжал (правая рука)», «Кинжал ×2» → «Кинжал»; номер
-    правила стопки — по записи и по соседям в `items` (`_parts`).
+    Название вещи листа `x` (или названия `name` без строки — `_parts`) без пометки места: «Кинжал (правая рука)» →
+    «Кинжал» (число — поле строки, в названии его нет); номер правила стопки — по записи и по соседям в `items`
+    (`_parts`).
     """
-    return _parts(refs, x, items)[0]
+    return _parts(refs, x, items, name)[0]
 
 
 def stack_key(refs, x, items=()):
     """
-    Что делает две вещи листа одной вещью: название без «×N» и пометки (`base_name`) и запись — по
+    Что делает две вещи листа одной вещью: название без пометки (`base_name`) и запись — по
     ссылке, без неё название (как `sheet_item`), с основой (`ref.of`), запасом, заданным при находке
     (`ref.stock`: два «Вора девяти жизней» с 7 и 3 зарядами — не одна стопка), и заклинанием внутри (`ref.spell`:
     свитки разных заклинаний под одним своим названием). «Кинжал» и «Кинжал +1» — разные. Номер — по соседям в
@@ -457,7 +435,7 @@ def attack_key(refs, x, items=()):
 
 def own_name(refs, x):
     """
-    Своё название строки снаряжения — без «×N» и пометки места, номер оставлен: «Меч ответа №2 (правая рука)» → «Меч
+    Своё название строки снаряжения — без пометки места, номер оставлен: «Меч ответа №2 (правая рука)» → «Меч
     ответа №2». У разных вещей (`attack_key`) своих названий одних не бывает — это держит правило стопки
     (`free_name` с `item`, `_free_or_refuse`): по нему названа строка атаки вещи (`attack_groups`).
     """
@@ -492,7 +470,7 @@ def _group_names(refs, owns):
 def attack_groups(refs, items):
     """
     Вещи листа для строк атаки (шаг 7.11) — одна строка атаки на вещь (`attack_key`): [{'name' — имя строки атаки
-    (`_group_names`), 'rows' — строки снаряжения вещи, 'first' — название первой из них без «×N» (поле `item` строки
+    (`_group_names`), 'rows' — строки снаряжения вещи, 'first' — название первой из них (ключ строки, поле `item` строки
     атаки: по нему движок находит вещь), 'spare' — копий вне рук (её можно достать: «Второй рукой»)}] по порядку
     первой строки. Одно место для сборки листа (`items._from_sheet`), движка (`attack_names`) и решения о пересчёте
     (`inventory.named_in_sheet`).
@@ -503,7 +481,7 @@ def attack_groups(refs, items):
     rows = list(groups.values())
     names = _group_names(refs, [[own_name(refs, x) for x in r] for r in rows])
     return [{'name': name, 'rows': r, 'first': title_(r[0]),
-             'spare': sum(sheet_item(x)[1] for x in r if not x.get('worn'))} for name, r in zip(names, rows)]
+             'spare': sum(count_of(x) for x in r if not x.get('worn'))} for name, r in zip(names, rows)]
 
 
 def attack_names(refs, items):
@@ -558,11 +536,6 @@ def joins(refs, a, b, items=()):
         and own_part(refs, a) == own_part(refs, b)
 
 
-def _named(name, n):
-    """Название строки из n штук: «Кинжал ×3», одна — без «×1»."""
-    return name + (' ×%d' % n if n != 1 else '')
-
-
 def _row(items, name):
     """Строка списка с точным названием `name`; нет — отказ."""
     hit = next((x for x in items if x.get('name') == name), None)
@@ -581,7 +554,7 @@ def free_name(refs, items, base, mark=None, skip=None, item=None, prefer=None):
     """
     Свободное название для строки `base` (с пометкой места `mark`, код словаря): `prefer` (своё название строки с
     номером — надеваемой, вернувшейся в сумку: имя вещи не меняется) или `base`, если ни у какой другой строки (кроме
-    `skip`) нет того же названия без «×N»; иначе с номером — «Кинжал №2», «Кольцо №2 (кольцо)». С `item` — строкой
+    `skip`) нет того же названия; иначе с номером — «Кинжал №2», «Кольцо №2 (кольцо)». С `item` — строкой
     вещи, для которой название, — своё название (без пометки) не занято и у строки другой вещи (`own_name`: «Меч
     ответа (правая рука)» настроенный держит «Меч ответа» от обычного из сумки). Номер, а не скобки: в скобках —
     пометки места и названия записей («Стрелы (20)»).
@@ -593,27 +566,29 @@ def free_name(refs, items, base, mark=None, skip=None, item=None, prefer=None):
     return next(stem + tail for stem in stems if stem + tail not in taken and stem not in others)
 
 
-def record_of(refs, x):
+def record_of(refs, x=None, name=None):
     """
-    Запись вещи листа `x` без ссылки, которую сборка узнаёт по названию: её название без «×N» и пометки — запись
-    снаряжения или магического предмета → id записи; иначе (и у вещи со ссылкой) None. По ней ссылку ставят
-    переименованной (`renamed`) и свободной вещи стартового набора (`sources_kit._to_kit`). Набор снаряжения
-    (`kit_contents`) — не вещь: строка с его названием ссылку на него не получает.
+    Запись вещи листа `x` без ссылки (или вещи под названием `name` без строки), которую сборка узнаёт по названию:
+    её название без пометки — запись снаряжения или магического предмета → id записи; иначе (и у вещи со
+    ссылкой) None. По ней ссылку ставят переименованной (`renamed`) и свободной вещи стартового набора
+    (`sources_kit._to_kit`). Набор снаряжения (`kit_contents`) — не вещь: строка с его названием ссылку на него не
+    получает.
     """
-    rid = base_name(refs, x)
-    return rid if not x.get('ref') and refs.file.get(rid) in GEAR_FILES and not kit_contents(refs, rid) else None
+    rid = base_name(refs, x, name=name)
+    return rid if not (x or {}).get('ref') and refs.file.get(rid) in GEAR_FILES and not kit_contents(refs, rid) else None
 
 
 def renamed(refs, x, new):
     """
-    Копия вещи листа под новым названием `new`. Вещь без ссылки сборка узнаёт по названию, поэтому у
+    Копия вещи листа под новым названием `new` (ключ строки, без числа; число штук строки остаётся —
+    `stackcount.with_count`). Вещь без ссылки сборка узнаёт по названию, поэтому у
     переименованной ссылка ставится прежним названием (`record_of`), если это запись снаряжения или
     магического предмета, — с таблицами записи. Одно место для любого переименования: `--rename`,
     пометка места, отделённый из стопки, номер.
     """
-    out = dict(copy.deepcopy(x), name=new)
+    out = with_count(copy.deepcopy(x), new, count_of(x))
     rid = record_of(refs, x)
-    if rid and new != x.get('name'):
+    if rid and new != title_(x):
         out['ref'] = {'id': rid}
         out.pop('tables', None)
         if refs.tables(rid):
@@ -673,18 +648,18 @@ def wear_mark(refs, items, x):
 def _no_free_hand(refs, items, x):
     """
     Отказ: вещь `x` взять некуда — свободных рук (`_hands`) меньше, чем она берёт. Текст — предел рук
-    `overflow` по списку, где `x` одной штукой надета под своим названием без «×N» (вещи в руках — под их
+    `overflow` по списку, где `x` одной штукой надета под своим названием (вещи в руках — под их
     настоящими названиями, `x` — под тем, что в сумке: пометки ей ещё не дали). Пустым он не бывает:
     занятые руки `_hands` — не больше суммы рук в `лишнее` (или там надетая стопка — свой отказ), с `x` —
     больше предела.
     """
-    one = dict(x, name=title_(x), worn=True)
+    one = dict(with_count(x, title_(x), 1), worn=True)
     raise StackError('; '.join(overflow(refs, [y for y in items if y is not x] + [one])))
 
 
 def _free_or_refuse(refs, items, new_name, x):
     """
-    Новое название строки `x`: занято другой строкой (без «×N») или своё название (`own_name`) — у строки другой
+    Новое название строки `x`: занято другой строкой (ключ) или своё название (`own_name`) — у строки другой
     вещи («Меч ответа (правая рука)» настроенный, а переименовывают обычный в «Меч ответа») — отказ: две строки
     (две строки атаки) под одним названием не различить.
     """
@@ -694,7 +669,7 @@ def _free_or_refuse(refs, items, new_name, x):
         (y for y in items if y is not x and own_name(refs, y) == own_name(refs, one)
          and attack_key(refs, y, items) != key), None)
     if hit is not None:
-        raise StackError('в снаряжении уже есть «%s» — две вещи под одним названием не различить' % hit.get('name'))
+        raise StackError('в снаряжении уже есть «%s» — две вещи под одним названием не различить' % item_words(hit))
 
 
 def refuse_service_mark(refs, items, name, new_name):
@@ -706,7 +681,7 @@ def refuse_service_mark(refs, items, name, new_name):
     """
     if new_name is None:
         return
-    one = renamed(refs, _row(items, name), title_({'name': new_name}))
+    one = renamed(refs, _row(items, name), typed_count(new_name)[0])
     plain, _code, _n = _parts(refs, one, items)
     full = split_mark(title_(one), place_marks(refs), lambda _p: False)[0]
     if plain != full:
@@ -714,58 +689,42 @@ def refuse_service_mark(refs, items, name, new_name):
                          'название' % (title_(one), full[len(plain):].strip()))
 
 
-def rename_row(refs, items, name, new_name):
-    """
-    Вся строка `name` — под новым названием (`new_name` без «×N»; число строки остаётся: «Кинжал ×3» →
-    «Кинжал отца ×3»), ссылка — как у любого переименования (`renamed`); занято другой строкой — отказ, служебный
-    номер в названии (`refuse_service_mark`) — отказ. → (вещи, новое название строки).
-    """
-    items = copy.deepcopy(items)
-    x = _row(items, name)
-    stem = _named(title_({'name': new_name}), sheet_item(x)[1])
-    _free_or_refuse(refs, items, stem, x)
-    refuse_service_mark(refs, items, name, new_name)
-    i = items.index(x)
-    items[i] = renamed(refs, x, stem)
-    return items, stem
-
-
 def take_one(refs, items, name, new_name=None, count=1):
     """
     `count` экземпляров из строки `name` — своей строкой: из «Кинжал ×3» по одному — «Кинжал ×2» и отделённый под
     `new_name` (без него — свободным названием, `free_name`: «Кинжал №2»), из «Кинжал ×5» по три — «Кинжал ×2» и
     «Кинжал №2 ×3»; отделённые — сразу за стопкой, не надетыми (надевает вызывающий: из колчана «Стрелы ×20»
-    отделённая стрела — в сумке). `count` — всё число строки — она сама (под `new_name` с её «×N», если дано);
-    больше, чем есть, или меньше одной — отказ. `new_name`, занятое другой строкой (без «×N»), — отказ: две строки
-    под одним названием не различить; с «×N» — отказ: сколько — `count` (всю строку под новым названием —
-    `rename_row`). → (вещи, название отделённой строки).
+    отделённая стрела — в сумке). `count` — всё число строки — она сама (под `new_name` со своим числом, если дано:
+    вся строка под новым названием); больше, чем есть, или меньше одной — отказ. `new_name`, занятое другой строкой,
+    — отказ: две строки под одним названием не различить; с числом в названии («×N», «[N шт.]») — отказ: сколько —
+    `count`. Служебный номер в `new_name` проверяет вызывающий (`refuse_service_mark`). → (вещи, название
+    отделённой строки).
     """
     items = copy.deepcopy(items)
     x = _row(items, name)
-    i, n = items.index(x), sheet_item(x)[1]
+    i, n = items.index(x), count_of(x)
     if count < 1 or count > n:
-        raise StackError('в «%s» %d — отделить %d нельзя' % (name, n, count))
+        raise StackError('в «%s» %d — отделить %d нельзя' % (item_words(x), n, count))
     if new_name is not None:
-        if title_({'name': new_name}) != new_name.strip():
-            raise StackError('«%s»: новое название — без «×N»; сколько — `--count N`, всю стопку — `--count все`'
-                             % new_name)
+        if typed_count(new_name)[0] != new_name.strip():
+            raise StackError('%s; новое название — без него, сколько штук — `--count N`%s'
+                             % (tail_words(new_name), ', всю стопку — `--count %d`' % n if n > 1 else ''))
         _free_or_refuse(refs, items, new_name, x)
-        if count < n and title_({'name': new_name}) == title_(x):
+        if count < n and typed_count(new_name)[0] == title_(x):
             # стопка остаётся под своим названием — отделённые под ним же дали бы две строки одного названия
             raise StackError('в снаряжении уже есть «%s» — две вещи под одним названием не различить' % new_name)
     if count == n:
         if new_name is None:
             return items, name
-        items[i] = renamed(refs, x, _named(new_name, n))
+        items[i] = renamed(refs, x, new_name)
         return items, items[i]['name']
     base = base_name(refs, x)
-    items[i] = dict(x, name=_named(title_(x), n - count))
-    stem = _named(new_name or free_name(refs, items, base, item=x), count)
-    one = renamed(refs, dict(x, name=base), stem)
+    items[i] = with_count(x, title_(x), n - count)
+    one = renamed(refs, with_count(x, base, count), new_name or free_name(refs, items, base, item=x))
     if 'worn' in one:
         one['worn'] = False
     items.insert(i + 1, one)
-    return items, stem
+    return items, one['name']
 
 
 def take_to_wear(refs, items, name):
@@ -777,7 +736,7 @@ def take_to_wear(refs, items, name):
     → (вещи — копия, название надеваемой строки).
     """
     x = _row(items, name)
-    slot, n = place_of(refs, x), sheet_item(x)[1]
+    slot, n = place_of(refs, x), count_of(x)
     if slot == 'ammo' or (n == 1 and (x.get('worn') or slot != 'held')):
         return copy.deepcopy(items), name
     # своё название с номером остаётся («Меч ответа №2» → «Меч ответа №2 (правая рука)»): имя вещи не меняется
@@ -824,21 +783,23 @@ def _settle(refs, items, x, i, own=None):
         others = [y for y in items if y is not into]
         stem = was if _number(was) == 1 else free_name(refs, items, base_name(refs, into), skip=into, item=into,
                                                         prefer=_item_name(refs, others, into))
-        into['name'] = _named(stem, sheet_item(into)[1] + sheet_item(x)[1])
+        at = next(k for k, y in enumerate(items) if y is into)
+        items[at] = into = with_count(into, stem, count_of(into) + count_of(x))
         if x.get('ref') and not into.get('ref'):
             into['ref'] = copy.deepcopy(x['ref'])
             if x.get('tables'):
                 into['tables'] = copy.deepcopy(x['tables'])
         return items, into['name'], [] if stem == was else [(row, into['name'])]
-    base, n, moved = base_name(refs, x), sheet_item(x)[1], []
+    base, moved = base_name(refs, x), []
     for j, y in enumerate(items):
         code = y.get('worn') and title_(y) == base and wear_mark(refs, items, y)
         if code:
             items[j] = renamed(refs, y, free_name(refs, items, base, code, skip=y, item=y, prefer=own_name(refs, y)))
             moved.append((y['name'], items[j]['name']))
-    stem = _named(free_name(refs, items, base, item=x, prefer=_item_name(refs, items, x, own)), n)
-    items.insert(i, renamed(refs, dict(x, name=_named(base, n)), stem))
-    return items, stem, moved
+    one = renamed(refs, with_count(x, base, count_of(x)),
+                  free_name(refs, items, base, item=x, prefer=_item_name(refs, items, x, own)))
+    items.insert(i, one)
+    return items, one['name'], moved
 
 
 def add_to_stack(refs, items, x):
@@ -867,41 +828,76 @@ def back_to_stack(refs, items, name):
             return items, name, []
         code = split_mark(title_(x), place_marks(refs), lambda _plain: False)[1]
         i = items.index(x)
-        items[i] = renamed(refs, x, _named(free_name(refs, items, base_name(refs, x), code, skip=x, item=x),
-                                           sheet_item(x)[1]))
+        items[i] = renamed(refs, x, free_name(refs, items, base_name(refs, x), code, skip=x, item=x))
         return items, items[i]['name'], []
     i = items.index(x)
     del items[i]
     return _settle(refs, items, x, i, own_name(refs, x))
 
 
-def stack_count(value):
-    """
-    Сколько штук берёт правка стопки — одно правило для движка (`--count`) и страницы конструктора: нет значения —
-    одну; целое больше нуля, числом или строкой. Иное — отказ. Вся строка — у движка словом «все», у страницы полем
-    `all`.
-    """
-    if value is None:
-        return 1
-    text = str(value).strip()
-    if isinstance(value, bool) or not text.isdigit() or int(text) < 1:
-        raise StackError('«%s» — нужно число больше нуля' % value)
-    return int(text)
-
-
 def take_away(refs, items, name, count=1):
     """
-    Убрать из строки `name` `count` штук (None — все): «Кинжал ×3» − 1 → «Кинжал ×2»; все — строки нет.
+    Убрать из строки `name` `count` штук: «Кинжал ×3» − 1 → «Кинжал ×2»; все (её число) — строки нет.
     Больше, чем есть, или меньше одной — отказ. → (вещи, название оставшейся строки или None).
     """
     items = copy.deepcopy(items)
     x = _row(items, name)
-    n = sheet_item(x)[1]
-    k = n if count is None else count
+    n, k = count_of(x), count
     if k < 1 or k > n:
-        raise StackError('в «%s» %d — убрать %d нельзя' % (name, n, k))
+        raise StackError('в «%s» %d — убрать %d нельзя' % (item_words(x), n, k))
     if k == n:
         items.remove(x)
         return items, None
-    x['name'] = _named(title_(x), n - k)
-    return items, x['name']
+    i = items.index(x)
+    items[i] = with_count(x, title_(x), n - k)
+    return items, items[i]['name']
+
+
+def convert(refs, items):
+    """
+    Лист старой формы — число хвостом названия («Кинжал ×3») — в нынешнюю: «Кинжал» и поле `count` (решение игрока
+    01.12: лист переводится сам при первом открытии; переводят движок при чтении листа и конструктор при открытии).
+    Строки по порядку: ненадетая с хвостом без `count` ложится правилом стопки (`_settle`) на своё место — та же вещь
+    (`joins`) складывается в её строку, одноимённая другая (свой текст, другая запись) — рядом под свободным названием
+    «№k»; надетая (колчан «Стрелы (20) ×2») остаётся на месте с числом, название занято — свободное. `count: 1`
+    (лист, правленый руками) снимается: у одной штуки поля нет. Строку, которую
+    не взять (хвост и `count` сразу, хвост и в остатке названия), перевод не трогает — её называет
+    `stackcount.old_rows`. Исходный список не меняется; повторный вызов ничего не делает.
+    → (строки, сколько переведено, [(было, стало)] строк, легших рядом под другим названием).
+    """
+    out, done, apart = copy.deepcopy(list(items or [])), 0, []
+    for x in list(out):
+        if type(x.get('count')) is int and x['count'] == 1:     # одна штука — без поля: так пишет `with_count`
+            del x['count']
+            done += 1
+            continue
+        was = str(x.get('name') or '')
+        stem, n = typed_count(was)
+        if 'count' in x or not TAIL.search(was) or TAIL.search(stem):
+            continue
+        i = next(j for j, y in enumerate(out) if y is x)
+        del out[i]
+        row, done = with_count(x, stem, n), done + 1
+        if x.get('worn'):
+            taken = {title_(y) for y in out}
+            out.insert(i, row if stem not in taken else renamed(refs, row, free_name(refs, out, stem, item=row)))
+            got, joined = out[i]['name'], False
+        else:
+            size = len(out)
+            out, got, _moved = _settle(refs, out, row, i)
+            joined = len(out) == size
+        if not joined and got != stem:
+            apart.append((was, got))
+    return out, done, apart
+
+
+def convert_words(done, apart, whose=''):
+    """
+    Строка ответа о переводе листа (`convert`): «лист переведён: 3 строки — число вещей теперь полем», легшие рядом
+    — по строке: «Клинок ×2» — другая вещь, чем «Клинок»: лежит как «Клинок №2». `whose` — чей лист («спутника
+    «Лиандер»»); пусто — героя. Одна строка на движок и конструктор.
+    """
+    head = 'лист%s переведён: %d %s — число вещей теперь полем' % (' ' + whose if whose else '', done,
+                                                                   word(done, ('строка', 'строки', 'строк')))
+    return '; '.join([head] + ['«%s» — другая вещь, чем «%s»: лежит как «%s»' % (was, typed_count(was)[0], got)
+                               for was, got in apart])
