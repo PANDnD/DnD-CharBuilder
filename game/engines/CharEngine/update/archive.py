@@ -2,10 +2,11 @@
 """
 Проверка и безопасная распаковка скачанного архива среза конструктора (`update.versions` — версии и скачивание).
 
-Архив GitHub — одна верхняя папка со срезом: в ней `version.json`, метка корня `.pandnd-root` и запуск
-`game/engines/CharEngine/start.py`, установщик своей системы (`missing`): Windows — `install/install*.ps1` (срезы
-прежней раскладки — `install*.ps1` в корне: их берёт откат из ZIP), Linux и macOS — `install_Linux.sh` (срезы до него —
-только для Windows). Распаковка идёт по записям, не `extractall`: ни абсолютных путей, ни `..`, ни ссылок, суммарный
+Архив GitHub — одна верхняя папка со срезом: в ней метка корня `.pandnd-root`, запуск
+`game/engines/CharEngine/start.py`, `version.json` — в папке конструктора или в корне (срезы до переноса: их берёт
+откат из ZIP; есть оба — версия из папки конструктора), установщик своей системы (`missing`): Windows —
+`install/install*.ps1` (срезы прежней раскладки — `install*.ps1` в корне: их берёт откат из ZIP), Linux и macOS —
+`install_Linux.sh` (срезы до него — только для Windows). Распаковка идёт по записям, не `extractall`: ни абсолютных путей, ни `..`, ни ссылок, суммарный
 размер ограничен.
 """
 import os
@@ -14,10 +15,12 @@ import stat
 import zipfile
 from pathlib import Path
 
-from .versions import CHUNK, MAX_VERSION_BYTES, VERSION_FILE, UpdateError, parse_version
+from .versions import CHUNK, MAX_VERSION_BYTES, VERSION_FILES, UpdateError, parse_version
 
 MAX_UNPACKED = 1024 * 1024 * 1024
-REQUIRED = (VERSION_FILE, '.pandnd-root', 'game/engines/CharEngine/start.py')
+REQUIRED = ('.pandnd-root', 'game/engines/CharEngine/start.py')
+# Файл версии — наборы, годится любой полный, новое место первым: папка конструктора или корень среза до переноса.
+VERSIONS = tuple((name,) for name in VERSION_FILES)
 # Установщик по системе (`os.name`) — наборы, годится любой полный, новая раскладка первой: Windows — папка `install`
 # или корень среза прежней раскладки.
 INSTALLERS = {'nt': (('install/install.ps1', 'install/install-window.ps1', 'install/install-common.ps1'),
@@ -27,10 +30,14 @@ INSTALLERS = {'nt': (('install/install.ps1', 'install/install-window.ps1', 'inst
 
 def missing(names, top, system=os.name):
     """Чего не хватает архиву (имена записей `names`, верхняя папка `top`), чтобы его поставить на системе `system`:
-    [] — всего хватает. Из наборов установщика — недостача ближайшего к полному (при равенстве — новой раскладки)."""
+    [] — всего хватает. Из наборов файла версии и установщика — недостача ближайшего к полному (при равенстве — новой
+    раскладки)."""
     def lack(paths):
         return [p for p in paths if '%s/%s' % (top, p) not in names]
-    return lack(REQUIRED) + min((lack(s) for s in INSTALLERS[system]), key=len)
+
+    def nearest(sets):
+        return min((lack(s) for s in sets), key=len)
+    return lack(REQUIRED) + nearest(VERSIONS) + nearest(INSTALLERS[system])
 
 
 class BadArchive(UpdateError):
@@ -64,8 +71,9 @@ def check_archive(zip_path, system=os.name):
         lack = missing(names, top, system)
         if lack:
             raise BadArchive('Это не срез конструктора: в архиве нет %s' % ', '.join(lack))
+        version = next(n for n in VERSION_FILES if '%s/%s' % (top, n) in names)
         try:
-            with z.open('%s/%s' % (top, VERSION_FILE)) as f:
+            with z.open('%s/%s' % (top, version)) as f:
                 return parse_version(f.read(MAX_VERSION_BYTES))
         except UpdateError as e:
             raise BadArchive(str(e)) from e

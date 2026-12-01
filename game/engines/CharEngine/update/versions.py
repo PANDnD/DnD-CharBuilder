@@ -2,9 +2,11 @@
 """
 Версия установки конструктора и проверка новой версии на GitHub (только стандартная библиотека).
 
-`version.json` лежит в корне среза и установки: `{"commit": "<40 hex>", "built": "YYYY-MM-DDTHH:MM:SSZ"}`;
-пишет его сборка среза (`release_char.py`). `relation` сравнивает версии: равные `commit` — одна версия, иначе
-по дате `built` (SHA не упорядочены; разные `commit` при равной дате — одна версия). Скачивание и проверка архива —
+`version.json` лежит в папке конструктора среза и установки (`VERSION_FILE`, путь от корня):
+`{"commit": "<40 hex>", "built": "YYYY-MM-DDTHH:MM:SSZ"}`; пишет его сборка среза (`release_char.py`) — туда и копией в
+корень (`ROOT_VERSION_FILE`): корень читают лаунчеры, выпущенные до переноса, у себя и на GitHub. Копия переходная,
+снимается вместе с заглушками старых лаунчеров. Установка до переноса знает свою версию только по корню. `relation`
+сравнивает версии: равные `commit` — одна версия, иначе по дате `built` (SHA не упорядочены; разные `commit` при равной дате — одна версия). Скачивание и проверка архива —
 `update.archive`.
 """
 import json
@@ -15,9 +17,11 @@ from datetime import datetime
 from http.client import HTTPException
 from urllib.request import urlopen
 
-VERSION_FILE = 'version.json'
+VERSION_FILE = 'game/engines/CharEngine/version.json'
+ROOT_VERSION_FILE = 'version.json'      # переходное место: срезы и установки до переноса
+VERSION_FILES = (VERSION_FILE, ROOT_VERSION_FILE)   # где искать, новое место первым
 REPO_URL = 'https://github.com/PANDnD/DnD-CharBuilder'   # страница проекта: её открывает медальон лаунчера
-RAW_URL = 'https://raw.githubusercontent.com/PANDnD/DnD-CharBuilder/main/version.json'
+RAW_URL = 'https://raw.githubusercontent.com/PANDnD/DnD-CharBuilder/main/' + VERSION_FILE
 ZIP_URL = REPO_URL + '/archive/refs/heads/main.zip'
 MAX_DOWNLOAD = 200 * 1024 * 1024
 MAX_VERSION_BYTES = 4096
@@ -64,12 +68,18 @@ def relation(a, b):
 
 
 def read_installed(root):
-    """Версия установки в папке `root` или None: файла нет или он не разбирается."""
-    try:
-        with open(os.path.join(root, VERSION_FILE), 'rb') as f:
-            return parse_version(f.read(MAX_VERSION_BYTES))
-    except (OSError, UpdateError):
-        return None
+    """Версия установки в папке `root` или None: файла нет или он не разбирается. Решает первый существующий из
+    `VERSION_FILES`: в новом месте не разбирается — None, корень не спрашивается."""
+    for name in VERSION_FILES:
+        path = os.path.join(root, *name.split('/'))
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, 'rb') as f:
+                return parse_version(f.read(MAX_VERSION_BYTES))
+        except (OSError, UpdateError):
+            return None
+    return None
 
 
 def fetch_remote(timeout=3):

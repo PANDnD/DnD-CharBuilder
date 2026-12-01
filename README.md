@@ -131,7 +131,8 @@ Linux и macOS: «Удалить конструктор…» в окне или 
 - `install_Windows.bat`, `install_MacOS.command`, `install_Linux.sh` — установка и обновление на своей системе; в
   папке `install` — удаление (`uninstall_Windows.bat`, `uninstall_MacOS.command`, `uninstall_Linux.sh`) и служебные
   сценарии Windows (`*.ps1`); установщик Linux и macOS — `game/engines/CharEngine/update/installer*.py`;
-  `version.json` — версия сборки.
+  `game/engines/CharEngine/version.json` — версия сборки (её копия в корне — для лаунчеров прежних выпусков, уйдёт
+  в одном из следующих).
 
 Без установки, если uv уже есть: `uv run start.py` в папке `game/engines/CharEngine` (`--stop` — остановить,
 `--restart` — перезапустить). Так uv может взять предварительную версию Python 3.14 (3.14.0rc1), если она у
