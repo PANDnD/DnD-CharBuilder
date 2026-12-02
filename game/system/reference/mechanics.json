@@ -3221,7 +3221,6 @@
       "npcs": {"same_as": "place"},
       "situation": {"label": "положение дел"},
       "outcomes": {"label": "состояния"},
-      "consequences": {"label": "последствия"},
       "loses": {"label": "теряет"},
       "loot": {"label": "добыча"},
       "blocker": {"label": "затык"}
@@ -3303,9 +3302,7 @@
       "entries": {"same_as": "event"},
       "clue_to": {"label": "улика к"},
       "purpose": {"same_as": "place"},
-      "verbatim": {"label": "текст"},
-      "clues": {"label": "улики"},
-      "clues_at": {"label": "где лежат"}
+      "verbatim": {"label": "текст"}
      }
     },
     "form.canon.timeline": {

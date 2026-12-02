@@ -265,13 +265,13 @@ def levelup_url(folder, say=print):
     Адрес страницы режима «только повышение» для героя из `folder` (без папки — окно выбора);
     None и причина через `say` — папку не выбрали или в ней нет рецепта `build.json`.
     """
-    from chargen.save import read_recipe
+    from chargen.save import read_folder, read_recipe
     from server.dialog import ask_dir
     path = Path(folder).resolve() if folder else ask_dir("Папка героя, которого повысить")
     if path is None:
         say("Папка героя не выбрана.")
         return None
-    if read_recipe(str(path)) is None:
+    if read_recipe(read_folder(str(path))) is None:
         say(f"В папке {path} нет рецепта build.json — повысить можно только героя, "
               "собранного конструктором.")
         return None

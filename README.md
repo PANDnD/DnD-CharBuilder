@@ -138,6 +138,47 @@ Linux и macOS: «Удалить конструктор…» в окне или 
 `--restart` — перезапустить). Так uv может взять предварительную версию Python 3.14 (3.14.0rc1), если она у
 вас стоит, — на ней сервер не запустится; `install_Windows.bat` берёт только выпущенную и при нужде скачивает её сам.
 
+## Сайт на Linux-сервере
+
+Конструктор можно выложить сайтом: страница та же, но папку героя игрок выбирает в браузере (Chrome, Edge, Opera,
+Яндекс), а сервер ничего не хранит и диска не касается. Сервер сайта — `server.core:app`; перед ним Caddy, он даёт
+HTTPS. Нужны Linux с systemd (Ubuntu 24.04, Debian 12) и домен, который смотрит на сервер; открыты порты 80/tcp,
+443/tcp и 443/udp — иначе сертификат не выдадут. Файлы — в `game/engines/CharEngine/deploy`.
+
+Установка (команды по порядку, в терминале сервера). Служба читает файлы как чужой пользователь, поэтому `umask 022`;
+Python берётся только скачанный uv в `/opt/charbuilder/python` (служба не видит домашние папки):
+
+    sudo apt update && sudo apt install -y caddy git curl
+    sudo useradd --system --home-dir /opt/charbuilder --shell /usr/sbin/nologin charbuilder
+    sudo mkdir -p /opt/charbuilder && sudo chown "$USER" /opt/charbuilder
+    umask 022
+    export PATH="$HOME/.local/bin:$PATH" UV_PYTHON_INSTALL_DIR=/opt/charbuilder/python
+    export UV_PYTHON_PREFERENCE=only-managed UV_COMPILE_BYTECODE=1
+    command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+    git clone https://github.com/PANDnD/DnD-CharBuilder /opt/charbuilder/app
+    cd /opt/charbuilder/app/game/engines/CharEngine && uv sync --frozen --no-dev
+    sudo cp deploy/charbuilder.service /etc/systemd/system/ && sudo systemctl daemon-reload
+    sudo systemctl enable --now charbuilder
+    sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+
+`readlink -f .venv/bin/python` должен начинаться с `/opt/charbuilder/python`. Сайт откроется по
+`http://localhost:8080` на самом сервере: выбор папки браузер даёт и так, на `localhost`. Для сайта в интернете в
+`/etc/caddy/Caddyfile` заменить `http://localhost:8080` своим доменом (без `http://`) и `sudo systemctl reload caddy`:
+Caddy сам получит и будет продлевать сертификат.
+
+Обновление (те же `umask` и `export`, что при установке):
+
+    cd /opt/charbuilder/app && git pull
+    cd game/engines/CharEngine && uv sync --frozen --no-dev
+    sudo systemctl restart charbuilder
+
+Служба и Caddyfile в `/etc` — копии: изменился `deploy/` — скопировать заново, `sudo systemctl daemon-reload` и
+`sudo systemctl reload caddy` (адрес сайта в Caddyfile вписать снова).
+
+Воркеров по умолчанию два, одновременных запросов — до 64 на воркер; другое — в `/etc/default/charbuilder`
+(`CHAR_WORKERS=4`, `CHAR_CONCURRENCY=128`), затем `sudo systemctl restart charbuilder`. Журналы:
+`sudo journalctl -u charbuilder` (ошибки сервера) и `sudo journalctl -u caddy` (запросы, без их содержимого).
+
 ## Лицензия
 
 [PolyForm Noncommercial 1.0.0](LICENSE) — только некоммерческое использование.

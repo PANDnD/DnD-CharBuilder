@@ -9,6 +9,13 @@
 `sheet/` (герои, сохранённые раньше, и приключения) или это сама папка `sheet`.
 Рецепт лежит там же: лист и то, из чего он собран, — один набор. Стол и движок
 читают только пять блоков, рецепта они не видят.
+
+Правила здесь работают над снимком папки, а не над диском: снимок — {name, files}, `name` — имя папки (у папки
+`sheet` — с папкой над ней, «Лира (Бард)/sheet», если хранилище её знает), `files` — {путь внутри папки: текст}
+для рецепта и пяти блоков на верхнем уровне и в `sheet/`, `dirs` — {подпапка: её снимок или None — не прочитана}
+(правилам не нужен: по нему сервер находит папку героя «Имя (Класс)»). `write` отвечает тем же {путь: текст} — что
+записать.
+Читает папку диска в снимок `read_folder`, пишет на диск `put`; у сайта снимок читает и пишет страница.
 """
 import io
 import json
@@ -17,25 +24,39 @@ import re
 
 from .recipe import classes_of
 from .recipeform import recipe_field
-from .refs import BLOCKS, load_json
+from .refs import BLOCKS
 
 RECIPE_FILE = 'build.json'
+SHEET_FILES = tuple(b + '.json' for b in BLOCKS) + (RECIPE_FILE,)
+NESTED = 'sheet'
 
 
-def _sheet_in(d):
-    return any(os.path.exists(os.path.join(d, f)) for f in [b + '.json' for b in BLOCKS] + [RECIPE_FILE])
+def layout():
+    """Что читать из папки героя в снимок: имена рецепта и блоков листа и подпапка листа — для хранилища страницы."""
+    return {'files': sorted(SHEET_FILES), 'nested': NESTED}
 
 
-def sheet_dir(path):
+def _base(folder):
+    """Имя самой папки снимка, без папки над ней."""
+    return folder['name'].rsplit('/', 1)[-1]
+
+
+def _sheet_in(folder, d):
+    return any(_at(d, f) in folder['files'] for f in SHEET_FILES)
+
+
+def _at(d, f):
+    return d + '/' + f if d else f
+
+
+def sheet_dir(folder):
     """
-    Папка с блоками листа: сама папка — если она `sheet` или лист лежит прямо в ней; её
-    `sheet/` — если лист там (приключение, герой, сохранённый раньше); иначе — сама папка.
+    Где в папке блоки листа: '' — в ней самой (она `sheet` или лист лежит прямо в ней); `sheet` — в её `sheet/`
+    (приключение, герой, сохранённый раньше); листа нет — ''.
     """
-    path = os.path.abspath(path)
-    if os.path.basename(path) == 'sheet' or _sheet_in(path):
-        return path
-    nested_dir = os.path.join(path, 'sheet')
-    return nested_dir if _sheet_in(nested_dir) else path
+    if _base(folder) == NESTED or _sheet_in(folder, ''):
+        return ''
+    return NESTED if _sheet_in(folder, NESTED) else ''
 
 
 def folder_name(recipe):
@@ -55,71 +76,118 @@ def first_class(recipe):
     return next((cls for cls, _subclass, _level in classes_of(recipe or {})), '')
 
 
-def class_change(path, recipe, classes):
+def class_change(folder, recipe, classes):
     """
-    Первый класс рецепта `recipe` — не тот, что у папки `path`: (было, стало, откуда «было»): 'hero' — у героя в папке
+    Первый класс рецепта `recipe` — не тот, что у папки `folder`: (было, стало, откуда «было»): 'hero' — у героя в папке
     (рецепт в ней), 'name' — в названии папки («Лира (Бард)», у папки `sheet` — папки над ней: последние скобки с одним из
     `classes`, id классов справочника; папка после смены класса не переименовывается). Те же или не узнать — None.
     """
-    path = os.path.abspath(path)
-    named = os.path.basename(os.path.dirname(path) if os.path.basename(path) == 'sheet' else path)
+    parts = folder['name'].split('/')
+    named = parts[-2] if parts[-1] == NESTED and len(parts) > 1 else parts[-1]
     now = first_class(recipe)
-    for was, source in ((first_class(read_recipe(path)), 'hero'),
+    for was, source in ((first_class(read_recipe(folder)), 'hero'),
                         (next((x for x in reversed(re.findall(r'\(([^()]*)\)', named)) if x in classes), ''), 'name')):
         if was and now and was != now:
             return was, now, source
     return None
 
 
-def hero_dir(path, recipe):
+def hero_dir(folder, recipe):
     """
-    Куда писать героя. Выбрана папка героя — в ней (или в её `sheet/`) уже лист или рецепт,
-    или это сама `sheet` (обновление, повышение уровня) — она. Иначе это папка, где герои
-    лежат: в ней — новая папка «Имя (Класс)».
+    Куда писать героя: '' — в саму папку, иначе имя новой папки в ней. Выбрана папка героя — в ней (или в её `sheet/`)
+    уже лист или рецепт, или это сама `sheet` (обновление, повышение уровня) — она. Иначе это папка, где герои лежат: в
+    ней — новая папка «Имя (Класс)».
     """
-    path = os.path.abspath(path)
-    if os.path.basename(path) == 'sheet' or existing(path) or read_recipe(path) is not None:
-        return path
-    return os.path.join(path, folder_name(recipe))
+    if _base(folder) == NESTED or existing(folder) or read_recipe(folder) is not None:
+        return ''
+    return folder_name(recipe)
 
 
-def existing(path):
+def existing(folder):
     """Блоки листа, которые в папке уже есть."""
-    d = sheet_dir(path)
-    return [b + '.json' for b in BLOCKS if os.path.exists(os.path.join(d, b + '.json'))]
+    d = sheet_dir(folder)
+    return [b + '.json' for b in BLOCKS if _at(d, b + '.json') in folder['files']]
 
 
-def read_sheet(path):
+def _load(folder, f):
+    return json.loads(folder['files'][_at(sheet_dir(folder), f)])
+
+
+def read_sheet(folder):
     """Пять блоков готового листа или None, если какого-то нет."""
-    d = sheet_dir(path)
-    out = {}
-    for b in BLOCKS:
-        f = os.path.join(d, b + '.json')
-        if not os.path.exists(f):
-            return None
-        out[b] = load_json(f)
+    if len(existing(folder)) < len(BLOCKS):
+        return None
+    return {b: _load(folder, b + '.json') for b in BLOCKS}
+
+
+def read_recipe(folder):
+    """Рецепт героя из папки; нет его — None."""
+    if _at(sheet_dir(folder), RECIPE_FILE) not in folder['files']:
+        return None
+    return _load(folder, RECIPE_FILE)
+
+
+def _text(data):
+    return json.dumps(data, ensure_ascii=False, indent=1) + '\n'
+
+
+def write(folder, sheet, recipe):
+    """
+    Что записать в папку `folder`: {путь внутри неё: текст} — блоки листа и рецепт туда, где лежит лист (`sheet_dir`).
+    Есть ли уже лист — решает вызывающий.
+    """
+    d = sheet_dir(folder)
+    out = {_at(d, b + '.json'): _text(sheet[b]) for b in BLOCKS}
+    out[_at(d, RECIPE_FILE)] = _text(recipe)
     return out
 
 
-def read_recipe(path):
-    f = os.path.join(sheet_dir(path), RECIPE_FILE)
-    if not os.path.exists(f):
-        return None
-    return load_json(f)
+def read_folder(path):
+    """
+    Снимок папки диска `path`: рецепт и блоки листа на верхнем уровне и в `sheet/`, тексты как есть, с концами строк;
+    `dirs` — подпапки верхнего уровня, кроме `sheet` (её файлы уже в `files`), значения None — не прочитаны. Папки нет —
+    пустой снимок: её создаст запись.
+    """
+    path = os.path.abspath(path)
+    base = os.path.basename(path)
+    name = os.path.basename(os.path.dirname(path)) + '/' + base if base == NESTED else base
+    files = {}
+    for d in ('', NESTED):
+        for f in SHEET_FILES:
+            p = os.path.join(path, d, f)
+            if os.path.isfile(p):
+                with io.open(p, encoding='utf-8', newline='') as fh:
+                    files[_at(d, f)] = fh.read()
+    dirs = []
+    if os.path.isdir(path):
+        with os.scandir(path) as entries:
+            dirs = sorted(e.name for e in entries if e.is_dir() and e.name != NESTED)
+    return {'name': name, 'files': files, 'dirs': dict.fromkeys(dirs)}
 
 
-def _write(f, data):
-    tmp = f + '.tmp'
-    with io.open(tmp, 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write(json.dumps(data, ensure_ascii=False, indent=1) + '\n')
-    os.replace(tmp, f)
+def _inside(path, sub):
+    path = os.path.abspath(path)
+    return os.path.join(path, sub) if sub else path
 
 
-def write(path, sheet, recipe):
-    """Пишет блоки листа и рецепт; возвращает папку листа. Есть ли уже лист — решает вызывающий."""
-    d = sheet_dir(path)
-    os.makedirs(d, exist_ok=True)
-    for b in BLOCKS:
-        _write(os.path.join(d, b + '.json'), sheet[b])
-    _write(os.path.join(d, RECIPE_FILE), recipe)
-    return d
+def sheet_path(path, folder=None):
+    """Папка листа на диске: `path` или её `sheet/` (`sheet_dir`). `folder` — уже прочитанный снимок `path`."""
+    return _inside(path, sheet_dir(folder or read_folder(path)))
+
+
+def put(path, files):
+    """Записать {путь внутри папки: текст} (`write`) в папку диска `path`: каждый файл через `.tmp` и замену."""
+    for rel, text in files.items():
+        f = os.path.join(path, *rel.split('/'))
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        tmp = f + '.tmp'
+        with io.open(tmp, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write(text)
+        os.replace(tmp, f)
+
+
+def write_to(path, sheet, recipe):
+    """Записать лист и рецепт в папку диска `path` (`write`, `put`); возвращает папку листа."""
+    folder = read_folder(path)
+    put(path, write(folder, sheet, recipe))
+    return sheet_path(path, folder)

@@ -1,0 +1,24 @@
+# Конструктор на сайте: Caddy перед сервером сайта (`charbuilder.service`, 127.0.0.1:8000). Ставится так:
+#   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# Адрес сайта — первая строка блока ниже: без домена — http://localhost:8080 (проба на своей машине); на сервере —
+# домен (например, `char.example.org`), и Caddy сам получит и будет продлевать HTTPS от Let's Encrypt.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 60s
+			idle 2m
+		}
+	}
+}
+
+http://localhost:8080 {
+	# предела тела здесь нет: его держит сервер сайта (`BODY_LIMIT`) — без длины 411, длиннее 413 до чтения тела. Предел
+	# Caddy рвёт тело на лету, и сервер не успевает ответить: вместо 413 приходит 502 (проба СК7 на WSL)
+	encode zstd gzip
+	header -Server
+	reverse_proxy 127.0.0.1:8000
+	# журнал запросов (без тел) — в journald: `journalctl -u caddy`
+	log
+}
