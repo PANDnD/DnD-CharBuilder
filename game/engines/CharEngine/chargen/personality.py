@@ -111,9 +111,14 @@ def height_text(inches):
     return '%s (%d см)' % (' '.join(parts), centimeters(inches))
 
 
+def kilograms(pounds):
+    """146 → 66: вес в килограммах целыми — строка листа (`weight_text`) и подпись над весом конструктора."""
+    return round(int(pounds) * 0.4536)
+
+
 def weight_text(pounds):
     """146 → «146 фунтов (66 кг)»."""
-    return '%d %s (%d кг)' % (int(pounds), word(pounds, ('фунт', 'фунта', 'фунтов')), round(int(pounds) * 0.4536))
+    return '%d %s (%d кг)' % (int(pounds), word(pounds, ('фунт', 'фунта', 'фунтов')), kilograms(pounds))
 
 
 # Рост и вес рецепта (`bio`): строка листа, наибольшее число и слова ошибки, когда там не оно. Предел — выше всего, что
@@ -156,6 +161,12 @@ class Biography:
         """Рост рецепта в сантиметрах (`centimeters`) — подпись под полями роста конструктора; нет или не годен — None."""
         v = (self.r.get('bio') or {}).get('height')
         return centimeters(v) if measure_ok('height', v) else None
+
+    @property
+    def weight_kg(self):
+        """Вес рецепта в килограммах (`kilograms`) — подпись над полем веса конструктора; нет или не годен — None."""
+        v = (self.r.get('bio') or {}).get('weight')
+        return kilograms(v) if measure_ok('weight', v) else None
 
     def _biography(self, bl):
         """

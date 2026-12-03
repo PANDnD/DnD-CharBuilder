@@ -132,7 +132,7 @@
      "mech": {
       "rolls": [
        {"roll": "check", "whose": "self", "effect": "auto_fail", "if": {"sense": "sight"}},
-       {"roll": "attack", "whose": "against", "effect": "advantage"},
+       {"roll": "attack", "whose": "against", "effect": "advantage", "cause": "unseen_attacker"},
        {"roll": "attack", "whose": "self", "effect": "disadvantage", "cause": "unseen"}
       ]
      },
@@ -232,7 +232,7 @@
      "mech": {
       "rolls": [
        {"roll": "attack", "whose": "against", "effect": "disadvantage", "cause": "unseen"},
-       {"roll": "attack", "whose": "self", "effect": "advantage"}
+       {"roll": "attack", "whose": "self", "effect": "advantage", "cause": "unseen_attacker"}
       ]
      },
      "tags": [
@@ -247,7 +247,7 @@
      "mech": {
       "rolls": [
        {"roll": "attack", "whose": "against", "effect": "disadvantage", "cause": "unseen", "if": {"text": "атакующий не видит его иначе — магией, особым чувством"}},
-       {"roll": "attack", "whose": "self", "effect": "advantage", "if": {"text": "цель не видит его иначе"}}
+       {"roll": "attack", "whose": "self", "effect": "advantage", "cause": "unseen_attacker", "if": {"text": "цель не видит его иначе"}}
       ]
      },
      "tags": [

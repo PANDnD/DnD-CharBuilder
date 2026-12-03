@@ -129,6 +129,9 @@ FORM = {
         'нужна запись {id, level} с id заклинания', {}, need='id')),
     'personality': Fields('нужна запись с полями личности', {
         'traits': TEXTS, 'ideal': TEXTS, 'bond': TEXTS, 'flaw': TEXTS, 'extra': TEXT}),
+    # монеты листа вместо монет стартового набора (окно «Монеты»): код не из курса — ошибка сборки (`Sheet._held_coins`)
+    'coins': Leaf('нужна запись {код монеты: сколько} с целыми не меньше нуля', lambda v: isinstance(v, dict) and all(
+        type(n) is int and n >= 0 for n in v.values())),
     'bio': Fields('нужна запись с полями биографии', {
         k: TEXT for k in ('gender', 'age', 'eyes', 'skin', 'hair', 'appearance', 'backstory')}),
 }

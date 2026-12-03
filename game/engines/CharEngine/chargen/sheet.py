@@ -446,9 +446,29 @@ class Sheet:
                                    **({'ref': {'id': v['id']}} if v['id'] else {}),
                                    **self.refs.tables_field(v['id'])), v['name'], v['count']) for v in self.gear_items]
         s['attunement'] = self._attunement()
-        s['coins'] = sheet_coins(self.coins, self.refs.field(self.refs.by_code(COINS), 'coins'))
+        s['coins'] = sheet_coins(self._held_coins(), self.refs.field(self.refs.by_code(COINS), 'coins'))
         # подпись блока «Снаряжение и ресурсы»: грузоподъёмность, расчёт — в окне
         s['carry'] = self._carry(val)
+
+    def _held_coins(self):
+        """
+        Монеты листа {код: сколько}: заданные в рецепте (поле `coins`, окно «Монеты» конструктора) — вместо монет
+        стартового набора (`self.coins`), вещи набора остаются; нет поля — монеты набора. Код не из курса (`COINS`) —
+        ошибка `coins/<код>`, в лист эта монета не идёт.
+        """
+        own = self.r.get('coins')
+        if own is None:
+            return self.coins
+        known = [c['id'] for c in self.refs.field(self.refs.by_code(COINS), 'coins')]
+        for code in own:
+            if code not in known:
+                self.fault('монеты «%s» нет в курсе (есть: %s)' % (code, ', '.join(known)), 'coins/%s' % code)
+        return {k: n for k, n in own.items() if k in known}
+
+    def kit_coins(self):
+        """Монеты стартового набора строками листа (`refs.sheet_coins`) — и когда рецепт задал свои (`_held_coins`):
+        окно «Монеты» конструктора называет их и возвращает к ним."""
+        return sheet_coins(self.coins, self.refs.field(self.refs.by_code(COINS), 'coins'))
 
     def _sheet_spells(self, blank, modifier, pb, level, slots, blades, weapon_spells, rolls):
         """

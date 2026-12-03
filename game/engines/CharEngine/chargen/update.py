@@ -271,7 +271,8 @@ def _diff_header(out, old, before, new_sheet, gear_items, gear_lines, refs):
     # таблицы вещей — из записи: в игре они не правятся; в `changes` не идёт, это не изменение рецепта
     if s.get('equipment'):
         s['equipment'] = [with_tables(x, refs) for x in s['equipment']]
-    # лист до кодов монет (ДР6) сравнивается без `id`: иначе неигранные монеты не сошлись бы со сборкой и остались без кода
+    # лист до кодов монет (ДР6) и до названий сравнивается без `id` и `name`: иначе неигранные монеты не сошлись бы со
+    # сборкой и остались бы без кода, а монеты нового рецепта не пришли бы в лист
     if _coins_uncoded(o.get('coins')) == _coins_uncoded(before['sheet'].get('coins')) and o.get('coins') != n['coins']:
         s['coins'] = n['coins']
     _code_coins(s.get('coins'), refs)
@@ -279,16 +280,23 @@ def _diff_header(out, old, before, new_sheet, gear_items, gear_lines, refs):
 
 
 def _coins_uncoded(coins):
-    """Строки монет листа без поля `id` — для сравнения листа до кодов со сборкой."""
-    return [{k: v for k, v in c.items() if k != 'id'} if isinstance(c, dict) else c for c in coins or []]
+    """Строки монет листа без полей `id` и `name` — для сравнения листа до кодов и названий со сборкой."""
+    return [{k: v for k, v in c.items() if k not in ('id', 'name')} if isinstance(c, dict) else c for c in coins or []]
 
 
 def _code_coins(coins, refs):
-    """Строке монеты без `id` с подписью курса (`COINS`) — `id` по подписи; своя строка вне курса — как есть. На месте."""
-    codes = {c['label']: c['id'] for c in refs.field(refs.by_code(COINS), 'coins')}
+    """Строке монеты без `id` с подписью курса (`COINS`) — `id` по подписи, строке курса без `name` — `name` по `id`; своя
+    строка вне курса — как есть. На месте."""
+    rates = refs.field(refs.by_code(COINS), 'coins')
+    codes = {c['label']: c['id'] for c in rates}
+    names = {c['id']: c['name'] for c in rates}
     for c in coins or []:
-        if isinstance(c, dict) and not c.get('id') and c.get('k') in codes:
+        if not isinstance(c, dict):
+            continue
+        if not c.get('id') and c.get('k') in codes:
             c['id'] = codes[c['k']]
+        if not c.get('name') and c.get('id') in names:
+            c['name'] = names[c['id']]
 
 
 # Прежние названия вкладок бланка листа (`system/templates/sheet/meta.json`, `tabs`) по `id`: «Лист персонажа» —

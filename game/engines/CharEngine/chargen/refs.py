@@ -239,12 +239,16 @@ def coins_top(coins, rates):
     return max((c['copper'] for c in rates if coins.get(c['id'])), default=rates[0]['copper'])
 
 
+def sheet_coin_row(coin, v):
+    """Строка монеты листа {'id': код, 'k': подпись, 'name': название (подсказка при наведении), 'v': сколько} — по
+    монете записи курса `coin` (`COINS`, поле `coins`). Одна форма строки для сборки листа и кошелька движка."""
+    return {'id': coin['id'], 'k': coin['label'], 'name': coin['name'], 'v': v}
+
+
 def sheet_coins(coins, rates):
-    """Сумма монетами (форма `coins`) строками листа [{'id': код монеты, 'k': подпись, 'v': сколько}] — по монетам
-    записи курса `rates`, от младшей к старшей; не называемая в сдаче (`in_change: false` — электрум) — только когда она
-    есть."""
-    return [{'id': c['id'], 'k': c['label'], 'v': coins.get(c['id'], 0)} for c in rates
-            if c.get('in_change', True) or coins.get(c['id'])]
+    """Сумма монетами (форма `coins`) строками листа (`sheet_coin_row`) — по монетам записи курса `rates`, от младшей к
+    старшей; не называемая в сдаче (`in_change: false` — электрум) — только когда она есть."""
+    return [sheet_coin_row(c, coins.get(c['id'], 0)) for c in rates if c.get('in_change', True) or coins.get(c['id'])]
 
 
 def load_json(path):

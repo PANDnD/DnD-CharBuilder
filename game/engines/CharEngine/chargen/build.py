@@ -246,7 +246,10 @@ def build(recipe, refs=None, items=None, offers=False):
     компетентностью, строка листа берёт одно из них (`Sheet._sheet_skills`), 'tool_checks': то же у инструментов героя,
     без `none` (`OwnedLines.tool_rows`) — блоки шага «Характеристики»: выбор навыков, отмеченный не до конца, ядро не
     видит, и число к отметке страница берёт готовым,
-    'height_cm': рост рецепта в сантиметрах или None (`Biography.height_cm`) — подпись под ростом шага «Личность»,
+    'height_cm': рост рецепта в сантиметрах или None (`Biography.height_cm`) — подпись над ростом шага «Личность»,
+    'weight_kg': вес рецепта в килограммах или None (`Biography.weight_kg`) — подпись над весом того же шага,
+    'kit_coins': монеты стартового набора строками листа, и когда рецепт задал свои `coins` (`Sheet.kit_coins`) — окно
+    «Монеты» шага «Инвентарь»,
     'class_offers' (с `offers`): классы, которые можно взять следующим уровнем впервые, почему нельзя и требования той
     же формы (`Multiclass.class_offers`), и 'offer_scores': характеристики, по которым они сверены
     (`Multiclass.offer_scores`)}.
@@ -269,7 +272,7 @@ def build(recipe, refs=None, items=None, offers=False):
             'level_limits': level_limits(builder.r), 'order_mixed': order_mixed(builder.r), 'levels': builder.levels,
             'level_hp': builder.level_hp, 'spell_sources': builder.spell_sources(),
             'ability_parts': builder.ability_parts(), 'skill_checks': builder.skill_checks, 'tool_checks': builder.tool_checks,
-            'height_cm': builder.height_cm,
+            'height_cm': builder.height_cm, 'weight_kg': builder.weight_kg, 'kit_coins': builder.kit_coins(),
             **({'class_offers': builder.class_offers(None if offers is True else offers),
                 'offer_scores': builder.offer_scores()} if offers else {})}
 

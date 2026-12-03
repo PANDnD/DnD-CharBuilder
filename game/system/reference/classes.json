@@ -487,7 +487,7 @@
      "level": 6
     },
     "Бард: Коллегия красноречия — Заразительное вдохновение": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}},
      "title": "Заразительное вдохновение",
      "class": "Бард",
      "subclass": "Бард: Коллегия красноречия",
@@ -803,7 +803,7 @@
      "level": 3
     },
     "Бард: Коллегия шёпотов — Мантия шёпотов": {
-     "mech": {"cost": [{"type": "reaction", "trigger": "other"}, {"type": "action"}]},
+     "mech": {"cost": [{"type": "reaction", "trigger": "off_strike"}, {"type": "action"}]},
      "title": "Мантия шёпотов",
      "class": "Бард",
      "subclass": "Бард: Коллегия шёпотов",
@@ -1748,7 +1748,7 @@
      ]
     },
     "Неистовство бури: Море": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}},
      "class": "Варвар",
      "text": "Когда вы попадаете по существу в вашей ауре атакой, вы можете реакцией заставить существо совершить спасбросок Силы. При провале существо сбивается с ног словно ударом волны.",
      "build": {"requires": {"feature": "Аура бури: Море"}},
@@ -3875,7 +3875,7 @@
      "level": 2
     },
     "Волшебник: Школа очарования — Инстинктивное очарование": {
-     "mech": {"cost": {"type": "reaction", "trigger": "attacked"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "targeted"}},
      "title": "Инстинктивное очарование",
      "class": "Волшебник",
      "subclass": "Волшебник: Школа очарования",
@@ -5145,7 +5145,7 @@
      "level": 6
     },
     "Друид: Круг дикого огня — Прижигающее пламя": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}},
      "title": "Прижигающее пламя",
      "class": "Друид",
      "subclass": "Друид: Круг дикого огня",
@@ -5317,7 +5317,7 @@
      ]
     },
     "Друид: Круг спор — Ореол спор": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}},
      "title": "Ореол спор",
      "class": "Друид",
      "subclass": "Друид: Круг спор",
@@ -5351,7 +5351,7 @@
      "level": 2
     },
     "Друид: Круг спор — Грибковая инфекция": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}},
      "title": "Грибковая инфекция",
      "class": "Друид",
      "subclass": "Друид: Круг спор",
@@ -6501,7 +6501,7 @@
      "level": 1
     },
     "Жрец: Домен света — Защищающая вспышка": {
-     "mech": {"cost": {"type": "reaction", "trigger": "attacked", "within": 30, "to": "attacker", "if": {"sees": "attacker"}}},
+     "mech": {"cost": {"type": "reaction", "trigger": "targeted", "within": 30, "to": "attacker", "if": {"sees": "attacker"}}},
      "title": "Защищающая вспышка",
      "class": "Жрец",
      "subclass": "Жрец: Домен света",
@@ -6776,7 +6776,7 @@
      "level": 1
     },
     "Жрец: Домен порядка — Голос авторитета": {
-     "mech": {"cost": {"type": "free", "trigger": "casts_with_slot", "who": "ally"}, "applies_to": "target", "grants_reaction": {"cost": {"type": "reaction", "trigger": "other", "if": {"text": "по существу, которое вы можете видеть, по вашему выбору"}}, "applies_to": "target", "strike": {"weapon": "any"}}, "until": {"event": "next_command"}},
+     "mech": {"cost": {"type": "free", "trigger": "casts_with_slot", "who": "ally"}, "applies_to": "target", "grants_reaction": {"cost": {"type": "reaction", "trigger": "off_strike", "if": {"text": "по существу, которое вы можете видеть, по вашему выбору"}}, "applies_to": "target", "strike": {"weapon": "any"}}, "until": {"event": "next_command"}},
      "title": "Голос авторитета",
      "class": "Жрец",
      "subclass": "Жрец: Домен порядка",
@@ -7420,7 +7420,7 @@
      "level": 6
     },
     "Изобретатель: Проблеск гениальности": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}},
      "title": "Проблеск гениальности",
      "class": "Изобретатель",
      "text": "Вы обрели способность находить решения проблем, будучи в стрессовых ситуациях. Когда вы или другое существо, которое вы можете видеть в пределах 30 футов, совершаете проверку характеристики или спасбросок, вы можете реакцией добавить к броску свой модификатор Интеллекта.\n\nВы можете использовать это умение количество раз, равное вашему модификатору Интеллекта (минимум один), и восстанавливаете все потраченные попытки, когда заканчиваете продолжительный отдых.",
@@ -9359,7 +9359,7 @@
      "level": 6
     },
     "Колдун: Архифея — Чарующая защита": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}, "immune": [{"condition": "cond.charmed"}]},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}, "immune": [{"condition": "cond.charmed"}]},
      "title": "Чарующая защита",
      "class": "Колдун",
      "subclass": "Колдун: Архифея",
@@ -9558,7 +9558,7 @@
      "level": 1
     },
     "Колдун: Великий древний — Энтропическая опека": {
-     "mech": {"cost": {"type": "reaction", "trigger": "attacked"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "targeted"}},
      "title": "Энтропическая опека",
      "class": "Колдун",
      "subclass": "Колдун: Великий древний",
@@ -12124,7 +12124,7 @@
      "mech": {"cost": {"type": "on_attack", "if": {"text": "попадание атакой по возможности"}}}
     },
     "Паладин: Клятва мести — Душа мести": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}},
      "title": "Душа мести",
      "class": "Паладин",
      "subclass": "Паладин: Клятва мести",
@@ -12373,7 +12373,7 @@
      "level": 7
     },
     "Паладин: Клятва смотрителей — Бдительное возмездие": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}},
      "title": "Бдительное возмездие",
      "class": "Паладин",
      "subclass": "Паладин: Клятва смотрителей",
@@ -12724,7 +12724,7 @@
      "level": 1
     },
     "Плут: Скрытая атака": {
-     "mech": {"cost": {"type": "on_attack", "times": 1}},
+     "mech": {"cost": {"type": "on_attack", "times": 1, "per_target": 1}},
      "title": "Скрытая атака",
      "class": "Плут",
      "text": "Начиная с 1 уровня вы знаете, как точно наносить удар и использовать отвлечение врага. Один раз в ход вы можете причинить дополнительный урон 1к6 одному из существ, по которому вы попали атакой, совершённой с преимуществом к броску атаки. Атака должна использовать дальнобойное оружие или оружие со свойством «фехтовальное».\n\nВам не нужно иметь преимущество при броске атаки, если другой враг цели находится в пределах 5 футов от неё. Этот враг не должен быть недееспособным, и у вас не должно быть помехи для броска атаки.\n\nДополнительный урон увеличивается, когда вы получаете уровни в этом классе, как показано в колонке «скрытая атака».",
@@ -13347,7 +13347,7 @@
      "level": 3
     },
     "Плут: Фантом — Частица души усопшего": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}, "rolls": [{"roll": "save", "whose": "self", "effect": "advantage", "ability": ["con"], "if": {"text": "пока при вас безделушка"}}, {"roll": "save", "whose": "self", "effect": "advantage", "if": {"save_for": "death", "text": "пока при вас безделушка"}}]},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}, "rolls": [{"roll": "save", "whose": "self", "effect": "advantage", "ability": ["con"], "if": {"text": "пока при вас безделушка"}}, {"roll": "save", "whose": "self", "effect": "advantage", "if": {"save_for": "death", "text": "пока при вас безделушка"}}]},
      "title": "Частица души усопшего",
      "class": "Плут",
      "subclass": "Плут: Фантом",
@@ -13552,7 +13552,7 @@
      "no_mech": "вне боя: минута наблюдения — мастер сравнивает с вами две характеристики существа"
     },
     "Плут: Комбинатор — Подмена": {
-     "mech": {"cost": {"type": "reaction", "trigger": "attacked"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "targeted", "if": {"text": "в 5 фт от вас существо, которое даёт вам укрытие от этой атаки"}}},
      "title": "Подмена",
      "class": "Плут",
      "subclass": "Плут: Комбинатор",
@@ -13661,7 +13661,7 @@
      "level": 13
     },
     "Плут: Скаут — Внезапный удар": {
-     "mech": {"cost": {"type": "bonus", "if": {"text": "в этот ход действием совершили «Атаку»"}}},
+     "mech": {"cost": {"type": "bonus", "if": {"text": "в этот ход действием совершили «Атаку»"}}, "extra_times": {"of": "Плут: Скрытая атака", "times": 1}},
      "title": "Внезапный удар",
      "class": "Плут",
      "subclass": "Плут: Скаут",
@@ -14545,7 +14545,7 @@
      "level": 11
     },
     "Следопыт: Сумрачный охотник — Теневое уклонение": {
-     "mech": {"cost": {"type": "reaction", "trigger": "attacked"}},
+     "mech": {"cost": {"type": "reaction", "trigger": "targeted", "if": {"attack_advantage": false}}},
      "title": "Теневое уклонение",
      "class": "Следопыт",
      "subclass": "Следопыт: Сумрачный охотник",
@@ -14773,7 +14773,7 @@
      "level": 3
     },
     "Следопыт: Странник фей — Заманивающий трюк": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other", "within": 120}, "rolls": [{"roll": "save", "whose": "self", "effect": "advantage", "if": {"from": ["cond.charmed", "cond.frightened"]}}]},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike", "within": 120}, "rolls": [{"roll": "save", "whose": "self", "effect": "advantage", "if": {"from": ["cond.charmed", "cond.frightened"]}}]},
      "title": "Заманивающий трюк",
      "class": "Следопыт",
      "subclass": "Следопыт: Странник фей",
@@ -16503,7 +16503,7 @@
      ]
     },
     "Приём: Готовность": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other", "if": {"text": "существо, которое вы видите, входит в досягаемость вашего рукопашного оружия, которое вы держите"}}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike", "if": {"text": "существо, которое вы видите, входит в досягаемость вашего рукопашного оружия, которое вы держите"}}},
      "title": "Готовность",
      "class": "Воин",
      "text": "Когда существо, которое вы можете видеть, входит в пределы досягаемости вашего рукопашного оружия, которое вы держите, вы можете реакцией потратить кость превосходства и совершить одну атаку по этому существу, используя это оружие. Если атака попадает по цели, добавьте кость превосходства к урону.",

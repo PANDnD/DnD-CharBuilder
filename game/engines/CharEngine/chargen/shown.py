@@ -26,6 +26,9 @@ SHOWN = ('label', 'when', 'note')
 SHAPE = ('kind', 'keys')
 # Перечень словаря механики (раздел `forms`) по имени формы.
 FORM = 'form.%s'
+# Поле длительности словаря механики (`mech.duration`): его форму берут и другие ключи (`of`: срок области
+# `area.duration`) — показ словами срока (`duration_words`).
+DURATION = 'duration'
 # `when` описания ключа: `later` (по запросу) — только с --full, иначе лишь упоминается; ключа нет — сразу. Хозяин —
 # этот модуль.
 WHEN_LATER = 'later'
@@ -321,12 +324,29 @@ def _count_tail(n, spec):
     return phrase % n if phrase else ' ×%s' % n if n != 1 else ''
 
 
+FEET = 'фт'   # мера футов в словаре (`unit`) — её число печатает `feet_text`
+INCH_PARTS = {0.25: '¼', 0.5: '½', 0.75: '¾'}   # доли дюйма у толщины тоньше фута — с точностью до четверти
+
+
+def feet_text(feet):
+    """
+    Футы числом для показа и ответа: от фута — «60 фт», «2,5 фт» (запятая); тоньше фута — дюймами, как в книге,
+    с точностью до четверти дюйма: 1/12 → «1 дюйм», 1/48 → «¼ дюйма», 0,5 → «6 дюймов». Одно место у показа записи
+    (`value_text`) и ответа карты (толщина стены).
+    """
+    inches = round(feet * 48) / 4 if 0 < feet < 1 else 0
+    if not inches:
+        return '%s %s' % (('%g' % feet).replace('.', ','), FEET)
+    whole, part = int(inches), INCH_PARTS.get(inches - int(inches), '')
+    return '%s%s %s' % (whole or '', part, 'дюйма' if part else word(whole, ('дюйм', 'дюйма', 'дюймов')))
+
+
 def value_text(v, spec, readers):
     """Значение простого вида (`SIMPLE_KINDS`) по описанию `spec` одной строкой."""
     kind = spec.get('kind')
-    # мера числа (`unit`: «фт») — к числу, не к значению перечня: «60 фт», «Касание»
+    # мера числа (`unit`: «фт») — к числу, не к значению перечня: «60 фт», «Касание»; футы — `feet_text`
     if spec.get('unit') and kind in UNIT_KINDS and not isinstance(v, (str, bool)):
-        return '%s %s' % (v, spec['unit'])
+        return feet_text(v) if spec['unit'] == FEET else '%s %s' % (v, spec['unit'])
     if kind in ('value', 'number|value'):
         return str((spec.get('values') or {}).get(v, v))
     if kind == 'values':
@@ -436,7 +456,7 @@ def duration_words(form, readers):
     if form.get('text'):
         return form['text']
     mech = readers.mech()
-    return keyed_text('unit', form.get('unit'), form, object_keys(mech['duration'], mech), readers)
+    return keyed_text('unit', form.get('unit'), form, object_keys(mech[DURATION], mech), readers)
 
 
 def key_text(v, spec, readers, full=True):
@@ -469,6 +489,10 @@ def spec_lines(v, spec, signature, indent, dictionary_, readers):
                 for x in spec_lines(v[k], ks, ks.get('label') or k, indent + '  ', dictionary_, readers)]
         return ['%s%s:' % (indent, signature)] + mine + describe(
             {k: x for k, x in v.items() if k not in own}, readers.mech(), readers, indent + '  ')
+    if spec.get('of') == DURATION and isinstance(v, dict):
+        # ключ формы длительности (срок области `area.duration`) — словами срока, как длительность: «10 минут», не
+        # «срок: 10 минут» под своей подписью
+        return ['%s%s: %s' % (indent, signature, duration_words(v, readers))]
     spec_keys = object_keys(spec, dictionary_)
     elements = v if isinstance(v, list) else [v]
     nested = [k for k, ks in spec_keys.items() if ks.get('kind') not in SIMPLE_KINDS

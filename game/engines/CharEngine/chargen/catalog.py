@@ -252,17 +252,33 @@ def texts(refs, books):
     них, вещь — по нему). От героя не зависят: сервер отдаёт их отдельно от каталога (`/api/items/texts`), страница
     берёт один раз на набор книг, а каталог, который перечитывается на каждую пересборку, их не возит.
     `lines` — {id строки: {what, price, weight}} — столбцы таблицы окна: что за вещь словами (`info.line`, у предмета на
-    одной основе — с её строкой), цена и вес книги; чего у записи нет — пусто. `coins` — монеты цены своей вещи [{id,
-    label}] по курсу записи «Монеты» (`server/inventory._own_words`).
+    одной основе — с её строкой), цена и вес книги; чего у записи нет — пусто. `coins` — монеты курса записи «Монеты»
+    [{id, label — подпись строчными, name, copper, in_change}]: монета цены своей вещи (`server/inventory._own_words`)
+    и монеты окна «Монеты» (деление суммы). `purse` — остальное окна «Монеты» (`_purse`).
     """
     rows = entries(refs, books)
     ids = [rid for x in rows for rid in (x['id'], *x['variants'])]
     return {'tips': {rid: info.item(refs, rid)['tip'] for rid in ids},
             'lines': {x['id']: {'what': info.line(refs, x['id'], x['bases'].get('fixed')),
                                 **{k: table_cell(refs.records[x['id']], k) for k in ('price', 'weight')}} for x in rows},
-            'coins': [{'id': c['id'], 'label': c['label'].lower()} for c in refs.field(refs.by_code(COINS), 'coins')],
+            'coins': [{'id': c['id'], 'label': c['label'].lower(), 'name': c['name'], 'copper': c['copper'],
+                       'in_change': c.get('in_change', True)} for c in refs.field(refs.by_code(COINS), 'coins')],
+            'purse': _purse(refs),
             'names': {k: v for x in rows for k, v in _names(refs, x).items()},
             'spells': {rid: spell_options(refs, rid, books) for rid in ids if held_spell_level(refs, rid) is not None}}
+
+
+def _purse(refs):
+    """
+    Окно «Монеты» по записи «Монеты»: {per_pound — монет в фунте, start_gold — стартовое золото по уровню героя (DMG):
+    [{levels, gold, die, times, magic_items: [{rarity, label — подпись редкости `form.rarity`, count}]}]}.
+    """
+    rid = refs.by_code(COINS)
+    rarity = (refs.get('form.rarity') or {}).get('values') or {}
+    return {'per_pound': refs.field(rid, 'per_pound'),
+            'start_gold': [dict(row, magic_items=[dict(x, label=rarity.get(x['rarity'], x['rarity']))
+                                                  for x in row['magic_items']])
+                           for row in refs.field(rid, 'start_gold')]}
 
 
 def filters(refs, rows):

@@ -620,7 +620,7 @@ def items_texts(books: str = ""):
     Тексты окна «Добавить вещь» по книгам `books` (через запятую, без них — PHB; `chargen.catalog.texts`): `tips` —
     `{id: текст}` подсказок строк каталога и их разновидностей, `lines` — `{id: {what, price, weight}}` столбцов таблицы, `names` — `{запись: {основа: название}}` новой вещи на
     основе, `spells` — `{разновидность: [заклинания]}`: что можно записать в свиток или татуировку заклинания по этим
-    книгам (`itemref.spell_options`), `coins` — `[{id, label}]` монет цены своей вещи. От героя не зависят — страница просит их один раз на набор книг, каталог (`/api/items/catalog`) их не возит.
+    книгам (`itemref.spell_options`), `coins` — `[{id, label, name, copper, in_change}]` монет курса (цена своей вещи, окно «Монеты»), `purse` — `{per_pound, start_gold}` окна «Монеты» (`chargen.catalog._purse`). От героя не зависят — страница просит их один раз на набор книг, каталог (`/api/items/catalog`) их не возит.
     """
     return gear_catalog.texts(refs(), _books(books))
 

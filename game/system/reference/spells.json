@@ -494,7 +494,7 @@
      ]
     },
     "Болезненное сияние": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "4к10", "type": "radiant"}], "strike": {"save": ["con"]}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 30, "origin": "point"}, "light": {"bright": 0, "dim": 30, "name": "болезненное сияние"}, "in_area": {"light": {"bright": 0, "dim": 5, "name": "зеленоватый свет"}}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "4к10", "type": "radiant"}], "strike": {"save": ["con"]}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 30, "around_corners": true, "origin": "point"}, "light": {"bright": 0, "dim": 30, "name": "болезненное сияние"}, "in_area": {"light": {"bright": 0, "dim": 5, "name": "зеленоватый свет"}}},
      "english": "Sickening radiance",
      "spell_level": "4",
      "school": "evocation",
@@ -1081,7 +1081,7 @@
      ]
     },
     "Водяная стена": {
-     "mech": {"cost": {"type": "action"}, "range": 60, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 60, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"options": [{"shape": "wall", "feet": 30, "up_to": true, "width": 1, "height": 10}, {"shape": "ring", "feet": 10, "up_to": true, "width": 1, "height": 20}], "origin": "point"}},
      "english": "Wall of water",
      "spell_level": "3",
      "school": "evocation",
@@ -1506,7 +1506,7 @@
      ]
     },
     "Воспламеняющаяся туча": {
-     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "10к8", "type": "fire"}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "origin": "point"}},
+     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "10к8", "type": "fire"}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "around_corners": true, "origin": "point"}},
      "english": "Incendiary cloud",
      "spell_level": "8",
      "school": "conjuration",
@@ -2156,7 +2156,7 @@
      ]
     },
     "Гроза гнева": {
-     "mech": {"cost": {"type": "action"}, "range": "sight", "deals": [{"dice": "2к6", "type": "thunder"}, {"dice": "1к6", "type": "acid", "if": {"text": "раунд 2: кислотный дождь, без спасброска"}, "no_save": true}, {"dice": "10к6", "type": "lightning", "if": {"text": "раунд 3: по одной молнии в каждое из шести выбранных существ или предметов, спасбросок Ловкости, половина при успехе"}}, {"dice": "2к6", "type": "bludgeoning", "if": {"text": "раунд 4: град, без спасброска"}, "no_save": true}, {"dice": "1к6", "type": "cold", "if": {"text": "раунды 5–10: ветер и мокрый снег, без спасброска"}, "no_save": true}], "strike": {"save": ["con", "dex"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": "sight", "deals": [{"dice": "2к6", "type": "thunder"}, {"dice": "1к6", "type": "acid", "if": {"text": "раунд 2: кислотный дождь, без спасброска"}, "no_save": true}, {"dice": "10к6", "type": "lightning", "if": {"text": "раунд 3: по одной молнии в каждое из шести выбранных существ или предметов, спасбросок Ловкости, половина при успехе"}}, {"dice": "2к6", "type": "bludgeoning", "if": {"text": "раунд 4: град, без спасброска"}, "no_save": true}, {"dice": "1к6", "type": "cold", "if": {"text": "раунды 5–10: ветер и мокрый снег, без спасброска"}, "no_save": true}], "strike": {"save": ["con", "dex"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "cylinder", "feet": 360, "height": 5000, "origin": "point"}},
      "english": "Storm of vengeance",
      "spell_level": "9",
      "school": "conjuration",
@@ -3167,7 +3167,7 @@
      ]
     },
     "Замедленный огненный шар": {
-     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "12к6", "type": "fire", "per_slot": {"dice": "1к6"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "origin": "point", "momentary": true}},
+     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "12к6", "type": "fire", "per_slot": {"dice": "1к6"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "around_corners": true, "origin": "point", "momentary": true}},
      "english": "Delayed blast fireball",
      "spell_level": "7",
      "school": "evocation",
@@ -3530,7 +3530,7 @@
      ]
     },
     "Землетрясение": {
-     "mech": {"cost": {"type": "action"}, "range": 500, "deals": [{"dice": "5к6", "type": "bludgeoning", "if": {"text": "обрушение здания: существо в пределах половины его высоты"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 500, "deals": [{"dice": "5к6", "type": "bludgeoning", "if": {"text": "обрушение здания: существо в пределах половины его высоты"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 100, "ground": true, "origin": "point"}},
      "english": "Earthquake",
      "spell_level": "8",
      "school": "evocation",
@@ -3627,7 +3627,7 @@
      ]
     },
     "Зловонное облако": {
-     "mech": {"cost": {"type": "action"}, "range": 90, "strike": {"save": ["con"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "origin": "point"}},
+     "mech": {"cost": {"type": "action"}, "range": 90, "strike": {"save": ["con"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "around_corners": true, "origin": "point"}},
      "english": "Stinking cloud",
      "spell_level": "3",
      "school": "conjuration",
@@ -3661,7 +3661,7 @@
      ]
     },
     "Знак": {
-     "mech": {"cost": {"type": "time", "time": "1 минута"}, "range": "touch", "deals": [{"dice": "10к10", "type": "necrotic", "if": {"text": "эффект «Смерть»"}}], "strike": {"save": ["con"], "half": true}, "duration": {"unit": "until_dispelled"}, "ends": ["triggered"]},
+     "mech": {"cost": {"type": "time", "time": "1 минута"}, "range": "touch", "deals": [{"dice": "10к10", "type": "necrotic", "if": {"text": "эффект «Смерть»"}}], "strike": {"save": ["con"], "half": true}, "duration": {"unit": "until_dispelled"}, "ends": ["triggered"], "area": {"shape": "sphere", "feet": 60, "origin": "point", "duration": {"amount": 10, "unit": "minute"}}, "light": {"bright": 0, "dim": 60, "name": "знак"}},
      "english": "Symbol",
      "spell_level": "7",
      "school": "abjuration",
@@ -4383,7 +4383,7 @@
      ]
     },
     "Каменная стена": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "strike": {"save": ["dex"]}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "strike": {"save": ["dex"]}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "wall", "feet": 100, "width": 0.5, "height": 10, "bend": true, "origin": "point"}},
      "english": "Wall of stone",
      "spell_level": "5",
      "school": "evocation",
@@ -4485,7 +4485,7 @@
      ]
     },
     "Клетка душ": {
-     "mech": {"cost": {"type": "reaction", "trigger": "other"}, "range": 60, "heals": {"dice": "2к8", "when": "later"}, "duration": {"amount": 8, "unit": "hour"}, "targets": {"count": 1, "kind": ["creature"], "creature_types": ["humanoid"]}, "applies_to": "self", "pool": {"count": 6}},
+     "mech": {"cost": {"type": "reaction", "trigger": "off_strike"}, "range": 60, "heals": {"dice": "2к8", "when": "later"}, "duration": {"amount": 8, "unit": "hour"}, "targets": {"count": 1, "kind": ["creature"], "creature_types": ["humanoid"]}, "applies_to": "self", "pool": {"count": 6}},
      "english": "Soul cage",
      "spell_level": "6",
      "school": "necromancy",
@@ -5047,7 +5047,7 @@
      ]
     },
     "Ледяная стена": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "10к6", "type": "cold", "per_slot": {"dice": "2к6"}}, {"dice": "5к6", "type": "cold", "per_slot": {"dice": "1к6"}, "if": {"text": "область холодного воздуха на месте разрушенной плиты: впервые за ход перемещается через неё, спасбросок Телосложения"}}], "strike": {"save": ["dex", "con"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "10к6", "type": "cold", "per_slot": {"dice": "2к6"}}, {"dice": "5к6", "type": "cold", "per_slot": {"dice": "1к6"}, "if": {"text": "область холодного воздуха на месте разрушенной плиты: впервые за ход перемещается через неё, спасбросок Телосложения"}}], "strike": {"save": ["dex", "con"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"options": [{"shape": "wall", "feet": 100, "width": 1, "height": 10, "bend": true}, {"shape": "ring", "feet": 10, "up_to": true, "width": 1}], "origin": "point"}},
      "english": "Wall of ice",
      "spell_level": "6",
      "school": "evocation",
@@ -5146,7 +5146,7 @@
      ]
     },
     "Леомундова хижина": {
-     "mech": {"cost": {"type": "time", "time": "1 минута"}, "range": "self", "duration": {"amount": 8, "unit": "hour"}, "area": {"shape": "sphere", "feet": 10, "origin": "self", "fixed": true}},
+     "mech": {"cost": {"type": "time", "time": "1 минута"}, "range": "self", "duration": {"amount": 8, "unit": "hour"}, "area": {"shape": "hemisphere", "feet": 10, "origin": "self", "fixed": true}},
      "english": "Leomund’s tiny hut",
      "spell_level": "3",
      "school": "evocation",
@@ -5903,7 +5903,7 @@
      ]
     },
     "Метеоритный дождь": {
-     "mech": {"cost": {"type": "action"}, "range": 5280, "deals": [{"dice": "20к6", "type": "fire"}, {"dice": "20к6", "type": "bludgeoning"}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "instant"}, "area": {"shape": "sphere", "feet": 40, "origin": "point"}},
+     "mech": {"cost": {"type": "action"}, "range": 5280, "deals": [{"dice": "20к6", "type": "fire"}, {"dice": "20к6", "type": "bludgeoning"}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "instant"}, "area": {"shape": "sphere", "feet": 40, "around_corners": true, "origin": "point", "count": 4}},
      "english": "Meteor swarm",
      "spell_level": "9",
      "school": "evocation",
@@ -6590,7 +6590,7 @@
      ]
     },
     "Нашествие насекомых": {
-     "mech": {"cost": {"type": "action"}, "range": 300, "deals": [{"dice": "4к10", "type": "piercing", "per_slot": {"dice": "1к10"}}], "strike": {"save": ["con"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "origin": "point"}},
+     "mech": {"cost": {"type": "action"}, "range": 300, "deals": [{"dice": "4к10", "type": "piercing", "per_slot": {"dice": "1к10"}}], "strike": {"save": ["con"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "around_corners": true, "origin": "point"}},
      "english": "Insect plague",
      "spell_level": "5",
      "school": "conjuration",
@@ -7066,7 +7066,7 @@
      ]
     },
     "Облако смерти": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "5к8", "type": "poison", "per_slot": {"dice": "1к8"}}], "strike": {"save": ["con"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "origin": "point"}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "5к8", "type": "poison", "per_slot": {"dice": "1к8"}}], "strike": {"save": ["con"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "around_corners": true, "origin": "point"}},
      "english": "Cloudkill",
      "spell_level": "5",
      "school": "conjuration",
@@ -7275,7 +7275,7 @@
      ]
     },
     "Облачение тени": {
-     "mech": {"cost": {"type": "action"}, "range": "self", "deals": [{"dice": "2к8", "type": "necrotic", "if": {"text": "существу в пределах 10 футов, попавшему по вам рукопашной атакой"}}], "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "damage": [{"effect": "resist", "types": ["radiant"]}], "rolls": [{"roll": "attack", "whose": "against", "effect": "disadvantage", "cause": "unseen", "if": {"text": "атакующий не видит его иначе — особым чувством"}}, {"roll": "attack", "whose": "self", "effect": "advantage", "if": {"text": "цель не видит его иначе"}}]},
+     "mech": {"cost": {"type": "action"}, "range": "self", "deals": [{"dice": "2к8", "type": "necrotic", "if": {"text": "существу в пределах 10 футов, попавшему по вам рукопашной атакой"}}], "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "damage": [{"effect": "resist", "types": ["radiant"]}], "rolls": [{"roll": "attack", "whose": "against", "effect": "disadvantage", "cause": "unseen", "if": {"text": "атакующий не видит его иначе — особым чувством"}}, {"roll": "attack", "whose": "self", "effect": "advantage", "cause": "unseen_attacker", "if": {"text": "цель не видит его иначе"}}]},
      "english": "Shadow of moil",
      "spell_level": "4",
      "school": "necromancy",
@@ -7611,7 +7611,7 @@
      ]
     },
     "Огненная буря": {
-     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "7к10", "type": "fire"}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "instant"}},
+     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "7к10", "type": "fire"}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "instant"}, "area": {"shape": "cube", "feet": 10, "origin": "point", "count": 10, "touching": true}},
      "english": "Fire storm",
      "spell_level": "7",
      "school": "evocation",
@@ -7644,7 +7644,7 @@
      ]
     },
     "Огненная стена": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "5к8", "type": "fire", "per_slot": {"dice": "1к8"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "5к8", "type": "fire", "per_slot": {"dice": "1к8"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"options": [{"shape": "wall", "feet": 60, "up_to": true, "width": 1, "height": 20, "zone": {"feet": 10, "one_side": true}}, {"shape": "ring", "feet": 10, "up_to": true, "width": 1, "height": 20, "zone": {"feet": 10, "one_side": true}}], "origin": "point"}},
      "english": "Wall of fire",
      "spell_level": "4",
      "school": "evocation",
@@ -7746,7 +7746,7 @@
      ]
     },
     "Огненный шар": {
-     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "8к6", "type": "fire", "per_slot": {"dice": "1к6"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "instant"}, "area": {"shape": "sphere", "feet": 20, "origin": "point"}},
+     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "8к6", "type": "fire", "per_slot": {"dice": "1к6"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "instant"}, "area": {"shape": "sphere", "feet": 20, "around_corners": true, "origin": "point"}},
      "english": "Fireball",
      "spell_level": "3",
      "school": "evocation",
@@ -7842,7 +7842,7 @@
      ]
     },
     "Одуряющая тьма": {
-     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "8к8", "type": "psychic"}], "strike": {"save": ["wis"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 60, "origin": "point"}, "light": {"dark": 60, "name": "одуряющая тьма"}, "threshold": {"acts_on": "light_blocked", "spell_level": 8}},
+     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "8к8", "type": "psychic"}], "strike": {"save": ["wis"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 60, "around_corners": true, "origin": "point"}, "light": {"dark": 60, "name": "одуряющая тьма"}, "threshold": {"acts_on": "light_blocked", "spell_level": 8}},
      "english": "Maddening darkness",
      "spell_level": "8",
      "school": "evocation",
@@ -8065,7 +8065,7 @@
      ]
     },
     "Опутывание": {
-     "mech": {"cost": {"type": "action"}, "range": 90, "strike": {"save": ["str"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 90, "strike": {"save": ["str"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "cube", "feet": 20, "ground": true, "origin": "point"}},
      "english": "Entangle",
      "spell_level": "1",
      "school": "conjuration",
@@ -8311,7 +8311,7 @@
      ]
     },
     "Охранные руны": {
-     "mech": {"cost": {"type": "time", "time": "1 час"}, "range": "touch", "deals": [{"dice": "5к8", "types": ["acid", "cold", "fire", "lightning", "thunder"], "choose": "one", "per_slot": {"dice": "1к8"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "until_dispelled"}, "ends": ["triggered"], "area": {"shape": "sphere", "feet": 20, "origin": "point"}},
+     "mech": {"cost": {"type": "time", "time": "1 час"}, "range": "touch", "deals": [{"dice": "5к8", "types": ["acid", "cold", "fire", "lightning", "thunder"], "choose": "one", "per_slot": {"dice": "1к8"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "until_dispelled"}, "ends": ["triggered"], "area": {"shape": "sphere", "feet": 20, "around_corners": true, "origin": "point"}},
      "english": "Glyph of warding",
      "spell_level": "3",
      "school": "abjuration",
@@ -8848,7 +8848,7 @@
      ]
     },
     "Песчаная стена": {
-     "mech": {"cost": {"type": "action"}, "range": 90, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 90, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "wall", "feet": 30, "up_to": true, "width": 10, "height": 10, "origin": "point"}},
      "english": "Wall of sand",
      "spell_level": "3",
      "school": "evocation",
@@ -8907,7 +8907,7 @@
      ]
     },
     "Пиротехника": {
-     "mech": {"cost": {"type": "action"}, "range": 60, "strike": {"save": ["con"]}, "duration": {"unit": "instant"}},
+     "mech": {"cost": {"type": "action"}, "range": 60, "strike": {"save": ["con"]}, "duration": {"unit": "instant"}, "area": {"options": [{"shape": "sphere", "feet": 20, "around_corners": true, "duration": {"amount": 1, "unit": "minute"}}, {"shape": "cube", "feet": 25}], "origin": "point"}},
      "english": "Pyrotechnics",
      "spell_level": "2",
      "school": "transmutation",
@@ -9781,7 +9781,7 @@
      ]
     },
     "Полёт": {
-     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true, "per_slot": {"count": 1}}},
+     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true, "per_slot": {"count": 1}}, "speed": {"give": {"fly": 60}}},
      "english": "Fly",
      "spell_level": "3",
      "school": "transmutation",
@@ -11210,7 +11210,7 @@
      ]
     },
     "Приливная волна": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "4к8", "type": "bludgeoning"}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "instant"}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "4к8", "type": "bludgeoning"}], "strike": {"save": ["dex"], "half": true}, "duration": {"unit": "instant"}, "area": {"shape": "wall", "feet": 30, "up_to": true, "width": 10, "height": 10, "origin": "point"}},
      "english": "Tidal wave",
      "spell_level": "3",
      "school": "conjuration",
@@ -11821,7 +11821,7 @@
      ]
     },
     "Радужная стена": {
-     "mech": {"cost": {"type": "action"}, "range": 60, "deals": [{"dice": "10к6", "types": ["fire", "acid", "lightning", "poison", "cold"]}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 10, "unit": "minute"}, "light": {"bright": 100, "dim": 100, "name": "радужная стена"}},
+     "mech": {"cost": {"type": "action"}, "range": 60, "deals": [{"dice": "10к6", "types": ["fire", "acid", "lightning", "poison", "cold"]}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 10, "unit": "minute"}, "area": {"options": [{"shape": "wall", "feet": 90, "width": 0.08333333333333333, "height": 30, "zone": {"feet": 20}}, {"shape": "ring", "feet": 15, "width": 0.08333333333333333, "zone": {"feet": 20}}], "origin": "center"}, "light": {"bright": 100, "dim": 100, "name": "радужная стена"}},
      "english": "Prismatic wall",
      "spell_level": "9",
      "school": "abjuration",
@@ -12899,7 +12899,7 @@
      ]
     },
     "Силовая стена": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"options": [{"shape": "wall", "feet": 100, "up_to": true, "width": 0.020833333333333332, "height": 10, "bend": true}, {"shape": "ring", "feet": 10, "up_to": true, "width": 0.020833333333333332}], "origin": "point"}},
      "english": "Wall of force",
      "spell_level": "5",
      "school": "evocation",
@@ -12998,7 +12998,7 @@
      ]
     },
     "Скольжение": {
-     "mech": {"cost": {"type": "action"}, "range": 60, "strike": {"save": ["dex"]}, "duration": {"amount": 1, "unit": "minute"}},
+     "mech": {"cost": {"type": "action"}, "range": 60, "strike": {"save": ["dex"]}, "duration": {"amount": 1, "unit": "minute"}, "area": {"shape": "cube", "feet": 10, "ground": true, "origin": "center"}},
      "english": "Grease",
      "spell_level": "1",
      "school": "conjuration",
@@ -14112,7 +14112,7 @@
      ]
     },
     "Стена ветров": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "3к8", "type": "bludgeoning"}], "strike": {"save": ["str"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "3к8", "type": "bludgeoning"}], "strike": {"save": ["str"], "half": true}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "wall", "feet": 50, "up_to": true, "width": 1, "height": 15, "bend": true, "origin": "point"}},
      "english": "Wind wall",
      "spell_level": "3",
      "school": "evocation",
@@ -14145,7 +14145,7 @@
      ]
     },
     "Стена клинков": {
-     "mech": {"cost": {"type": "action"}, "range": 90, "deals": [{"dice": "6к10", "type": "slashing"}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 90, "deals": [{"dice": "6к10", "type": "slashing"}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"options": [{"shape": "wall", "feet": 100, "width": 5, "height": 20}, {"shape": "ring", "feet": 30, "width": 5, "height": 20}], "origin": "point"}},
      "english": "Blade barrier",
      "spell_level": "6",
      "school": "evocation",
@@ -14175,7 +14175,7 @@
      ]
     },
     "Стена света": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "4к8", "type": "radiant", "per_slot": {"dice": "1к8"}}], "strike": {"attack": "ranged", "save": ["con"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "light": {"bright": 120, "dim": 120, "name": "стена света"}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "4к8", "type": "radiant", "per_slot": {"dice": "1к8"}}], "strike": {"attack": "ranged", "save": ["con"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "wall", "feet": 60, "up_to": true, "width": 5, "height": 10, "origin": "point"}, "light": {"bright": 120, "dim": 120, "name": "стена света"}},
      "english": "Wall of light",
      "spell_level": "5",
      "school": "evocation",
@@ -14651,7 +14651,7 @@
      ]
     },
     "Терновая стена": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "7к8", "type": "piercing", "per_slot": {"dice": "1к8"}}, {"dice": "7к8", "type": "slashing", "per_slot": {"dice": "1к8"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "deals": [{"dice": "7к8", "type": "piercing", "per_slot": {"dice": "1к8"}}, {"dice": "7к8", "type": "slashing", "per_slot": {"dice": "1к8"}}], "strike": {"save": ["dex"], "half": true}, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"options": [{"shape": "wall", "feet": 60, "up_to": true, "width": 5, "height": 10}, {"shape": "ring", "feet": 10, "width": 5, "height": 20}], "origin": "point"}},
      "english": "Wall of thorns",
      "spell_level": "6",
      "school": "conjuration",
@@ -14809,7 +14809,7 @@
      ]
     },
     "Туманное облако": {
-     "mech": {"cost": {"type": "action"}, "range": 120, "duration": {"amount": 1, "unit": "hour", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "origin": "point", "per_slot": {"feet": 20}}},
+     "mech": {"cost": {"type": "action"}, "range": 120, "duration": {"amount": 1, "unit": "hour", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "around_corners": true, "origin": "point", "per_slot": {"feet": 20}}},
      "english": "Fog cloud",
      "spell_level": "1",
      "school": "conjuration",
@@ -14876,7 +14876,7 @@
      ]
     },
     "Тьма": {
-     "mech": {"cost": {"type": "action"}, "range": 60, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 15, "origin": "point"}, "light": {"dark": 15, "name": "тьма"}, "threshold": {"acts_on": "light", "spell_level": 2}},
+     "mech": {"cost": {"type": "action"}, "range": 60, "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 15, "around_corners": true, "origin": "point"}, "light": {"dark": 15, "name": "тьма"}, "threshold": {"acts_on": "light", "spell_level": 2}},
      "english": "Darkness",
      "spell_level": "2",
      "school": "evocation",
@@ -15220,7 +15220,7 @@
      ]
     },
     "Узилище": {
-     "mech": {"cost": {"type": "action"}, "range": 100, "strike": {"save": ["cha"]}, "duration": {"amount": 1, "unit": "hour"}},
+     "mech": {"cost": {"type": "action"}, "range": 100, "strike": {"save": ["cha"]}, "duration": {"amount": 1, "unit": "hour"}, "area": {"shape": "cube", "feet": 20, "up_to": true, "origin": "point"}},
      "english": "Forcecage",
      "spell_level": "7",
      "school": "evocation",
@@ -15882,7 +15882,7 @@
      ]
     },
     "Цунами": {
-     "mech": {"cost": {"type": "time", "time": "1 минута"}, "range": "sight", "deals": [{"dice": "6к10", "type": "bludgeoning"}], "strike": {"save": ["str"], "half": true}, "duration": {"amount": 6, "unit": "round", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "time", "time": "1 минута"}, "range": "sight", "deals": [{"dice": "6к10", "type": "bludgeoning"}], "strike": {"save": ["str"], "half": true}, "duration": {"amount": 6, "unit": "round", "concentration": true, "up_to": true}, "area": {"shape": "wall", "feet": 300, "up_to": true, "width": 50, "height": 300, "origin": "point"}},
      "english": "Tsunami",
      "spell_level": "8",
      "school": "conjuration",
@@ -15970,7 +15970,7 @@
      ]
     },
     "Шипы": {
-     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "2к4", "type": "piercing"}], "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "origin": "point"}},
+     "mech": {"cost": {"type": "action"}, "range": 150, "deals": [{"dice": "2к4", "type": "piercing"}], "duration": {"amount": 10, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "sphere", "feet": 20, "ground": true, "origin": "point"}},
      "english": "Spike growth",
      "spell_level": "2",
      "school": "transmutation",
@@ -16095,7 +16095,7 @@
      ]
     },
     "Эвардовы чёрные щупальца": {
-     "mech": {"cost": {"type": "action"}, "range": 90, "deals": [{"dice": "3к6", "type": "bludgeoning"}], "strike": {"save": ["dex"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "action"}, "range": 90, "deals": [{"dice": "3к6", "type": "bludgeoning"}], "strike": {"save": ["dex"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "area": {"shape": "cube", "feet": 20, "ground": true, "origin": "point"}},
      "english": "Evard's black tentackles",
      "spell_level": "4",
      "school": "conjuration",
