@@ -3,7 +3,8 @@
 Ярлык окна-лаунчера на Linux и macOS (на Windows — `.lnk` из `install-common.ps1`). Только стандартная библиотека.
 
 Linux — файл `.desktop` (меню программ — `~/.local/share/applications`, рабочий стол — по выбору); macOS — обёртка
-`.app` (`~/Applications`, рабочий стол), внутри — sh, который запускает `python -m launcher` окружения установки. Свой
+`.app` (`~/Applications`, рабочий стол), внутри — sh, который запускает `python -m launcher` окружения установки.
+Запасной ярлык того же вида — в корне установки (`spare_file`). Свой
 ярлык узнаётся по метке с папкой установки: строка `X-DnD-CharBuilder-Target=` у `.desktop`, вторая строка
 `# DnD-CharBuilder: <папка>` у sh обёртки. Чужой одноимённый не трогается.
 """
@@ -28,6 +29,14 @@ ICON_ICNS = 'launcher/icon.icns'
 def shortcut_file(folder, mac):
     """Путь ярлыка в папке `folder`: `.app` на macOS, `.desktop` на Linux."""
     return Path(folder) / (f'{SHORTCUT_NAME}.app' if mac else DESKTOP_FILE)
+
+
+def spare_file(target, mac):
+    """
+    Запасной ярлык в корне установки `target`: та же обёртка `.app` на macOS; на Linux — `.desktop` под видимым именем
+    (файловый менеджер показывает имя файла; id программы ему не нужен: в меню он не регистрируется).
+    """
+    return shortcut_file(target, True) if mac else Path(target) / f'{SHORTCUT_NAME}.desktop'
 
 
 def desktop_string(value):

@@ -40,11 +40,12 @@ from chargen.ownedline import line_marks, marks_by_name, owned_name  # noqa: E40
 from chargen.personality import GENDERS, alignment_table, personality, body  # noqa: E402
 from chargen.update import prepared_from_sheet, unprepared_by_class, with_books  # noqa: E402
 from chargen.levelup import gains as levelup_gains, own_class, raised, review as levelup_review  # noqa: E402
-from chargen.refs import BOOKS, DEFAULT_BOOKS, RefError, reference_dir, sheet_blank_dir  # noqa: E402
+from chargen.refs import BOOKS, DEFAULT_BOOKS, RefError, install_root, reference_dir, sheet_blank_dir  # noqa: E402
 from chargen.shown import form_values, key_label  # noqa: E402
 from chargen.spellprops import book_view  # noqa: E402
 from chargen.stackcount import old_rows, old_rows_words  # noqa: E402
 from chargen import info  # noqa: E402
+from update import versions  # noqa: E402
 
 from . import inventory  # noqa: E402
 
@@ -705,7 +706,15 @@ def save_hero(body: dict = Body(...)):
                 **({"changes": update_doc["changes"] + update_doc["form_changes"]} if update_doc else {})}
     if mode_ == "update":
         return _written(folder, dir_, _update_files(folder, recipe, update_doc), "update")
-    return _written(folder, dir_, save.write(folder, result["sheet"], recipe), mode_ or "new")
+    return _written(folder, dir_, _sheet_files(folder, result["sheet"], recipe), mode_ or "new")
+
+
+def _sheet_files(folder, sheet, recipe):
+    """
+    Что записать (`save.write`) с ключом `builder` в блоке `meta`: сборка этой установки (`versions.builder_stamp`); у
+    папки разработки `version.json` нет — ключа нет.
+    """
+    return save.write(folder, sheet, recipe, versions.builder_stamp(install_root()))
 
 
 def _written(folder, dir_, files, mode_):
@@ -724,7 +733,7 @@ def _update_files(folder, recipe, updated):
     if updated["errors"]:
         # ошибки листа из игры (надето больше положенного) — так не сохранить
         raise HTTPException(400, "лист не обновить: %s" % "; ".join(map(str, updated["errors"])))
-    return save.write(folder, updated["sheet"], recipe)
+    return _sheet_files(folder, updated["sheet"], recipe)
 
 
 def _levelup_recipe(folder):

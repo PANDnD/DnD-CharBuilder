@@ -48,6 +48,7 @@ from .recipeform import broken, recipe_field, sift
 from .refbuild import numbered_base, resources_made
 from .refcosts import COMMON_SLOT, PACT_SLOT, SLOT_BLOCKS
 from .refs import COINS
+from .save import BUILDER
 from .ownedline import OWNED_BLOCK_ID
 from .sheet_html import from_html
 
@@ -255,11 +256,15 @@ def update(old, old_recipe, recipe, refs, from_items=False, items=None):
 def _diff_header(out, old, before, new_sheet, gear_items, gear_lines, refs):
     """
     Подзаголовок — из нового листа; имя и монеты — из нового, если игра их не меняла (в листе — как в собранном из
-    старого рецепта); снаряжение — вещи листа (`_gear`) с таблицами из записи. → строки изменений.
+    старого рецепта); снаряжение — вещи листа (`_gear`) с таблицами из записи; сборки конструктора (`BUILDER`) нет.
+    → строки изменений.
     """
     s, o, n = out['sheet'], old['sheet'], new_sheet['sheet']
     changes = []
     out['meta']['subtitle'] = new_sheet['meta']['subtitle']
+    # пересобранный лист — уже не той сборки конструктора (слово игрока 03.12): ключ снимается; запись сервером
+    # конструктора (`save.write`) ставит свой, запись движком (`dm char levelup`, `dm char item`) — нет
+    out['meta'].pop(BUILDER, None)
     # Имя, монеты — то же: не менялись в игре — из нового рецепта.
     name, name_new = old['meta'].get('name'), new_sheet['meta']['name']
     if _same_text(name, before['meta']['name']):

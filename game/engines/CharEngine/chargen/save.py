@@ -29,6 +29,8 @@ from .refs import BLOCKS
 RECIPE_FILE = 'build.json'
 SHEET_FILES = tuple(b + '.json' for b in BLOCKS) + (RECIPE_FILE,)
 NESTED = 'sheet'
+# ключ блока `meta`: дата и время сборки конструктора, что записал лист, `ГГГГММДДЧЧММ` UTC (`write`)
+BUILDER = 'builder'
 
 
 def layout():
@@ -131,14 +133,24 @@ def _text(data):
     return json.dumps(data, ensure_ascii=False, indent=1) + '\n'
 
 
-def write(folder, sheet, recipe):
+def write(folder, sheet, recipe, builder=None):
     """
     Что записать в папку `folder`: {путь внутри неё: текст} — блоки листа и рецепт туда, где лежит лист (`sheet_dir`).
-    Есть ли уже лист — решает вызывающий.
+    Есть ли уже лист — решает вызывающий. `builder` — сборка конструктора, что пишет лист (`update.versions.stamp`):
+    ключ `BUILDER` блока `meta`; None (папка разработки, версии нет) — ключа нет, прежний убирается.
     """
     d = sheet_dir(folder)
-    out = {_at(d, b + '.json'): _text(sheet[b]) for b in BLOCKS}
+    blocks = dict(sheet, meta=_with_builder(sheet['meta'], builder))
+    out = {_at(d, b + '.json'): _text(blocks[b]) for b in BLOCKS}
     out[_at(d, RECIPE_FILE)] = _text(recipe)
+    return out
+
+
+def _with_builder(meta, builder):
+    """Копия блока `meta` с ключом `BUILDER` = `builder` или без него (`builder` None)."""
+    out = {k: v for k, v in meta.items() if k != BUILDER}
+    if builder:
+        out[BUILDER] = builder
     return out
 
 

@@ -13,7 +13,8 @@
 Установка (как `install.ps1 -Silent`): ждёт выхода лаунчера (`--wait-pid`), проверяет папку, гасит прежний сервер,
 копирует срез поверх (что живёт только в установке — `LOCAL` — остаётся; в папки `DESCEND` спускается; прежние файлы
 установщика из корня — `OLD_ROOT` — убирает), собирает
-окружение `uv sync` на выпущенном Python 3.14, делает ярлыки, пишет `install-state.json` (что поставлено заодно: uv,
+окружение `uv sync` на выпущенном Python 3.14, делает ярлыки (рабочий стол и меню — по выбору, в корне установки —
+всегда), пишет `install-state.json` (что поставлено заодно: uv,
 скачанные версии Python; ярлыки; переопределённые папки) и запись о местоположении `location.json`, запускает
 лаунчер. Удаление стирает только папку с `install-state.json`, её ярлыки и запись; uv и Python — по `--tools remove`.
 Константы, общие с `install-common.ps1`, сверяет проверка разработки `installcheck.py`.
@@ -41,11 +42,12 @@ LOCAL = ('.venv', '.last-hero', '.server.pid', 'server.log', 'install-state.json
 DESCEND = ('game', 'game/engines', 'game/engines/CharEngine')
 # Выпущенный Python 3.14, не предварительный: «>=3.14.0» uv считает выполненным и для 3.14.0rc1.
 PYTHON_REQUEST = '>=3.14.1,<3.15'
-# Файлы установщика в корне установки прежней раскладки (до папки install) и заглушки для старых лаунчеров Windows из
-# корня среза: обновление убирает их из корня установки — только с этими именами (`$OldRootNames` install.ps1).
+# Файлы установщика в корне установки прежней раскладки (до папки install), прежние заглушки для старых лаунчеров
+# Windows и копия version.json из корня прежних срезов: обновление убирает их из корня установки — только с этими
+# именами (`$OldRootNames` install.ps1).
 OLD_ROOT = ('install.ps1', 'install-common.ps1', 'install-ui.ps1', 'install-window.ps1', 'uninstall.ps1',
             'uninstall-window.ps1', 'Установить.bat', 'Удалить.bat', 'install.sh', 'uninstall.sh', 'Установить.command',
-            'Удалить.command')
+            'Удалить.command', 'version.json')
 # Скрипты среза, которые запускает игрок (от корня): копирование из распакованного лаунчером архива режим теряет.
 RUNNABLE = ('install_Linux.sh', 'install_MacOS.command', 'install/uninstall_Linux.sh',
             'install/uninstall_MacOS.command')
@@ -324,7 +326,10 @@ def shortcut_places(dirs):
 
 
 def set_shortcuts(target, dirs, want_desktop, want_menu, keep, say):
-    """Ярлыки по флагам или (`keep`) там, где они есть сейчас. → пути наших ярлыков."""
+    """
+    Ярлыки рабочего стола и меню по флагам или (`keep`) там, где они есть сейчас; запасной в корне установки — всегда.
+    → пути наших ярлыков рабочего стола и меню (их убирает удаление; запасной уходит с папкой).
+    """
     mac, made = is_mac(), []
     python, app = launcher_python(target), app_folder(target)
     for (folder, label), want in zip(shortcut_places(dirs), (want_desktop, want_menu)):
@@ -335,7 +340,10 @@ def set_shortcuts(target, dirs, want_desktop, want_menu, keep, say):
             say(f'  {label}: {path}')
             made.append(str(path))
     if not made:
-        say(f'  ярлыков нет (запуск: {python} -m launcher в папке {app})')
+        say('  на рабочем столе и в меню программ ярлыков нет')
+    spare = shortcuts.spare_file(target, mac)
+    if shortcuts.update(spare, True, python, app, target, mac, say):
+        say(f'  папка установки: {spare}')
     return made
 
 

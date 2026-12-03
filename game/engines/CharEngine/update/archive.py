@@ -15,12 +15,13 @@ import stat
 import zipfile
 from pathlib import Path
 
-from .versions import CHUNK, MAX_VERSION_BYTES, VERSION_FILES, UpdateError, parse_version
+from .versions import CHUNK, MAX_VERSION_BYTES, ROOT_VERSION_FILE, VERSION_FILE, UpdateError, parse_version
 
 MAX_UNPACKED = 1024 * 1024 * 1024
 REQUIRED = ('.pandnd-root', 'game/engines/CharEngine/start.py')
 # Файл версии — наборы, годится любой полный, новое место первым: папка конструктора или корень среза до переноса.
-VERSIONS = tuple((name,) for name in VERSION_FILES)
+VERSION_PLACES = (VERSION_FILE, ROOT_VERSION_FILE)
+VERSIONS = tuple((name,) for name in VERSION_PLACES)
 # Установщик по системе (`os.name`) — наборы, годится любой полный, новая раскладка первой: Windows — папка `install`
 # или корень среза прежней раскладки.
 INSTALLERS = {'nt': (('install/install.ps1', 'install/install-window.ps1', 'install/install-common.ps1'),
@@ -71,7 +72,7 @@ def check_archive(zip_path, system=os.name):
         lack = missing(names, top, system)
         if lack:
             raise BadArchive('Это не срез конструктора: в архиве нет %s' % ', '.join(lack))
-        version = next(n for n in VERSION_FILES if '%s/%s' % (top, n) in names)
+        version = next(n for n in VERSION_PLACES if '%s/%s' % (top, n) in names)
         try:
             with z.open('%s/%s' % (top, version)) as f:
                 return parse_version(f.read(MAX_VERSION_BYTES))
