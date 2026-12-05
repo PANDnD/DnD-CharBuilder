@@ -275,7 +275,8 @@ class Sources:
         """
         Что запись даёт герою до владений: поля `build` в `granted` таблицами (`GRANT_BY_VALUE`, `GRANT_BY_LIST`,
         `GRANT_BY_PAIRS`), скорости, боевые искусства, бонусные действия, своя строка атаки умения (с битым `die_of` —
-        нет), подъёмная сила на размер больше, штраф скорости тяжёлого доспеха. Поля `granted` друг от друга не зависят
+        нет), подъёмная сила на размер больше, штраф скорости тяжёлого доспеха, укрытие, которое атаки игнорируют
+        (`cover_ignore`). Поля `granted` друг от друга не зависят
         (`_grant` дописывает в список своего поля), порядок между разными полями не важен.
         """
         self._grant_fields(rid, b, GRANT_BY_VALUE, GRANT_BY_LIST, GRANT_BY_PAIRS)
@@ -303,6 +304,10 @@ class Sources:
         # 0 — тоже дар (дварф: штрафа нет), поэтому `in`, а не значение
         if 'heavy_armor_speed' in b:
             self._grant('heavy_armor_speed', rid, b['heavy_armor_speed'])
+        # укрытие, которое атаки героя игнорируют («Меткий стрелок»), — с названием записи: им подписан признак листа
+        # (`coverIgnore`, `NumberWindows._cover_ignore_rows`); у вещи — имя вещи в листе (`items._magic_items_in_play`)
+        if b.get('cover_ignore'):
+            self._grant('cover_ignore', rid, (self.refs.title(rid), b['cover_ignore']))
 
     def _grant_fields(self, rid, b, as_value=(), as_list=(), as_pairs=()):
         """

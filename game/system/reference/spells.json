@@ -2539,7 +2539,7 @@
      ]
     },
     "Доспехи мага": {
-     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 8, "unit": "hour"}, "targets": {"count": 1, "kind": ["creature"], "willing": true}},
+     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 8, "unit": "hour"}, "targets": {"count": 1, "kind": ["creature"], "willing": true}, "ac_base": {"base": 13, "ability": "dex"}},
      "english": "Mage armor",
      "spell_level": "1",
      "school": "abjuration",
@@ -2840,7 +2840,7 @@
      ]
     },
     "Дубовая кора": {
-     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 1, "unit": "hour", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true}},
+     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 1, "unit": "hour", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true}, "ac_min": 16},
      "english": "Barkskin",
      "spell_level": "2",
      "school": "transmutation",

@@ -2122,7 +2122,7 @@
      "rarity": ["uncommon", "rare", "very_rare"],
      "attunement": "требуется настройка заклинателем",
      "text": "Держа эту палочку в руке, вы получаете бонус к броскам атаки заклинаний, определяемый редкостью волшебной палочки. Кроме того, вы игнорируете укрытие на половину, когда совершаете атаки заклинаниями.",
-     "build": {"slot": "held", "requires": {"casts_spell": true}},
+     "build": {"slot": "held", "requires": {"casts_spell": true}, "cover_ignore": {"from": ["spell_attack"], "cover": ["half"]}},
      "source": "DMG",
      "tags": [
       "магический предмет",
@@ -2141,7 +2141,7 @@
      "rarity": ["uncommon"],
      "attunement": "требуется настройка заклинателем",
      "text": "Разновидность «Волшебной палочки боевого мага, +1, +2 или +3» (+1): бонус к броскам атаки заклинаниями — +1, пока палочка в руке; атаками заклинаниями вы игнорируете укрытие на половину.",
-     "build": {"slot": "held", "spell_bonus": {"attack": 1}, "requires": {"casts_spell": true}},
+     "build": {"slot": "held", "spell_bonus": {"attack": 1}, "requires": {"casts_spell": true}, "cover_ignore": {"from": ["spell_attack"], "cover": ["half"]}},
      "source": "DMG",
      "tags": [
       "магический предмет",
@@ -2158,7 +2158,7 @@
      "rarity": ["rare"],
      "attunement": "требуется настройка заклинателем",
      "text": "Разновидность «Волшебной палочки боевого мага, +1, +2 или +3» (+2): бонус к броскам атаки заклинаниями — +2, пока палочка в руке; атаками заклинаниями вы игнорируете укрытие на половину.",
-     "build": {"slot": "held", "spell_bonus": {"attack": 2}, "requires": {"casts_spell": true}},
+     "build": {"slot": "held", "spell_bonus": {"attack": 2}, "requires": {"casts_spell": true}, "cover_ignore": {"from": ["spell_attack"], "cover": ["half"]}},
      "source": "DMG",
      "tags": [
       "магический предмет",
@@ -2175,7 +2175,7 @@
      "rarity": ["very_rare"],
      "attunement": "требуется настройка заклинателем",
      "text": "Разновидность «Волшебной палочки боевого мага, +1, +2 или +3» (+3): бонус к броскам атаки заклинаниями — +3, пока палочка в руке; атаками заклинаниями вы игнорируете укрытие на половину.",
-     "build": {"slot": "held", "spell_bonus": {"attack": 3}, "requires": {"casts_spell": true}},
+     "build": {"slot": "held", "spell_bonus": {"attack": 3}, "requires": {"casts_spell": true}, "cover_ignore": {"from": ["spell_attack"], "cover": ["half"]}},
      "source": "DMG",
      "tags": [
       "магический предмет",

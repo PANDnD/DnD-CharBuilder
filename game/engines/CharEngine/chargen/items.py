@@ -61,6 +61,8 @@ GEAR_BUILD_READ = {
                  'скорость — окно «Скорости», sheet._provisos)',
         'weapon_bonus': 'items._magic_items_in_play (прибавки строки атаки)',
         'spell_bonus': 'items._magic_items_in_play (числа листа заклинаний)',
+        'cover_ignore': 'items._magic_items_in_play (поле листа coverIgnore и строки окна — sheet_hints; бой — '
+                        'engine/dmlib/commands/coverignore.py)',
         'own_use': 'spending.own_use (отметка: своё применение вещи заряда не тратит)',
         'spells': 'slots.item_spell_build (вещь — источник заклинаний, items._item_spell_sources: способ `item` карточки, '
                   'sheet_spells; строки ресурсов заклинаний по копиям — items._item_part_resources; бой — '
@@ -297,6 +299,9 @@ class MagicItems:
             # подписано число «Заклинательства»
             if b.get('spell_bonus'):
                 self.spell_bonuses.append((v['name'].split(' — ')[0], b['spell_bonus']))
+            # укрытие, которое атаки игнорируют («Волшебная палочка боевого мага»), — тем же названием вещи
+            if b.get('cover_ignore'):
+                self._grant('cover_ignore', rid, (v['name'].split(' — ')[0], b['cover_ignore']))
             if b.get('hp_plus'):
                 self._grant('hp_plus', rid, b['hp_plus'])
 

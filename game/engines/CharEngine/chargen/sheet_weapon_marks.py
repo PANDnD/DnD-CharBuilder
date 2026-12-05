@@ -2,7 +2,8 @@
 """
 Лист героя, строки атаки: пометки к строке оружия — пометки героя по строке (`_own_row_marks`: переброс промаха,
 ▲▼ по характеристике или своей строке, переброс урона по режиму) и «от чего» атаки (`_weapon_attack_mark`), броски строки
-(`_weapon_rolls`: помеха «Тяжёлого»), props после режимов (`_weapon_marks`: описание оружия, «Магическое» —
+(`_weapon_rolls`: помеха «Тяжёлого»), props после режимов (`_weapon_marks`: описание оружия, укрытие, которое
+атаки игнорируют, — `_cover_ignore_words` листа, «Магическое» —
 `_magical`, заклинания, меняющие оружие, — `_weapon_spells`, `_spell_mark`, оружие умения, фокусировка,
 крит — `_crit_threshold`, владение). Эти методы зовут через `self` строки оружия (`Attacks._weapons`, `_weapon_row`),
 строки заговоров-клинков (`sheet_cantrips`) и лист (`sheet.Sheet`: заклинания, меняющие оружие).
@@ -24,6 +25,9 @@ from .spellprops import ATTACK_PROPS, prop_row
 # природное оружие — атака оружием, но не оружием-предметом. Решение — `WeaponMarks._weapon_attack_mark`, у боя — `attackwith`.
 ROW_FROM_FACTS = {False: {'weapon_attack': True, 'item_weapon_attack': True},
                   True: {'weapon_attack': True, 'item_weapon_attack': False}}
+# Код вида атаки «дальнобойная атака оружием» (`build.cover_ignore.from`, код движка `source.RANGED_WEAPON`): строка
+# оружия с дальностью называет укрытие, которое такие атаки игнорируют («Меткий стрелок»).
+RANGED_WEAPON_ATTACK = 'ranged_weapon_attack'
 
 
 class WeaponMarks:
@@ -108,7 +112,8 @@ class WeaponMarks:
 
     def _weapon_marks(self, wpn, modifier, pb, describe=True, spells=(), extra_=()):
         """
-        props после режимов: описание оружия — дальность, свойства, вид урона импровизированного
+        props после режимов: описание оружия — дальность (с ней — укрытие, которое дальнобойные атаки оружием
+        игнорируют: `_cover_ignore_words`), свойства, вид урона импровизированного
         (`описание=False` — без него: строка заговора-клинка), пометка строки умения,
         «Магическое», заклинания, меняющие это оружие (`_spell_mark`: с атакой и уроном —
         отсюда `modifier`, `pb`; у строки клинка — с его костями `extra_`), оружие умения,
@@ -117,6 +122,9 @@ class WeaponMarks:
         props = []
         if describe and wpn.w.get('range'):
             props.append(prop_row('range', weapon_range(self.refs, wpn.w['range']), ATTACK_PROPS))
+            # укрытие, которое дальнобойные атаки оружием игнорируют («Меткий стрелок»), — у оружия с дальностью
+            # (дальнобойное и метательное), с видом атаки в скобках: метательным бьют и в рукопашную
+            props += [{'k': 'Укрытие', 'v': x} for x in self._cover_ignore_words(RANGED_WEAPON_ATTACK, shown=False)]
         if describe and wpn.properties:
             props.append(prop_row('properties', ', '.join(p.lower() for p in wpn.properties), ATTACK_PROPS))
         if describe and wpn.improvised:

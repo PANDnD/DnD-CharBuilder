@@ -1,0 +1,39 @@
+# Конструктор на сайте на Synology: Caddy перед сервером сайта (127.0.0.1:8000), запускает `charbuilder.sh` рядом.
+# Порты 80 и 443 NAS занимает nginx DSM и отдаёт на них свой вход по любому имени и по IP, поэтому Caddy слушает 8080
+# и 8443, а роутер пробрасывает внешние 80 → 8080 и 443 → 8443: снаружи виден только конструктор. Сертификат Let's
+# Encrypt Caddy получает и продлевает сам (проверка — через внешние порты 443 или 80). Имя сайта — `CHAR_DOMAIN`, папка
+# сертификатов и журнала (запись для пользователя службы) — `CHAR_DATA`, обе в /volume1/charbuilder/env.
+# Таймауты — как в `deploy/Caddyfile` для VPS.
+{
+	http_port 8080
+	https_port 8443
+	servers {
+		# без HTTP/3: Caddy объявил бы его на 8443, а снаружи это 443 и только TCP
+		protocols h1 h2
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 60s
+			idle 2m
+		}
+	}
+}
+
+# редирект на https сам: автоматический Caddy вёл бы на внутренний порт 8443
+http://{$CHAR_DOMAIN} {
+	redir https://{host}{uri} permanent
+}
+
+{$CHAR_DOMAIN} {
+	# предела тела здесь нет: его держит сервер сайта (`BODY_LIMIT`), см. `deploy/Caddyfile`
+	encode zstd gzip
+	header -Server
+	reverse_proxy 127.0.0.1:8000
+	# журнал запросов (без тел)
+	log {
+		output file {$CHAR_DATA}/access.log {
+			roll_size 5MiB
+			roll_keep 2
+		}
+	}
+}

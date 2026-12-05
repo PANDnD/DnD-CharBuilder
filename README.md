@@ -45,8 +45,8 @@ Python 3.14 (если подходящего нет) и библиотеки с�
 **Linux без окон.** Python, которого ставит uv, на Linux рисует окна только базовыми шрифтами X, и на многих системах
 в них нет русских букв (помогает пакет `xfonts-base`). Тогда окон нет: установка задаёт те же вопросы в терминале
 (папка, ярлыки, запуск), ярлык конструктора сразу запускает сервер и открывает страницу в браузере (причина — в
-`launcher.log`), а сервер работает, пока его не остановить: кнопка **«Выключить»** в шапке страницы (справа от
-«Показать лист»), `.venv/bin/python start.py --stop` в папке `game/engines/CharEngine` установки или перезагрузка. Обновление — скачать новый архив, распаковать и `sh install_Linux.sh`
+`launcher.log`), а сервер работает, пока его не остановить: значок **«Выключить»** в правом верхнем углу страницы
+(рядом с «день/ночь»), `.venv/bin/python start.py --stop` в папке `game/engines/CharEngine` установки или перезагрузка. Обновление — скачать новый архив, распаковать и `sh install_Linux.sh`
 в нём (найдёт установку и обновит её); удаление — `sh install/uninstall_Linux.sh` в папке установки. На macOS окна есть всегда.
 
 ## Запуск
@@ -190,6 +190,50 @@ Caddy сам получит и будет продлевать сертифик�
 Воркеров по умолчанию два, одновременных запросов — до 64 на воркер; другое — в `/etc/default/charbuilder`
 (`CHAR_WORKERS=4`, `CHAR_CONCURRENCY=128`), затем `sudo systemctl restart charbuilder`. Журналы:
 `sudo journalctl -u charbuilder` (ошибки сервера) и `sudo journalctl -u caddy` (запросы, без их содержимого).
+
+## Сайт на Synology NAS
+
+Для DSM 7 без Docker (DS220j и другие модели без Container Manager; процессор x86-64 или ARM64). Тот же сервер сайта и
+Caddy, но без systemd, apt и sudo: всё лежит в общих папках, запускает задача DSM. Порты 80 и 443 NAS занимает
+nginx DSM и отвечает на них своим входом по любому имени, поэтому Caddy слушает 8080 и 8443, а роутер пробрасывает
+на них внешние 80 и 443: снаружи виден только конструктор. Нужны белый IP (динамический — через DDNS) и домен.
+Файлы — в `game/engines/CharEngine/deploy/synology`.
+
+1. **DSM**, «Панель управления»: включить SSH («Терминал и SNMP»; Telnet выключить) и домашние папки пользователей.
+   Пользователь `charbuilder` — только группа `users`, без приложений и без доступа к папкам. Общие папки (скрытые):
+   `charbuilder` — `charbuilder` только чтение, и `charbuilder-data` — `charbuilder` чтение и запись (сертификаты и
+   журнал Caddy).
+2. **По SSH** от администратора (`ARCH` — `arm64` или `amd64`, `uname -m`: `aarch64` или `x86_64`):
+
+        umask 022
+        R=/volume1/charbuilder ARCH=arm64 V=2.11.9
+        mkdir -p $R/bin && curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=$R/bin UV_NO_MODIFY_PATH=1 sh
+        export PATH=$R/bin:$PATH UV_PYTHON_INSTALL_DIR=$R/python UV_CACHE_DIR=$R/cache UV_PYTHON_PREFERENCE=only-managed
+        mkdir $R/app && curl -LsSf https://github.com/PANDnD/DnD-CharBuilder/archive/refs/heads/main.tar.gz |
+            tar -xz -C $R/app --strip-components=1
+        (cd $R/app/game/engines/CharEngine && uv sync --frozen --no-dev)
+        cd /tmp && curl -LsSfO https://github.com/caddyserver/caddy/releases/download/v$V/caddy_${V}_linux_$ARCH.tar.gz
+        curl -LsSf https://github.com/caddyserver/caddy/releases/download/v$V/caddy_${V}_checksums.txt |
+            grep " caddy_${V}_linux_$ARCH.tar.gz$" | sha512sum -c - && tar -xzf caddy_${V}_linux_$ARCH.tar.gz -C $R/bin caddy
+        printf 'CHAR_DOMAIN=\nCHAR_DATA=/volume1/charbuilder-data\nCHAR_WORKERS=1\nCHAR_CONCURRENCY=16\n' >$R/env
+
+3. **Задачи DSM** («Планировщик задач → Создать → Задача по событию → Пользовательский сценарий», пользователь
+   `charbuilder`): `charbuilder` — событие «Загрузка», команда
+   `sh /volume1/charbuilder/app/game/engines/CharEngine/deploy/synology/charbuilder.sh`; `charbuilder-restart` —
+   выключена (запуск кнопкой «Выполнить»), та же команда с ` restart`. «Выполнить» у первой — сервер на
+   `127.0.0.1:8000` (`curl http://127.0.0.1:8000/api/ping` — `ok`).
+4. **Домен и роутер**: запись имени сайта — на домашний адрес (A, при динамическом IP — CNAME на имя DDNS);
+   на роутере TCP 80 → NAS:8080 и 443 → NAS:8443. Порты DSM (5000, 5001) и SSH наружу не открывать.
+5. **Caddy**: в `/volume1/charbuilder/env` вписать `CHAR_DOMAIN=<имя сайта>`, у задачи `charbuilder` — «Выполнить».
+   Caddy сам получит сертификат (`/tmp/charbuilder.log` — «certificate obtained successfully»).
+
+Обновление — от администратора по SSH, из дома:
+
+    sh /volume1/charbuilder/app/game/engines/CharEngine/deploy/synology/update.sh
+
+Скрипт ставит последний выпуск с GitHub (тот же — только с `--force`), прежний остаётся в `app.old`; сторож
+`charbuilder.sh` замечает новый выпуск за 30 с и перезапускает сервер и Caddy. Изменился сам `charbuilder.sh` —
+перезагрузить NAS. Журнал сервера и Caddy — `/tmp/charbuilder.log`, запросов — `charbuilder-data/access.log`.
 
 ## Лицензия
 

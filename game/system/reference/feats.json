@@ -595,7 +595,7 @@
      "prereq": "Способность накладывать хотя бы одно заклинание",
      "text": "Вы узнали технику, улучшающую атаку некоторыми видами заклинаний, и получаете следующие преимущества:\n• Если вы накладываете заклинание, требующее совершения броска атаки, дистанция заклинания удваивается.\n• Ваши дальнобойные атаки заклинаниями игнорируют укрытие наполовину и укрытие на три четверти.\n• Вы узнаёте один заговор, требующий броска атаки. Выберите заговор из списка заклинаний барда, волшебника, друида, жреца, колдуна или чародея. Базовая характеристика для этого заговора зависит от выбранного класса: Харизма для барда, колдуна и чародея; Интеллект для волшебника; Мудрость для друида и жреца.",
      "category": "Черты",
-     "build": {"requires": {"casts_spell": true}, "spells": {"ability_from": "choices/0"}, "spell_range": {"attack": true, "factor": 2}, "choices": [{"title": "Класс", "pick": 1, "spell_class": ["Бард", "Волшебник", "Друид", "Жрец", "Колдун", "Чародей"], "attack": true, "spell_levels": ["cantrip"]}, {"title": "Заговор с броском атаки", "pick": 1, "spell_list_from": "choices/0", "spell_levels": ["cantrip"], "attack": true}]},
+     "build": {"requires": {"casts_spell": true}, "spells": {"ability_from": "choices/0"}, "spell_range": {"attack": true, "factor": 2}, "cover_ignore": {"from": ["spell_attack", "ranged_attack"], "cover": ["half", "three_quarters"]}, "choices": [{"title": "Класс", "pick": 1, "spell_class": ["Бард", "Волшебник", "Друид", "Жрец", "Колдун", "Чародей"], "attack": true, "spell_levels": ["cantrip"]}, {"title": "Заговор с броском атаки", "pick": 1, "spell_list_from": "choices/0", "spell_levels": ["cantrip"], "attack": true}]},
      "source": "PHB",
      "tags": [
       "черта",
@@ -614,7 +614,7 @@
       "бой"
      ],
      "mech": {"cost": {"type": "on_attack"}, "rolls": [{"roll": "attack", "whose": "self", "effect": "bonus", "value": -5, "if": {"text": "по выбору, перед дальнобойной атакой оружием, которым владеете"}}]},
-     "build": {"marks": [{"of": "Меткий стрелок", "marks": ["по выбору −5 к атаке: при попадании +10 урона"]}]}
+     "build": {"marks": [{"of": "Меткий стрелок", "marks": ["по выбору −5 к атаке: при попадании +10 урона"]}], "cover_ignore": {"from": ["ranged_weapon_attack"], "cover": ["half", "three_quarters"]}}
     },
     "Налётчик": {
      "mech": {"cost": {"type": "bonus"}},

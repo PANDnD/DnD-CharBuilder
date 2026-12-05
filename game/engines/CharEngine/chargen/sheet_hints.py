@@ -5,7 +5,9 @@
 что действует всегда и без условия: что включается на время, в числа не входит.
 
 Окна: «СЛ спасброска» и «Атака заклинанием» «Заклинательства», строка заклинаний особенности и строки
-заговоров-атак — бонусы вещей к заклинаниям (`build.spell_bonus`, `_from_items`); строка оружия и заговора-клинка —
+заговоров-атак — бонусы вещей к заклинаниям (`build.spell_bonus`, `_from_items`), у атаки — и укрытие, которое атаки
+заклинанием игнорируют (`build.cover_ignore`, `_cover_ignore_lines`; поле листа для боя — `coverIgnore`,
+`_cover_ignore_rows`); строка оружия и заговора-клинка —
 бонус магического оружия (`magic_weapon.bonus`) и прибавки вещей и умений (`build.weapon_bonus`: «Наручи стрельбы из
 лука», «Дуэлянт»); «Инициатива» — `build.initiative` («Бдительный»); пассивные — `build.passive` («Внимательный»);
 к проверкам — половина мастерства без владения (`half_proficiency`) и бонусы ко всем проверкам (`build.check_bonus`);
@@ -18,6 +20,10 @@ from .refs import costs
 from .refcosts import cost_words
 from .sheet_attacks import ONE_HAND, mode_kinds, proficiency_bonus
 from .sheet_html import name_html
+
+# Код вида атаки «атака заклинанием» (`build.cover_ignore.from`, код движка `source.SPELL_ATTACK`): окно числа
+# «Атака заклинанием» называет укрытие, которое такие атаки игнорируют.
+SPELL_ATTACK = 'spell_attack'
 
 # Правило пассивных проверок (PHB, гл. 7): основа — `build.passive_base` этой записи.
 PASSIVE_RULE = 'skill.passive'
@@ -34,25 +40,66 @@ class NumberWindows:
         """
         Поле окна числа заклинаний: {'hint': [основа, строка на вещь]} — когда в числе `num` бонусы вещей к
         заклинаниям класса `class_` (`field`: `attack` или `dc_bonus`); `display` — как писать основу (СЛ — числом,
-        атаку — со знаком). Без вещей — пусто.
+        атаку — со знаком). У атаки — и укрытие, которое атаки заклинанием игнорируют (`_cover_ignore_lines`). Без
+        вещей и укрытия — пусто.
         """
         items = self._from_items(field, class_)
-        if not items:
+        cover = self._cover_ignore_lines(SPELL_ATTACK) if field == 'attack' else []
+        if not (items or cover):
             return {}
-        return {'hint': ['основа %s' % display(num - sum(n for n, _name in items))]
-                + [contribution(n, name) for n, name in items]}
+        return {'hint': (['основа %s' % display(num - sum(n for n, _name in items))] if items else [])
+                + [contribution(n, name) for n, name in items] + cover}
 
     def _spell_row_window(self, dc, attack, class_):
         """
         Поле окна строки заклинаний особенности («Дьявольское наследие (тифлинг) — ХАР +0, СЛ 11, атака +5»): основа
-        обоих чисел и строка на вещь — «+2 к атаке — Указка»; без бонусов вещей — пусто.
+        обоих чисел и строка на вещь — «+2 к атаке — Указка»; укрытие, которое атаки заклинанием игнорируют
+        (`_cover_ignore_lines`); без бонусов вещей и укрытия — пусто.
         """
         dc_bonuses, attack_bonus = self._from_items('dc_bonus', class_), self._from_items('attack', class_)
-        if not (dc_bonuses or attack_bonus):
+        cover = self._cover_ignore_lines(SPELL_ATTACK)
+        if not (dc_bonuses or attack_bonus or cover):
             return {}
-        base_text = 'основа — СЛ %d, атака %s' % (dc - sum(n for n, _i in dc_bonuses), signed(attack - sum(n for n, _i in attack_bonus)))
-        return {'hint': [base_text] + [contribution(n, name, 'к СЛ') for n, name in dc_bonuses]
-                + [contribution(n, name, 'к атаке') for n, name in attack_bonus]}
+        base_text = ['основа — СЛ %d, атака %s' % (dc - sum(n for n, _i in dc_bonuses), signed(attack - sum(n for n, _i in attack_bonus)))] \
+            if dc_bonuses or attack_bonus else []
+        return {'hint': base_text + [contribution(n, name, 'к СЛ') for n, name in dc_bonuses]
+                + [contribution(n, name, 'к атаке') for n, name in attack_bonus] + cover}
+
+    def _cover_ignore_rows(self):
+        """
+        Поле листа `coverIgnore` — укрытие, которое атаки героя игнорируют (`build.cover_ignore` умений, черт и
+        действующих вещей, `granted`), для боя (`engine/dmlib/commands/coverignore.py`): [{`of` — откуда (имя вещи в
+        листе, название записи), `from` — вид атаки (все коды), `cover` — id степеней `cover.rules`}] по порядку, без
+        повторов (две копии одной вещи — одна строка).
+        """
+        out = []
+        for name, rule in self._granted('cover_ignore'):
+            row = {'of': name, 'from': list(rule['from']), 'cover': list(rule['cover'])}
+            if row not in out:
+                out.append(row)
+        return out
+
+    def _cover_ignore_words(self, kind, shown=True):
+        """
+        Укрытие, которое атаки вида `kind` (код `from`: `spell_attack`, `ranged_weapon_attack`) игнорируют, словами —
+        [«половинное не мешает — Указка»]: степени — подписями формы `build.cover_ignore`, прочие коды вида — в скобках
+        («половинное и три четверти не мешают (дальнобойная атака) — Меткие заклинания»); `shown` — сам `kind` место уже
+        называет (окно «Атаки заклинанием»), иначе и он в скобках.
+        """
+        out = []
+        for row in self._cover_ignore_rows():
+            if kind not in row['from']:
+                continue
+            cover = ' и '.join(self.refs.label('cover_ignore', ['cover'], x) for x in row['cover'])
+            more = [self.refs.label('cover_ignore', ['from'], x) for x in row['from'] if x != kind or not shown]
+            out.append('%s не %s%s — %s' % (cover, 'мешает' if len(row['cover']) == 1 else 'мешают',
+                                             ' (%s)' % ', '.join(more) if more else '', name_html(row['of'])))
+        return out
+
+    def _cover_ignore_lines(self, kind):
+        """Строки окна об укрытии, которое атаки вида `kind` игнорируют (`_cover_ignore_words`): «укрытие половинное не
+        мешает — Указка»."""
+        return ['укрытие ' + x for x in self._cover_ignore_words(kind)]
 
     def _all_window(self, bonus_rows):
         """Строки окна бонусов ко всем проверкам или спасброскам ([(число, название)]): «+1 ко всем — Камень удачи»;
