@@ -221,6 +221,7 @@
  "passive": {
   "k": "Пассивная внимательность",
   "v": "10",
+  "id": "skill.perception",
   "ability": "wis"
  },
  "abilitiesNote": "",

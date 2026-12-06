@@ -10,7 +10,7 @@ from .common import signed
 from .ifform import unchecked
 from .refs import SIZES, RefError
 from .sheet_html import name_html, to_html
-from .slots import record_text, worn_marked
+from .slots import held_hands, record_text, worn_marked
 
 
 # Правило КД без доспехов (PHB, гл. 1; пометка записи `code`): `build.ac` — основа и характеристики (10 + ЛОВ), обе
@@ -28,6 +28,11 @@ STEALTH = 'skill.stealth'
 # Правило «доспех без владения» (PHB, гл. 5): ▼ бросков Силы и Ловкости — его `mech.rolls`; действует на героя, пока
 # надет доспех или щит без владения (`_ac`: `self.worn_state['unproficient']`, `_worn_rules`).
 UNPROFICIENT = 'armor.unproficient'
+# Части КД листа у плитки `ac` (`_ac`), по ним бой считает базовый КД по формуле эффекта (`mech.ac_base`: «Доспехи
+# мага» — 13 + Ловкость, `dmlib.armorclass.armor_class`): `variant_ac` — КД выбранного варианта (без доспехов, «Защита
+# без доспехов», доспех) без щита и прибавок; `wearing` — категория надетого доспеха, как условие `if.wearing`
+# (`worn_state`); без доспеха ключа нет. Правка числа плитки рукой (`dm char stat`) снимает их, как окно `hint`.
+AC_PARTS = ('variant_ac', 'wearing')
 # О вещи, которой нет (`_ac_options`: о вещах): строк окна нет, штрафа скорости нет, помехи Скрытности нет, владеть нечем.
 NOTHING = ([], 0, False, True)
 
@@ -37,7 +42,7 @@ def ac_conditional(ac):
     Прибавка КД `ac` (`build.ac` с `bonus`), чьё условие сборка не решает: признаки сверх `WORN_CHECKED`
     («Стойкая магия» — пока концентрируется) → они {признак: значение}; прибавки нет или условие сборки — None. Одно
     правило «прибавка не в КД листа»: лист пишет её строкой окна КД (`_ac`), бой прибавляет, решив условие
-    (`dmlib.sheetfight.ac_rules`, `dmlib.modifiers.armor_class`).
+    (`dmlib.sheetfight.ac_rules`, `dmlib.armorclass.armor_class`).
     """
     return unchecked(ac.get('if'), WORN_CHECKED) if 'bonus' in ac else None
 
@@ -152,7 +157,7 @@ class Gear:
 
     def _ac(self, modifier, val):
         """
-        (КД, [строки окна у плитки КД], штраф скорости). С отметками листа (`worn`) — по
+        (КД, [строки окна у плитки КД], штраф скорости, части КД `AC_PARTS` для плитки). С отметками листа (`worn`) — по
         надетому: надетый доспех, а без него лучший из вариантов без доспехов, и надетый щит,
         где он к варианту идёт (монах со щитом теряет «Защиту без доспехов»). Без отметок
         (новый герой, старый лист) — лучший из всего, что есть и чем владеет: щит — лучший, при
@@ -229,7 +234,8 @@ class Gear:
         others = sorted((variant_total(x) for x in options if x is not chosen), key=lambda x: -x[0])
         if others:
             window.append('Другие варианты: %s.' % '; '.join('%s — %d' % (chunk, n) for n, chunk in others))
-        return armor_class, window, penalty
+        parts = {'variant_ac': chosen[0], **({'wearing': self.worn_state['armor']} if self.worn_state['armor'] else {})}
+        return armor_class, window, penalty, parts
 
     def _worn_rules(self):
         """
@@ -263,19 +269,23 @@ class Gear:
     def _held_items(self):
         """
         Что у героя в руках (по выбору щита в `_ac`: зовётся после него): [вещи места `held` с
-        отметкой «в руках»] — руки размечены; [] — руки пусты: вещей места `held` в снаряжении
-        нет и щит не надет (на листе пустые руки не отмечаются — допущение: держать нечего).
-        Читатели: вторая рука и «Дуэлянт» (оружие в руках), +1 КД черты (`two_melee`), второй
-        «Психический клинок» (в руках ничего и нет щита), голые руки 1к8 (в руках нет оружия и
-        щита — палочка не мешает), монах (немонашеское оружие в руках);
-        None — не размечены (новый герой, лист до отметок у оружия: там `worn: false` на всём) —
-        строки атаки по-старому, пометками.
+        отметкой «в руках»]; [] — руки пусты. Отметки — истина (разбор Ep6, Р6-6): оружие без отметки
+        не в руках, и у нового героя тоже (оружие в руки он не берёт — выбор игрока). Щит — не здесь:
+        `worn_state['shield']`. Читатели: вторая рука и «Дуэлянт» (оружие в руках), +1 КД черты
+        (`two_melee`), голые руки 1к8 (в руках
+        нет оружия и щита — палочка не мешает), монах (немонашеское оружие в руках).
         """
-        for_hands = [v for v in self.combat_items if self._place_of(v) == 'held']
-        on_hand = [v for v in for_hands if v.get('worn')]
-        if on_hand:
-            return on_hand
-        return [] if not for_hands and not self.worn_state['shield'] else None
+        return [v for v in self.combat_items if self._place_of(v) == 'held' and v.get('worn')]
+
+    def _busy_hands(self):
+        """
+        Сколько рук занято (зовётся после `_ac`): сумма `slots.held_hands` по вещам листа — оружие в руках по своим
+        рукам (двуручное — две), щит — одна; щит, который сборка выбрала листу без отметок, — тоже одна. Читатели:
+        оружие умения в свободной руке («Психический клинок», `build.attack_row.free_hand`) — строка и её бонусный режим.
+        """
+        rows = [v.get('sheet_row') or {'name': v['id'], 'ref': {'id': v['id'], 'of': v.get('of')}, 'worn': v.get('worn')}
+                for v in self.combat_items]
+        return max(sum(n for _name, n in held_hands(self.refs, rows)), int(bool(self.worn_state['shield'])))
 
     def _carry(self, val):
         """
@@ -309,7 +319,7 @@ class Gear:
         `worn_state` — другой вариант того же вида): признак, все значения которого сборка проверяет
         (`WORN_CHECKED`, как в `ifform.unchecked`), выполнен хотя бы одним значением («или»); прочие
         признаки условие не гасят. `wearing`: `none` — ни доспеха, ни щита; `not_heavy` — не
-        тяжёлый доспех; `heavy` — тяжёлый (`armor_kind` группы); `wields: two_melee` — в размеченных руках два рукопашных
+        тяжёлый доспех; `heavy` — тяжёлый (`armor_kind` группы); `wields: two_melee` — в руках два рукопашных
         оружия (что в руках — `_held_items`, во всех вариантах доспеха одно). Без условия — всегда.
         """
         worn_state = worn_state or self.worn_state
@@ -322,7 +332,7 @@ class Gear:
 
     def _build_feature_met(self, key, value, worn_state):
         """Значение `value` признака `key` условия сборки (`WORN_CHECKED`) — по надетому `worn_state`
-        и оружию в размеченных руках (`_worn_met`)."""
+        и оружию в руках (`_worn_met`)."""
         if key == 'wields':
             weapon = self._held_weapons()
             return len(weapon) == 2 and all(self._is_melee(v) for v in weapon)

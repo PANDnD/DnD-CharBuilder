@@ -224,19 +224,24 @@ def item_spell_build(refs, rid):
 
 
 def place_of(refs, x):
+    """Место на теле вещи листа или None — не носится: поле `slot` вещи (`gear_field`)."""
+    return gear_field(refs, x, 'slot')
+
+
+def gear_field(refs, x, field):
     """
-    Место на теле вещи листа или None — не носится: `slot` её записи; у магической вещи на
-    основе (`item_base`: «Доспех, +1» на латах, «Эльфийская кольчуга» — кольчужная
-    рубаха) — основы; у доспеха из справочника снаряжения — его
-    категории («Средний доспех»).
+    Поле `build` `field` вещи листа `x` или None: её записи; у магической вещи на основе (`item_base`: «Доспех, +1» на
+    латах, «Эльфийская кольчуга» — кольчужная рубаха) — основы; у доспеха из справочника снаряжения — его категории
+    («Средний доспех»). Место на теле (`slot`, `place_of`), время надевания и снятия доспеха (`donning`, `doffing` —
+    `dm char item`).
     """
     rid, _n = sheet_item(x)
     for r in (rid, item_base(refs, rid, (x.get('ref') or {}).get('of'))):
         if not r or r not in refs.records:
             continue
-        item_place = refs.build(r).get('slot') or refs.build(refs.records[r].get('category') or '').get('slot')
-        if item_place:
-            return item_place
+        value = refs.build(r).get(field) or refs.build(refs.records[r].get('category') or '').get(field)
+        if value:
+            return value
     return None
 
 

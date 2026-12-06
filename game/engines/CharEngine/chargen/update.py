@@ -325,7 +325,8 @@ def _tab_titles(meta, new_meta):
     return changes
 
 
-# Поля, которых нет в листах, собранных до 25.11.2026: (путь к строкам листа через списки, поле, что это словами).
+# Поля, которых нет в листах старой формы (до 25.11.2026; «что это» у подписей — до 06.12.2026): (путь к строкам листа
+# через списки, поле, что это словами).
 NEW_FIELDS = (
     (('sheet', 'stats'), 'feet', 'скорость в футах'),
     (('sheet', 'resources'), 'restoreAmount', 'сколько возвращает отдых'),
@@ -333,7 +334,8 @@ NEW_FIELDS = (
     (('spells', 'prepare'), 'spellbook', 'книга заклинаний'),
     (('spells', 'levels', 'spells'), 'conc_time', 'срок концентрации'),
     (('spells', 'levels', 'spells'), 'fast', 'заклинания бонусным действием и реакцией'),
-    (('traits', 'sections', 'items'), 'id', 'строки «Черт и биографии»'))
+    (('traits', 'sections', 'items'), 'id', 'строки «Черт и биографии»'),
+    (('sheet', 'abilities'), 'about', 'подсказки «что это» у подписей'))
 
 
 def _rows(sheet, path):
@@ -372,6 +374,9 @@ def _diff_hp(s, o, n, from_items):
         current += gain
     s['hp'] = {'max': n['hp']['max'], 'temp': o['hp'].get('temp', 0),
                'current': _clamp(current, 0, n['hp']['max']) + excess}
+    # «что это» у подписи «Хиты» — из рецепта, как максимум
+    if n['hp'].get('about'):
+        s['hp']['about'] = n['hp']['about']
     if gain:
         changes.append('хиты: максимум %d → %d, текущие %d → %d'
                    % (o['hp'].get('max', 0), n['hp']['max'], o['hp'].get('current', 0), s['hp']['current']))

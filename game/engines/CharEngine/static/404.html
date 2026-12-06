@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- Страница «нет такой страницы» конструктора: сервер отдаёт её браузеру только на адрес файла и неизвестный
+     /api/… и /assets/… (server/pages.py); адрес, похожий на страницу, открывает сам конструктор. Цвета — схемы
+     «Сине-зелёная» (по умолчанию). -->
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <title>Такой страницы нет — Конструктор персонажа</title>
+    <style>
+      :root { color-scheme: dark; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+        background: #0f1417; color: #e2ecf0; font-family: 'Segoe UI', system-ui, sans-serif;
+      }
+      main {
+        max-width: 420px; padding: 28px 32px; border: 1px solid #33505f; border-radius: 10px;
+        background: #17202a; text-align: center;
+      }
+      .code { color: #c9a35a; font-size: 14px; letter-spacing: 0.1em; }
+      h1 { margin: 6px 0 10px; font-size: 22px; font-weight: 600; }
+      p { margin: 0 0 22px; color: #9db3bd; line-height: 1.45; }
+      a {
+        display: inline-block; padding: 10px 20px; border-radius: 6px;
+        background: #477d8f; color: #fff; text-decoration: none; font-weight: 600;
+      }
+      a:hover, a:focus-visible { background: #6fb7c9; color: #0f1417; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="code">404</div>
+      <h1>Такой страницы нет</h1>
+      <p>По этому адресу ничего нет. Конструктор персонажа открывается по главному адресу.</p>
+      <a href="/">Открыть конструктор</a>
+    </main>
+  </body>
+</html>

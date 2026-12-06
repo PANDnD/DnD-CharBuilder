@@ -3106,7 +3106,7 @@
      "rarity": ["very_rare"],
      "attunement": "требуется настройка дварфом",
      "text": "Вы получаете бонус +3 к броскам атаки и урона, совершённым этим магическим оружием. Оно обладает свойством «метательное» с нормальной дистанцией 20 футов и максимальной дистанцией 60 футов. Если вы попадёте дальнобойной атакой этим оружием, оно причиняет дополнительный урон 1к8 или, если цель — великан, то 2к8. Сразу же после атаки оружие возвращается в вашу руку.",
-     "build": {"base_item": "Боевой молот", "magic_weapon": {"bonus": 3, "properties": ["Метательное"], "range": {"normal": 20, "long": 60}, "extra": [{"dice": "1к8", "type": "weapon", "mode": "thrown"}], "on_hit": [{"dice": "1к8", "type": "weapon", "if": {"target_type": ["giant"]}, "mode": "thrown"}]}, "requires": {"race": ["Дварф"]}},
+     "build": {"base_item": "Боевой молот", "magic_weapon": {"bonus": 3, "properties": ["Метательное"], "returns": true, "range": {"normal": 20, "long": 60}, "extra": [{"dice": "1к8", "type": "weapon", "mode": "thrown"}], "on_hit": [{"dice": "1к8", "type": "weapon", "if": {"target_type": ["giant"]}, "mode": "thrown"}]}, "requires": {"race": ["Дварф"]}},
      "source": "DMG",
      "tags": [
       "магический предмет",

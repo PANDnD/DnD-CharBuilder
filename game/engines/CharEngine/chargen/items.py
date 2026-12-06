@@ -41,7 +41,8 @@ GEAR_BUILD_READ = {
         'base_item': 'slots.item_base (основа вещи листа)',
         'base_armors': 'itemref (основа вещи: dm char item --of)',
         'magic_weapon': 'sheet_attacks, sheet_unarmed, gearrow.weapon_magic (правка строки атаки; кости при попадании — '
-                        'пункт `on_attack` sheet_on_hit, их цена — «Кто тратит» и бой через spending.hit_prices)',
+                        'пункт `on_attack` sheet_on_hit, их цена — «Кто тратит» и бой через spending.hit_prices; '
+                        'возврат в руку `returns` — бой, thrown.thrown_off)',
         'ac': 'items._magic_items_in_play (не доспех и не щит), sheet_gear (доспех и щит)',
         'proficient': 'sheet_gear (владение доспехом)',
         'armor_no_drawbacks': 'sheet_gear (без недостатков доспеха)',
@@ -106,6 +107,9 @@ GEAR_BUILD_READ = {
         'hands': 'gearrow (двуручное)',
         'contents': 'slots.kit_contents (набор — вещами в лист; через него — info.item и info.contents, плашки варианта)',
         'slot': 'slots.place_of (место на теле)',
+        'donning': 'slots.gear_field; engine/dmlib/commands/armortime.py (время надевания доспеха: отказ в бою, '
+                   'строка вне боя — `armor_time`)',
+        'doffing': 'slots.gear_field; engine/dmlib/commands/armortime.py (время снятия доспеха — `armor_time`)',
     },
 }
 # Строки раздела, к которым сборка берёт пометки вещи (`build.marks` с `field`, `_magic_items_in_play`): язык, который дала

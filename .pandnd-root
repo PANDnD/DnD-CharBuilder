@@ -6,5 +6,6 @@
   "MapEngine": "game/engines/MapEngine",
   "TableEngine": "game/engines/TableEngine",
   "CharEngine": "game/engines/CharEngine",
-  "CreateStory": "game/engines/CreateStory"
+  "CreateStory": "game/engines/CreateStory",
+  "DMServer": "game/engines/DMServer"
 }

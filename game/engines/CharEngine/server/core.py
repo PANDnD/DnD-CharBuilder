@@ -20,7 +20,6 @@ from pathlib import Path
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse
-from fastapi.staticfiles import StaticFiles
 
 from .paths import ROOT, STOPPABLE  # noqa: E402
 
@@ -40,7 +39,7 @@ from chargen.ownedline import line_marks, marks_by_name, owned_name  # noqa: E40
 from chargen.personality import GENDERS, alignment_table, personality, body  # noqa: E402
 from chargen.update import prepared_from_sheet, unprepared_by_class, with_books  # noqa: E402
 from chargen.levelup import gains as levelup_gains, own_class, raised, review as levelup_review  # noqa: E402
-from chargen.refs import BOOKS, DEFAULT_BOOKS, RefError, install_root, reference_dir, sheet_blank_dir  # noqa: E402
+from chargen.refs import BOOKS, DEFAULT_BOOKS, RefError, install_root, reference_dir, sheet_blank_dir, sheet_terms_file  # noqa: E402
 from chargen.shown import form_values, key_label  # noqa: E402
 from chargen.spellprops import book_view  # noqa: E402
 from chargen.stackcount import old_rows, old_rows_words  # noqa: E402
@@ -48,6 +47,7 @@ from chargen import info  # noqa: E402
 from update import versions  # noqa: E402
 
 from . import inventory  # noqa: E402
+from .pages import Pages  # noqa: E402
 
 STATIC_DIR = ROOT / "static"
 # предел тела запроса: снимок папки героя — рецепт, пять блоков листа и столько же у подпапки «Имя (Класс)», с запасом
@@ -69,8 +69,8 @@ def _ref_error(request, e):
 
 def refs():
     """Справочники и бланк — заново, если какой-то файл поменялся."""
-    stamp = tuple((p.name, p.stat().st_mtime_ns)
-                  for d in (Path(reference_dir()), Path(sheet_blank_dir())) for p in sorted(d.glob("*.json")))
+    files = [p for d in (Path(reference_dir()), Path(sheet_blank_dir())) for p in sorted(d.glob("*.json"))]
+    stamp = tuple((p.name, p.stat().st_mtime_ns) for p in files + [Path(sheet_terms_file())])
     if stamp != _refs["stamp"]:
         _refs.update(stamp=stamp, refs=Refs())
     return _refs["refs"]
@@ -789,4 +789,4 @@ async def no_stale_page(request, call_next):
 
 
 if STATIC_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+    app.mount("/", Pages(directory=STATIC_DIR, html=True), name="static")

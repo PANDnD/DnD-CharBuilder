@@ -415,7 +415,9 @@
        ]
       },
       "slot": "armor",
-      "armor_kind": "light"
+      "armor_kind": "light",
+      "donning": {"amount": 1, "unit": "minute"},
+      "doffing": {"amount": 1, "unit": "minute"}
      },
      "english": "Light Armor"
     },
@@ -435,7 +437,9 @@
        "max": 2
       },
       "slot": "armor",
-      "armor_kind": "medium"
+      "armor_kind": "medium",
+      "donning": {"amount": 5, "unit": "minute"},
+      "doffing": {"amount": 1, "unit": "minute"}
      },
      "english": "Medium Armor"
     },
@@ -453,6 +457,8 @@
       },
       "slot": "armor",
       "armor_kind": "heavy",
+      "donning": {"amount": 10, "unit": "minute"},
+      "doffing": {"amount": 5, "unit": "minute"},
       "heavy_armor_speed": 10
      },
      "english": "Heavy Armor"

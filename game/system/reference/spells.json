@@ -374,7 +374,7 @@
      ]
     },
     "Благословение": {
-     "mech": {"cost": {"type": "action"}, "range": 30, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 3, "up_to": true, "kind": ["creature"], "per_slot": {"count": 1}}},
+     "mech": {"cost": {"type": "action"}, "range": 30, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 3, "up_to": true, "kind": ["creature"], "per_slot": {"count": 1}}, "rolls": [{"roll": "attack", "whose": "self", "effect": "bonus", "dice": "1к4"}, {"roll": "save", "whose": "self", "effect": "bonus", "dice": "1к4"}]},
      "english": "Bless",
      "spell_level": "1",
      "school": "enchantment",
@@ -561,7 +561,7 @@
      ]
     },
     "Быстрый колчан": {
-     "mech": {"cost": {"type": "bonus"}, "range": "touch", "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}},
+     "mech": {"cost": {"type": "bonus"}, "range": "touch", "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "bonus_attacks": {"count": 2}},
      "english": "Swift quiver",
      "spell_level": "5",
      "school": "transmutation",
@@ -9882,7 +9882,7 @@
      ]
     },
     "Порча": {
-     "mech": {"cost": {"type": "action"}, "range": 30, "strike": {"save": ["cha"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 3, "up_to": true, "kind": ["creature"], "per_slot": {"count": 1}}},
+     "mech": {"cost": {"type": "action"}, "range": 30, "strike": {"save": ["cha"]}, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 3, "up_to": true, "kind": ["creature"], "per_slot": {"count": 1}}, "rolls": [{"roll": "attack", "whose": "self", "effect": "bonus", "dice": "1к4", "minus": true}, {"roll": "save", "whose": "self", "effect": "bonus", "dice": "1к4", "minus": true}]},
      "english": "Bane",
      "spell_level": "1",
      "school": "enchantment",
@@ -13821,7 +13821,7 @@
      ]
     },
     "Сопротивление": {
-     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true}},
+     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true}, "rolls": [{"roll": "save", "whose": "self", "effect": "bonus", "dice": "1к4", "uses": 1}]},
      "english": "Resistance",
      "spell_level": "0",
      "school": "abjuration",
@@ -14909,7 +14909,7 @@
      ]
     },
     "Тёмное зрение": {
-     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 8, "unit": "hour"}, "targets": {"count": 1, "kind": ["creature"], "willing": true}},
+     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 8, "unit": "hour"}, "targets": {"count": 1, "kind": ["creature"], "willing": true}, "senses": {"darkvision": 60}},
      "english": "Darkvision",
      "spell_level": "2",
      "school": "transmutation",
@@ -15288,7 +15288,7 @@
      ]
     },
     "Указание": {
-     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true}},
+     "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true}, "rolls": [{"roll": "check", "whose": "self", "effect": "bonus", "dice": "1к4", "uses": 1}]},
      "english": "Guidance",
      "spell_level": "0",
      "school": "divination",
@@ -15321,6 +15321,7 @@
     },
     "Улучшение характеристики": {
      "mech": {"cost": {"type": "action"}, "range": "touch", "duration": {"amount": 1, "unit": "hour", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "per_slot": {"count": 1}}},
+     "build": {"options": [{"name": "Бычья сила", "text": "грузоподъёмность удваивается", "mech": {"rolls": [{"roll": "check", "whose": "self", "effect": "advantage", "ability": ["str"]}]}}, {"name": "Кошачья ловкость", "text": "не получает урон за падение с высоты 20 футов или меньше, если дееспособна", "mech": {"rolls": [{"roll": "check", "whose": "self", "effect": "advantage", "ability": ["dex"]}]}}, {"name": "Лисья хитрость", "mech": {"rolls": [{"roll": "check", "whose": "self", "effect": "advantage", "ability": ["int"]}]}}, {"name": "Медвежья выносливость", "text": "временные хиты исчезают в конце заклинания", "mech": {"rolls": [{"roll": "check", "whose": "self", "effect": "advantage", "ability": ["con"]}], "hp_temp": {"dice": "2к6"}}}, {"name": "Орлиное великолепие", "mech": {"rolls": [{"roll": "check", "whose": "self", "effect": "advantage", "ability": ["cha"]}]}}, {"name": "Совиная мудрость", "mech": {"rolls": [{"roll": "check", "whose": "self", "effect": "advantage", "ability": ["wis"]}]}}]},
      "english": "Enhance ability",
      "spell_level": "2",
      "school": "transmutation",
@@ -15425,7 +15426,7 @@
      ]
     },
     "Ускорение": {
-     "mech": {"cost": {"type": "action"}, "range": 30, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true}, "speed": {"multiply": 2}, "ac": 2, "rolls": [{"roll": "save", "whose": "self", "effect": "advantage", "ability": ["dex"]}]},
+     "mech": {"cost": {"type": "action"}, "range": 30, "duration": {"amount": 1, "unit": "minute", "concentration": true, "up_to": true}, "targets": {"count": 1, "kind": ["creature"], "willing": true}, "speed": {"multiply": 2}, "ac": 2, "rolls": [{"roll": "save", "whose": "self", "effect": "advantage", "ability": ["dex"]}], "extra_action": {"count": 1, "attacks": 1, "actions": [{"action": "act.attack"}, {"action": "act.dash"}, {"action": "act.disengage"}, {"action": "act.hide"}, {"action": "act.use-object"}]}},
      "english": "Haste",
      "spell_level": "3",
      "school": "transmutation",

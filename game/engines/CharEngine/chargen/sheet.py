@@ -18,6 +18,7 @@ from .abilities import INITIATIVE_ABILITY, ABILITIES, skills as all_skills, abil
 from .personality import GENDERS, gender_code
 from .recipe import classes_line, hp_rolls
 from .sheet_html import to_html
+from .sheet_terms import add_terms, term_text
 from .stackcount import with_count
 
 
@@ -56,7 +57,8 @@ class Sheet:
     def sheet_doc(self):
         """
         Лист героя из рецепта — бланк (`refs.blank`), заполненный по фазам в порядке листа:
-        характеристики и спасброски, навыки, хиты, табло, ресурсы и ячейки, умения и пункты `on_attack`, блоки
+        характеристики и спасброски, навыки, хиты, табло, ресурсы и ячейки, «что это» у подписей (`about`,
+        `sheet_terms`), умения и пункты `on_attack`, блоки
         затрат (`costBlocks`), устойчивость, id записей с механикой (`mechRefs`), прибавки к урону заклинаний
         (`spellDamage`), укрытие, которое атаки игнорируют (`coverIgnore`), снаряжение, вкладка заклинаний и
         владений, кто тратит ресурсы (`spentBy`), шапка, биография.
@@ -91,6 +93,8 @@ class Sheet:
         # помеха Скрытности надетого доспеха (`_ac`) — к готовому навыку
         self._armor_disadvantage(s)
         slots = self._sheet_resources(s, modifier, pb)
+        # «что это» у подписей характеристик, плиток, хитов, костей хитов и «Вдохновения» (`sheet_terms`)
+        add_terms(refs, s)
         s['features'] = self._sheet_features(superseded, modifier, pb)
         # блоки затрат вкладки «Умения и действия» по порядку и с подписями словаря (`mech.cost`: `blocks`, подписи
         # `type`): стол наружу не смотрит — набор приносит лист, у умения в `cost` только коды
@@ -177,11 +181,13 @@ class Sheet:
     def _sheet_skills(self, s, modifier, pb, half_pb, rolls, checks, superseded):
         """
         Навыки — из справочника навыков, книжными именами; `ability` — код характеристики навыка, как `id` строки
-        `abilities` (стол и печать группируют навыки под характеристиками); число проверки (`_check_row`:
+        `abilities` (стол и печать группируют навыки под характеристиками); «что это» — текст записи навыка (`about`,
+        `sheet_terms.term_text`); число проверки (`_check_row`:
         мастерство дважды при компетентности, половина — `_half_proficiency`, бонус ко всем
         проверкам), пометки (`rolls`: свои, проверки характеристики навыка, с владением; компетентность по условию — с
         прибавкой `add`, `_expertise_bonus`); пассивная
-        Внимательность — своим полем листа (`ability` — код характеристики её навыка); окно блока (`checksHint`, `_checks_window`) — половина
+        Внимательность — своим полем листа (`id` — id её навыка, по нему движок кладёт эффекты; `ability` — код
+        характеристики её навыка); окно блока (`checksHint`, `_checks_window`) — половина
         мастерства без владения, бонусы ко всем проверкам и что можно включить («Ярость»); окно пассивной Внимательности (`passive.hint`,
         `_passive_window`). Число строки — одно из трёх чисел навыка (`skill_checks` ответа сборки: без владения, с
         владением, с компетентностью) — по тому, чем герой владеет. → {навык: пассивное значение} для табло.
@@ -201,6 +207,9 @@ class Sheet:
             proficiency_bonus = bonuses[state]
             skill = {'name': '%s (%s)' % (refs.short(rid), abbrs[a]), 'ability': a,
                      'mod': mods[state], 'prof': present, '_id': rid}
+            about = term_text(refs, rid)
+            if about:
+                skill['about'] = about
             if expert:
                 skill['exp'] = True
             # Пометки навыка: свои, проверки его характеристики («Неукротимая мощь» — и у Атлетики), с владением.
@@ -223,6 +232,7 @@ class Sheet:
         s['skills'] = skills
         if PASSIVE_SKILL in passives:
             s['passive']['v'] = str(passives[PASSIVE_SKILL])
+            s['passive']['id'] = PASSIVE_SKILL
             s['passive']['ability'] = refs.records[PASSIVE_SKILL]['ability']
             window = self._passive_window(PASSIVE_SKILL, passives[PASSIVE_SKILL], pb, checks)
             if window:
@@ -325,11 +335,11 @@ class Sheet:
         Внимательности (`id` — id навыка); у скорости — футы ходьбы числом (`feet`: бой, клетки стола); окна у плиток
         (`hint`: как считается КД и другие варианты, все скорости, откуда мастерство, у инициативы и пассивных — из чего
         число: `sheet_hints`; у чувства с оговоркой — все его источники, `_sense_hints`) и пометки инициативы (`rolls`).
-        `armor_ac` — (КД, окно КД, штраф скорости) от `_ac`.
+        `armor_ac` — (КД, окно КД, штраф скорости, части КД `sheet_gear.AC_PARTS` — у плитки КД) от `_ac`.
         """
         refs = self.refs
         # окна у плиток (`hint`): окно КД готово; все скорости
-        armor_class, ac_window, penalty = armor_ac
+        armor_class, ac_window, penalty, ac_parts = armor_ac
         walk, speed_window = self._speeds(penalty)
         initiative = self._check_row(INITIATIVE_ABILITY, modifier, half_pb, checks) + self.initiative(modifier, pb)
         # значение и подпись плитки — по её `id`: постоянные плитки (`TILES`), СЛ — id записи, что её даёт, пассивная —
@@ -342,7 +352,7 @@ class Sheet:
         # преимущество к инициативе («Дикий инстинкт») — пометкой `rolls`, как у навыков; инициатива — проверка
         # Ловкости (PHB, гл. 9), её пометки и пометки проверок любой характеристики (`check_all`) — и здесь: отсюда их
         # берёт бой (`sheetfight.initiative_marks`); у мастерства — откуда прибавка («Камень Йоун (Мастерство)»)
-        extra_ = {'ac': {'hint': ac_window}, 'speed': {'feet': walk, 'hint': speed_window},
+        extra_ = {'ac': {'hint': ac_window, **ac_parts}, 'speed': {'feet': walk, 'hint': speed_window},
                   'initiative': {'rolls': rolls['initiative'] + (rolls['check'].get(INITIATIVE_ABILITY) or [])
                                  + rolls['check_all'],
                                  'hint': self._initiative_window(modifier, pb, checks)},
@@ -600,9 +610,10 @@ class Sheet:
         `speed_bonus_kinds`, `speed_bonus_kinds`: «Лазание 30 фт (Табакси, Превосходная мобильность)»; позднее поверх, у
         вещей — наибольшая) или равной ходьбе (`speed` со значением `refs.SPEED_AS_WALK`: «Атлетичный» — лазание) — что
         больше, отдельно от перекрытия чисел:
-        строка {'text': «Плавание 30 фт (Тритон)», 'differs': True, 'kind': 'swim'} — отличается от обычного
-        правила, стол показывает её ещё строкой «Передвижение» в умениях; `kind` — вид скорости (по нему ход по
-        карте узнаёт свою скорость лазания, не по подписи). Без своего —
+        строка {'text': «Плавание 30 фт (Тритон)», 'differs': True, 'kind': 'swim', 'feet': 30} — отличается от
+        обычного правила, стол показывает её ещё строкой «Передвижение» в умениях; `kind` — вид скорости (по нему ход по
+        карте узнаёт свою скорость лазания, не по подписи), `feet` — её футы числом (по ним движок считает скорость вида
+        с эффектами: «Ускорение» — вдвое). Без своего —
         виды обычного правила (`build.climb_swim` записи `move.climb-swim`: `speeds` — лазание и
         плавание) по его цене фута (`foot_cost`): каждый фут за 2 фута ходьбы. Виды и их порядок — ключи
         словаря `build.speed` (`refs.speed_kinds`). Скорость по
@@ -646,7 +657,7 @@ class Sheet:
             if k in own:
                 n, rid, bonuses = own[k]
                 lines.append({'text': self._source_line('speed', k, n, rid, provisos.get((rid, k), []), bonuses),
-                               'differs': True, 'kind': k})
+                               'differs': True, 'kind': k, 'feet': n})
             elif k in rule['speeds']:
                 share = ('%g' % (walk / rule['foot_cost'])).replace('.', ',')
                 lines.append({'text': '%s %s — каждый фут за %d фута ходьбы'
@@ -657,7 +668,7 @@ class Sheet:
             n = walk if n == SPEED_AS_WALK else n + sum(m for m, _r in bonuses)
             lines.append({'text': self._source_line('speed', k, n, rid, [condition, *provisos.get((rid, k), [])],
                                                      [r for _m, r in bonuses]),
-                           'differs': True, 'conditional': True, 'kind': k})
+                           'differs': True, 'conditional': True, 'kind': k, 'feet': n})
         return walk, lines
 
     def _ability_window(self, a, caption, value, own_one):

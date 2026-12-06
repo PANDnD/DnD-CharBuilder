@@ -15,7 +15,8 @@
 чьё число не от характеристики, — нет). Оружие снаряжения — одна строка на вещь (шаг 7.11,
 `_attack_items`): имя — название вещи без пометки места и номера стопки («Кинжал» с `count` 2 и «Кинжал
 (правая рука)» — одна строка «Кинжал»), своя строка — у вещи с другими числами или своим названием
-(`slots.attack_names`); `item` — название строки листа этой вещи (по нему движок её находит).
+(`slots.attack_names`); `item` — название строки листа этой вещи (по нему движок её находит), `held` — хоть одна
+её копия в руках (отметка `worn` строки листа; по ней бой отказывает атаке оружием не в руках).
 
 Магическое оружие (`build.magic_weapon`) — строка основы с правкой предмета (`gearrow.merged_weapon`): бонус,
 урон, свойства, дальность, кости сверх, владение; пометка — prop «Магическое» (`WeaponMarks._magical`: та же
@@ -30,8 +31,8 @@
 
 Режим атаки — какие прибавки умений (`weapon_bonus`) к ней идут: `ONE_HAND` (основная строка:
 по виду оружия), `TWO_HANDS` (универсальное оружие), `THROW` (рукопашное метательное),
-`OFFHAND` и `OFFHAND_THROW` (бонусным действием — только у размеченных рук: что в
-руках — `_held_items`). Урон любого режима собирает одна функция (`chargen.damage.damage`).
+`OFFHAND` и `OFFHAND_THROW` (бонусным действием — только по тому, что в
+руках, — `_held_items`). Урон любого режима собирает одна функция (`chargen.damage.damage`).
 
 Какие прибавки умений и предметов идут строке и какой характеристикой она бьёт — фильтр оружия
 (`_row_fits`), `_row_bonuses`, `_mode_bonuses`, `_attack_modifier`, `_feature_abilities`,
@@ -318,13 +319,19 @@ class Attacks:
         if not wpn.ranged:
             line['reach'] = reach_feet(wpn.properties, self.refs.field(REACH_RULE, 'build.reach'), self.refs.records.get)
         if 'first' in wpn.v:
-            # строка вещи снаряжения — машинной пометкой, какая строка листа её вещь (`_attack_items`)
+            # строка вещи снаряжения — машинной пометкой, какая строка листа её вещь (`_attack_items`), и в руках ли
+            # хоть одна её копия: по `held` бой отказывает атаке оружием не в руках, стол помечает строку
             line['item'] = wpn.v['first']
+            line['held'] = bool(wpn.v['worn'])
         # заряды вещи (посох) — ссылкой на её ресурс (`resourceIds`, то же поле, что у умения листа): стол рисует остаток
         # строкой под оружием таблицы атак, `dm sheet` — «заряды», бой списывает с этой строки бросок за заряд
         charges = self._item_resource(wpn.v) if magic_item_of(wpn.v) else None
         if charges:
             line['resourceIds'] = [charges]
+        if wpn.from_feature.get('free_hand'):
+            # оружие умения в свободной руке («Психический клинок», TCE) — сколько рук свободно (`_busy_hands`): бой
+            # отказывает атаке без свободной руки и бонусной без обеих (`attackchecks.no_free_hand`), стол помечает
+            line['free_hand'] = max(0, 2 - self._busy_hands())
         if wpn.from_feature.get('feature'):
             # оружие умения (договора) — машинной пометкой: его ищут умения шага 8.3 (+1, «Жаждущий клинок»)
             line['feature'] = wpn.from_feature['feature']
@@ -396,7 +403,7 @@ class Attacks:
             v=v, magic=magic, w=w, properties=properties, base_id=base_id, ab_mod=ab_mod, ability=ability,
             abilities=abilities,
             from_feature=from_feature, is_proficient=is_proficient, ranged=ranged,
-            # «Дуэлянт» («не используете другого оружия»): в размеченных руках два оружия — у всех строк без него
+            # «Дуэлянт» («не используете другого оружия»): в руках два оружия — у всех строк без него
             one_handed=not ranged and hands_of(properties, refs.records.get) == 1
             and len(self._held_weapons()) < 2,
             two_handed=hands_of(properties, refs.records.get) == 2,
@@ -475,9 +482,9 @@ class Attacks:
             props.append(mode_prop('С «%s»' % name_html(bb['name']),
                                    *self._attack_damage(wpn, pb, plus=weapon_edit.get('bonus') or 0), note='магическое'))
         more = wpn.from_feature.get('bonus_attacks')
-        # вторая атака в свободной руке (`free_hand`: второй «Психический клинок») — нет, если в
-        # размеченных руках что-то есть или надет щит (первая — в одной руке, вещь — в другой)
-        if more and d and BONUS in modes and not (more.get('free_hand') and (self._held_items() or self.worn_state['shield'])):
+        # вторая атака в свободной руке (`free_hand`: второй «Психический клинок») — нет, если занята хоть одна рука
+        # (`_busy_hands`: первый клинок исчез, «другая рука свободна» — свободны обе)
+        if more and d and BONUS in modes and not (more.get('free_hand') and self._busy_hands()):
             # вторая атака своей костью («Психический клинок»: 1к4) — с прибавками основной строки
             props.append(self._extra_attacks(more, self._attack_damage(wpn, pb, die=more['dice'])
                                          if more.get('dice') else None))
@@ -488,7 +495,7 @@ class Attacks:
     def _offhand_props(self, wpn, pb):
         """
         props атаки второй рукой (бонусным действием, PHB «Сражение двумя оружиями») — только у
-        размеченных рук и у вещи снаряжения (`_attack_items`), годной во вторую руку (`_offhand_ok`):
+        оружия в руках и у вещи снаряжения (`_attack_items`), годной во вторую руку (`_offhand_ok`):
         в руках два таких оружия — у строк вещей, что в руках; в руках одно такое, вторая рука свободна
         (щит не надет) — у таких вещей, у которых есть копия вне рук (её можно взять в ход: «Кинжал ×3»,
         один в руке, — и у него), не у вещи, чья единственная копия в руке.
@@ -520,8 +527,8 @@ class Attacks:
         return weapon_range(self.refs, wpn.w['range']) if wpn.w.get('range') else None
 
     def _held_weapons(self):
-        """Вещи в размеченных руках (`_held_items`), что дают строку атаки; руки не размечены или пусты — []."""
-        return [v for v in self._held_items() or [] if self._gives_attack(v)]
+        """Вещи в руках (`_held_items`), что дают строку атаки; руки пусты — []."""
+        return [v for v in self._held_items() if self._gives_attack(v)]
 
     def _offhand_ok(self, v):
         """

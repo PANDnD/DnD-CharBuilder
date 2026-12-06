@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Справочники для сборки: общие `system/reference/*.json` и бланк листа
-`system/templates/sheet/`, прочитанные один раз.
+Справочники для сборки: общие `system/reference/*.json`, «что это» у подписей листа
+`system/templates/sheet-terms.json` и бланк листа `system/templates/sheet/`, прочитанные один раз.
 
 Ядро не знает правил — только где они лежат. Что даёт раса, класс или
 предыстория, записано полем `build` в их записях; словарь этого поля —
@@ -104,6 +104,15 @@ def reference_dir():
 def sheet_blank_dir():
     """Папка бланка листа `system/templates/sheet`."""
     return installed('system', 'templates', 'sheet')
+
+
+def sheet_terms_file():
+    """
+    Справочник «что это» у подписей листа `system/templates/sheet-terms.json` (`sheet_terms`): формы справочника, но
+    не в `system/reference` — канон движка (`dm get`, свод ведущего) его не читает, и не в бланке — `campaign` бланк
+    копирует в каждое приключение.
+    """
+    return installed('system', 'templates', 'sheet-terms.json')
 
 
 BLOCKS = ('meta', 'sheet', 'spells', 'traits', 'notes')
@@ -537,10 +546,12 @@ class Refs:
     взятая первая запись прятала бы вторую от сборки.
     """
 
-    def __init__(self, root=None, blank=None):
-        """`root` — папка справочников, `blank` — папка бланка листа; не даны — общие (`reference_dir`, `sheet_blank_dir`)."""
+    def __init__(self, root=None, blank=None, terms=None):
+        """`root` — папка справочников, `blank` — папка бланка листа, `terms` — справочник «что это» листа; не даны —
+        общие (`reference_dir`, `sheet_blank_dir`, `sheet_terms_file`)."""
         root = reference_dir() if root is None else root
         blank = sheet_blank_dir() if blank is None else blank
+        terms = sheet_terms_file() if terms is None else terms
         self.records = {}      # id → запись
         self.file = {}         # id → имя справочника без .json
         self.section = {}      # id → раздел
@@ -548,11 +559,11 @@ class Refs:
         self.titles = {}       # (справочник, раздел) → заголовок раздела
         self.members = {}      # (справочник, category) → [id] по порядку файла
         self.fields = {}       # справочник → его словарь полей `fields` (подписи — `shown.labels`)
-        for name in sorted(os.listdir(root)):
-            if not name.endswith('.json'):
-                continue
+        files = [os.path.join(root, name) for name in sorted(os.listdir(root)) if name.endswith('.json')] + [terms]
+        for path in files:
+            name = os.path.basename(path)
             ref = name[:-5]
-            doc = load_json(os.path.join(root, name))
+            doc = load_json(path)
             if not isinstance(doc.get('sections'), dict):
                 raise RefError('справочник %s: нет разделов `sections`' % name)
             self.fields[ref] = doc.get('fields') or {}
