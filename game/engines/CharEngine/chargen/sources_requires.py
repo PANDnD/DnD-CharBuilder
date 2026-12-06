@@ -110,7 +110,53 @@ class SourceRequires:
             ids += [y for y in self.refs.expand('equipment', [x]) if y not in ids]
         return any(src != fid and l <= lvl for y in ids for src, l in self.origin_levels.get((kind, y), []))
 
+    def _reachable(self, req, fid, lvl, seen=()):
+        """
+        Можно ли выполнить требование `req` записи `fid` на уровне героя `lvl` другими выборами (`_met` — выполнено
+        ли при этих). Нельзя: запись класса, которого у героя к `lvl` нет («Адепт таинств» волшебника); уровень класса
+        (`class_level`) выше уровня на этом выборе; умение (`feature`), которое класс даёт позже (`_feature_reachable`:
+        договор колдуна — с 3-го). `any` — хватит одного достижимого. Прочее (заклинание, характеристики, владения,
+        раса) — ответы рецепта: достижимо.
+        """
+        whose = (self.refs.records.get(fid) or {}).get('class')
+        if req and whose and whose not in self.hero_classes(lvl):
+            return False
+        if req.get('class_level') and self.axis_level(fid, lvl) < req['class_level']:
+            return False
+        if req.get('feature') and not self._feature_reachable(req['feature'], lvl, seen):
+            return False
+        return not req.get('any') or any(self._reachable(x, fid, lvl, seen) for x in req['any'])
+
+    def _feature_reachable(self, rid, lvl, seen=()):
+        """
+        Можно ли получить умение `rid` к уровню героя `lvl`: умение класса или подкласса (любого: подкласс — тоже
+        выбор) — со своего `level`, вариант выбора умения — с уровня выбора (`Refs.feature_givers`: самый ранний);
+        уровень — на оси его класса у героя (класса нет — нельзя). Своё требование умения — тоже достижимо
+        («Знак дурного предзнаменования» — с 5-го уровня колдуна).
+        """
+        if rid in seen:
+            return False
+        rec = self.refs.records.get(rid) or {}
+        givers = [(rid, rec['level'])] if rec.get('level') is not None else self.refs.feature_givers(rid)
+        if not any(self.record_class(g) and self.axis_level(g, lvl) >= n for g, n in givers):
+            return False
+        return self._reachable(self.refs.build(rid).get('requires') or {}, rid, lvl, seen + (rid,))
+
+    def _could_take(self, fid, lvl):
+        """Вариант-умение `fid`, которое на уровне героя `lvl` можно взять при других выборах: поддержан и его
+        требование достижимо (`_reachable`)."""
+        b = self.refs.build(fid)
+        return not b.get('unsupported') and self._reachable(b.get('requires') or {}, fid, lvl)
+
     def _check_requirements(self):
+        """
+        Требования вариантов черт и умений на выбор (`requirements`: выбор и уровень героя, на котором он сделан):
+        невыполненное — `unavailable` с причиной (`_forbidden`), выбранное невыполненное — ошибка. Умения на выбор
+        (воззвания) показываются с причиной, только если их можно взять на этом уровне другими выборами
+        (`_could_take`: не выбран «Мистический заряд», договор взят на 3-м); не хватает уровня класса или умение
+        класс даёт позже — варианта нет (слово игрока 06.12). Черты — все, с причиной. Страница ставит
+        недоступные в конец.
+        """
         for oo, lvl in self.requirements:
             for o in oo['options']:
                 why = self._forbidden(o['id'], lvl)
@@ -120,17 +166,17 @@ class SourceRequires:
                 why = next((o.get('unavailable') for o in oo['options'] if o['id'] == x), None)
                 if why:
                     self.fault('«%s» — %s' % (x, why), oo['path'])
-            # Умения на выбор (воззвания) — недоступных не показывать (слово игрока); черты —
-            # с причиной. Выбранное недоступное остаётся — с ошибкой выше.
+            # выбранное недоступное остаётся — с ошибкой выше
             if oo['kind'] == 'classes':
                 taken_ = oo['value'] or []
-                oo['options'] = [o for o in oo['options'] if not o.get('unavailable') or o['id'] in taken_]
+                oo['options'] = [o for o in oo['options'] if not o.get('unavailable') or o['id'] in taken_
+                                 or self._could_take(o['id'], lvl)]
 
     def _check_conditions(self):
         """
         Варианты по условию (`options_if`) — по итогу сборки, на нынешнем уровне героя (`hero_level`; выбор
         в игре действует сейчас: договор взят на 3, воззвание — на 5). Условие не выполнено —
-        вариантов группы нет (как недоступных воззваний), выбранный из них — ошибка с подсказкой
+        вариантов группы нет, выбранный из них — ошибка с подсказкой
         (слово игрока 22.10.2026).
         """
         keys_ = self._choice_keys()

@@ -591,6 +591,7 @@ class Refs:
                                              if self.file[rid] == 'mechanics'}))
         self.blank = {b: load_json(os.path.join(blank, b + '.json')) for b in BLOCKS}
         self._dictionaries = {}
+        self._givers = None    # вариант выбора умения → [(запись, уровень класса)] (`feature_givers`)
 
     def by_code(self, code):
         """Id записи с пометкой `code` (`coded`); нет — `RefError`."""
@@ -712,6 +713,28 @@ class Refs:
             self._dictionaries[field] = dictionary_of({rid: rec for rid, rec in self.records.items()
                                                        if self.file[rid] == 'mechanics'}, field)
         return self._dictionaries[field]
+
+    def feature_givers(self, rid):
+        """
+        [(запись, уровень класса)] — чьим выбором умения (`build.choices[].classes`) записи класса дан вариант `rid`
+        и с какого уровня её класса: `level` выбора (строки «с уровня N» — `level` строки), без него — `level`
+        записи («Договор цепи» — выбор «Предмета договора», 3-й). Записи без класса (черта «Адепт таинств») и без
+        уровня не в счёт. Указатель строится при первом обращении, один раз на справочники.
+        """
+        if self._givers is None:
+            self._givers = {}
+            for giver, rec in self.records.items():
+                if not rec.get('class'):
+                    continue
+                for ch in self.build(giver).get('choices') or []:
+                    level = ch.get('level') or rec.get('level')
+                    if level is None:
+                        continue
+                    for x in ch.get('classes') or []:
+                        ids, n = (x['items'], max(level, x['level'])) if isinstance(x, dict) else ([x], level)
+                        for y in self.expand('classes', ids):
+                            self._givers.setdefault(y, []).append((giver, int(n)))
+        return self._givers.get(rid, [])
 
     def if_words(self, cond):
         """Подпись условия `if` записи (`ifform.words`): признаки — подписями формы `form.if`
