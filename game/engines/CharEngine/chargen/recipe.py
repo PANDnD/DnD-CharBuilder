@@ -6,6 +6,7 @@
 import heapq
 from itertools import zip_longest
 
+from . import fields
 from .kinds import class_feature, subclass_feature
 from .levelscale import MAX_LEVEL, default_order, hero_level_at, recipe_order
 from .nostack import no_stack_repeat
@@ -157,9 +158,10 @@ class Recipe:
             # вариант человека — прибавки, тифлинги MToF — ещё «Дьявольское наследие»).
             self._race(race, tuple(self.refs.build(own_).get('replaces') or []) if own_ else ())
         # Разновидность обязательна, если есть хоть одна не `optional`.
-        if race and not subrace and any(not self.refs.build(x).get('optional') for x in self.subraces(race)):
+        subraces = fields.ids(self.refs, 'subrace', self.books, race) if race else []
+        if race and not subrace and any(not self.refs.build(x).get('optional') for x in subraces):
             self.opened_choices.append({'path': 'subrace', 'title': FIELD_TITLES['subrace'], 'kind': 'subrace',
-                                 'options': [{'id': x, 'title': x} for x in self.subraces(race)]})
+                                 'options': [{'id': x, 'title': x} for x in subraces]})
         if own_:
             self._race(own_)
         if background and self._record(background, 'backgrounds', 'предыстория', 'background'):
@@ -448,12 +450,6 @@ class Recipe:
                                              'pick': 1, 'features': other_features},
                        to_open=False, extra_={'optional': True})
         return x[0] if x else feature
-
-    def subraces(self, race):
-        """Разновидности расы, размеченные для сборки (с `build`), книг рецепта."""
-        return [rid for rid, rec in self.refs.records.items()
-                if self.refs.file[rid] == 'races' and rec.get('build') and not self.refs.hidden(rid, self.books)
-                and rec.get('base') == race]
 
     def _record(self, rid, ref, what, path, in_text=False):
         """

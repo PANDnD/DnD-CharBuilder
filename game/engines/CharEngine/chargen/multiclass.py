@@ -5,7 +5,7 @@
 класса из белого списка). Первый класс даёт `build` целиком (`recipe.assemble`).
 """
 from .abilities import ABILITIES, ability_titles
-from .kinds import class_head
+from . import fields
 from .levelscale import MAX_LEVEL, hero_level_at
 from .ownedline import LINE_TITLES, line_marks, marks_by_name, owned_line
 from .refs import RefError
@@ -147,7 +147,7 @@ class Multiclass:
     def class_offers(self, books=None):
         """
         Классы, которые герой может взять следующим уровнем впервые, — для страницы конструктора («+ Класс»): головы
-        классов книг `books` (без них — книг рецепта; тем же отбором, что каталог сервера), ещё не взятые. `books` —
+        классов книг `books` (без них — книг рецепта; отбор — `fields.ids`, как у каталога сервера), ещё не взятые. `books` —
         повышение уровня: книги рецепта уровнем выше (`levelup.offers`). → [{id, why, unchecked, requires}]:
         строки требований (`_entry_rows`) на уровне героя + 1 — классов героя и нового; `why` — невыполненные из них
         (`_multiclass_faults`) через «; » или None; `requires` — те же строки формы `class_requires` ({характеристика:
@@ -161,9 +161,8 @@ class Multiclass:
         taken = self.hero_classes()
         books = self.books if books is None else books
         out = []
-        for rid, rec in self.refs.records.items():
-            if (self.refs.file.get(rid) != 'classes' or not rec.get('build') or not class_head(rid, rec)
-                    or rid in taken or self.refs.hidden(rid, books)):
+        for rid in fields.ids(self.refs, 'classes', books):
+            if rid in taken:
                 continue
             rows = self._entry_rows(n + 1, taken + [rid])
             out.append({'id': rid, 'why': '; '.join(self._multiclass_faults(rows)) or None,

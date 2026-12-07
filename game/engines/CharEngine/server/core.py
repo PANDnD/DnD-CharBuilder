@@ -21,7 +21,7 @@ from pathlib import Path
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from .paths import ROOT, STOPPABLE  # noqa: E402
+from .paths import ROOT, STOPPABLE, STORES  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 
@@ -30,8 +30,8 @@ from chargen import catalog as gear_catalog  # noqa: E402
 from chargen import equip  # noqa: E402
 from chargen.abilities import ABILITIES, ability_titles, skills as all_skills, ability_captions  # noqa: E402
 from chargen.common import key  # noqa: E402
-from chargen.kinds import (class_feature, class_head, is_background, is_race, is_subrace,  # noqa: E402
-                          subclass_feature)
+from chargen import fields  # noqa: E402
+from chargen.kinds import class_feature, class_head, subclass_feature  # noqa: E402
 from chargen.refs import speed_kinds  # noqa: E402
 from chargen.recipe import classes_line, without_changed_rolls  # noqa: E402
 from chargen.multiclass import multiclass_text  # noqa: E402
@@ -184,10 +184,12 @@ def ping():
 def stores():
     """
     Чем страница читает и пишет папку героя и есть ли режим «только повышение» (`?levelup`): у сервера сайта — папка
-    браузера, режима нет. Локальная установка отвечает своим (`disk.stores`, подключён раньше ядра). `folder` — что
+    браузера, режима нет; на сервере движка (`STORES` — «campaign») — кампания аккаунта (ручки `/mine/api/…` сервера
+    движка), режим есть. Локальная установка отвечает своим (`disk.stores`, подключён раньше ядра). `folder` — что
     хранилище читает из папки в снимок (`save.layout`).
     """
-    return {"stores": ["browser"], "levelup": False, "folder": save.layout()}
+    campaign = os.environ.get(STORES) == "campaign"
+    return {"stores": ["campaign" if campaign else "browser"], "levelup": campaign, "folder": save.layout()}
 
 
 def _stoppable():
@@ -400,16 +402,12 @@ def catalog(books: str = ""):
     r = refs()
     books = _books(books)
     captions = ability_captions(r)
-    marked_up = [rid for rid, rec in r.records.items() if rec.get("build") and not r.hidden(rid, books)]
-    def records_of(ref, kind):
-        return [x for x in marked_up if r.file[x] == ref and kind(r.records[x])]
     # Необязательная разновидность (вариант человека) снимается повторным щелчком.
     races = [dict(_info_card(r, x, captions, books),
                   subraces=[dict(_info_card(r, s, captions, books), optional=bool(r.build(s).get("optional")))
-                            for s in records_of("races", is_subrace)
-                            if r.records[s].get("base") == x])
-             for x in records_of("races", is_race)]
-    classes = [_info_card(r, x, captions, books) for x in _class_ids(r, marked_up)]
+                            for s in fields.ids(r, "subrace", books, x)])
+             for x in fields.ids(r, "race", books)]
+    classes = [_info_card(r, x, captions, books) for x in fields.ids(r, "classes", books)]
     # Все навыки — для списка на шаге «Характеристики»: книжное имя, код характеристики, где применяется.
     skills = sorted(({"id": x, "title": r.short(x), "ability": r.records[x]["ability"],
                       "tip": info.tip(r, x)}
@@ -421,7 +419,7 @@ def catalog(books: str = ""):
             # пол: `id` — код рецепта, `label` — слово строки «Пол» листа
             "genders": [{"id": code, "label": row} for code, (row, _head) in GENDERS.items()],
             "skills": skills, "spells": _spells(r),
-            "backgrounds": [_info_card(r, x, captions, books) for x in records_of("backgrounds", is_background)],
+            "backgrounds": [_info_card(r, x, captions, books) for x in fields.ids(r, "background", books)],
             # `label` — подпись листа («СИЛ»), `title` — название («Сила»): заголовок блока печати
             "abilities": [{"id": a, "label": captions[a], "title": ability_titles(r)[a]} for a in ABILITIES],
             # тома и руководства (шаг «Характеристики», рецепт `tomes`): что даёт — из `build.asi`

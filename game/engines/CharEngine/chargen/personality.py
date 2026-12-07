@@ -6,6 +6,7 @@
 
 from .common import word
 from .recipe import classes_line
+from .recipeform import MEASURED
 from .sheet_html import to_html
 
 
@@ -123,8 +124,9 @@ def weight_text(pounds):
 
 # Рост и вес рецепта (`bio`): строка листа, наибольшее число и слова ошибки, когда там не оно. Предел — выше всего, что
 # бывает: по таблицам рас — до 98 дюймов и 496 фунтов, «Увеличение» — ещё вдвое и в восемь раз.
-MEASURES = {'height': (height_text, 1000, 'рост — числом дюймов'),
-            'weight': (weight_text, 10000, 'вес — числом фунтов')}
+# Ключи — `recipeform.MEASURED` (рост, вес).
+MEASURES = dict(zip(MEASURED, ((height_text, 1000, 'рост — числом дюймов'),
+                               (weight_text, 10000, 'вес — числом фунтов'))))
 
 
 def extra_row_id(refs, background):

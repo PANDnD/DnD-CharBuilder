@@ -41,10 +41,15 @@ class Leaf:
 
 @dataclass(frozen=True)
 class Fields:
-    """Запись: `keys` — {поле: вид} (прочие поля — как есть), `need` — поле строкой, без которого записи нет."""
+    """
+    Запись: `keys` — {поле: вид} (прочие поля — как есть), `need` — поле строкой, без которого записи нет, `known` —
+    поля, которые пишут страница и движок, а вид их сверяет не форма (читатель или никто): незнакомым ключом
+    (`recipekeys.unknown`) они не считаются.
+    """
     words: str
     keys: dict
     need: str | None = None
+    known: tuple = ()
 
     def fits(self, value):
         return isinstance(value, dict) and (self.need is None or isinstance(value.get(self.need), str))
@@ -104,9 +109,11 @@ INTEGER = Leaf('нужно целое число', lambda v: type(v) is int)
 TEXT = Leaf('нужен текст', lambda v: type(v) in (str, int, float))
 TEXTS = Leaf('нужен текст или список строк', lambda v: TEXT.fits(v) or _list_of(str, NOTHING)(v))
 
+# Рост и вес биографии (`bio.height`, `bio.weight`): в `FORM` их вида нет — вид и предел одной проверкой
+# (`personality.MEASURES`, ключи — эти).
+MEASURED = ('height', 'weight')
 # Поле рецепта → вид. Пустеет наименьшее неверное место, а не поле: лист, стартовый набор и несделанное рядом с
-# ошибкой — почти те же, что без неё. Роста и веса (`bio.height`, `bio.weight`) здесь нет: вид и предел — одна проверка
-# (`personality.MEASURES`).
+# ошибкой — почти те же, что без неё.
 FORM = {
     'name': STRING,
     'race': STRING,
@@ -115,25 +122,30 @@ FORM = {
     'alignment': STRING,
     'classes': Rows('нужен список записей {class, level}', Fields(
         'нужна запись {class, level} с id класса', {'subclass': STRING, 'level': INTEGER}, need='class')),
+    # `rolled` — выброшенное окна «Бросок» страницы (сборка его не читает)
     'abilities': Fields('нужна запись {method, scores}', {
         'method': STRING,
-        'scores': Fields('нужна запись {характеристика: значение}', {a: INTEGER for a in ABILITIES})}),
+        'scores': Fields('нужна запись {характеристика: значение}', {a: INTEGER for a in ABILITIES})},
+        known=('rolled',)),
     'choices': Answers('нужна запись {путь выбора: ответ}', Leaf(
         'ответ — список id или номеров', _list_of(str, int, NOTHING))),
     'books': Leaf('нужен список кодов книг', _list_of(str)),
     'order': Leaf('нужен список классов по уровням героя', _list_of(str)),
     'hp_rolls': Leaf('нужен список выброшенного на кости хитов по уровням героя (null — среднее)',
                      lambda v: isinstance(v, list)),
-    'tomes': Rows('нужен список записей {id, level}', Fields('нужна запись {id, level} с id тома', {}, need='id')),
+    # уровень тома и переписанного — уровень героя (пишут страница, `dm char item --read`, `spellbook.with_copied`),
+    # его границы сверяет сборка
+    'tomes': Rows('нужен список записей {id, level}', Fields('нужна запись {id, level} с id тома', {}, need='id',
+                                                              known=('level',))),
     COPIED_FIELD: Rows('нужен список записей {id, level}', Fields(
-        'нужна запись {id, level} с id заклинания', {}, need='id')),
+        'нужна запись {id, level} с id заклинания', {}, need='id', known=('level',))),
     'personality': Fields('нужна запись с полями личности', {
         'traits': TEXTS, 'ideal': TEXTS, 'bond': TEXTS, 'flaw': TEXTS, 'extra': TEXT}),
     # монеты листа вместо монет стартового набора (окно «Монеты»): код не из курса — ошибка сборки (`Sheet._held_coins`)
     'coins': Leaf('нужна запись {код монеты: сколько} с целыми не меньше нуля', lambda v: isinstance(v, dict) and all(
         type(n) is int and n >= 0 for n in v.values())),
     'bio': Fields('нужна запись с полями биографии', {
-        k: TEXT for k in ('gender', 'age', 'eyes', 'skin', 'hair', 'appearance', 'backstory')}),
+        k: TEXT for k in ('gender', 'age', 'eyes', 'skin', 'hair', 'appearance', 'backstory')}, known=MEASURED),
 }
 
 

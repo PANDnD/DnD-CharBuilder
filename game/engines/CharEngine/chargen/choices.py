@@ -323,11 +323,13 @@ class Choices:
         Замена — одна на всё (заклинание, приём, воззвание): по желанию, `path` — что забыть
         (из `present`, выпадающим списком), `путь/new` — что вместо (выбор `new`, кроме `already` и
         забытого; `replaces` — id забытого). `забыть(x)` и `взять(x)` — что сделать с забытым и новым. `requirements` —
-        уровень, на котором проверить требования вариантов нового (воззвания).
+        уровень, на котором проверить требования вариантов нового (воззвания). Выбор помечен `replace`: у героя, собранного
+        сразу на высоком уровне, замен прошлых уровней не спрашивают (`dm char new`).
         """
         if not present:
             return
-        x = self.choice(path, {'title': title, 'pick': 1, kind: present}, to_open=False, extra_={'optional': True})
+        x = self.choice(path, {'title': title, 'pick': 1, kind: present}, to_open=False,
+                        extra_={'optional': True, 'replace': True})
         if not x:
             return
         forget(x[0])

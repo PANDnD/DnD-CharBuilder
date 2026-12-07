@@ -1,12 +1,13 @@
 <!doctype html>
 <!-- Страница «нет такой страницы» конструктора: сервер отдаёт её браузеру только на адрес файла и неизвестный
-     /api/… и /assets/… (server/pages.py); адрес, похожий на страницу, открывает сам конструктор. Цвета — схемы
+     /api/… и /assets/… (server/pages.py); адрес, похожий на страницу, открывает сам конструктор. Ссылки —
+     относительные: сервер ставит перед meta charset тег base на папку конструктора (он бывает и под путём, /char/). Цвета — схемы
      «Сине-зелёная» (по умолчанию). -->
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" type="image/png" href="favicon.png" />
     <title>Такой страницы нет — Конструктор персонажа</title>
     <style>
       :root { color-scheme: dark; }
@@ -34,7 +35,7 @@
       <div class="code">404</div>
       <h1>Такой страницы нет</h1>
       <p>По этому адресу ничего нет. Конструктор персонажа открывается по главному адресу.</p>
-      <a href="/">Открыть конструктор</a>
+      <a href="./">Открыть конструктор</a>
     </main>
   </body>
 </html>

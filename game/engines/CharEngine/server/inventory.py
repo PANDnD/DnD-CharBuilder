@@ -16,20 +16,8 @@ from chargen.recipeform import recipe_field
 from chargen.refs import COINS
 from chargen.sheet_html import from_html, name_fault, to_html
 from chargen.slots import add_to_stack, item_base, own_text, take_away
-from chargen.stackcount import StackError, item_words, stack_count, tail_words, typed_count, with_count
-
-
-class ItemsError(ValueError):
-    """Отказ правки списка: не список, неизвестная операция, плохое число, отказ правила стопки — текстом для страницы."""
-
-
-def rows(value, what="items"):
-    """Список вещей из тела запроса: None — нет его; список словарей — он; иное — `ItemsError`."""
-    if value is None:
-        return None
-    if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
-        raise ItemsError("%s — список вещей (строк листа), а не %s" % (what, type(value).__name__))
-    return value
+from chargen.stackcount import (ItemsError, StackError, item_words, rows, stack_count, tail_words, typed_count,
+                                 with_count)
 
 
 def bare(rows):
