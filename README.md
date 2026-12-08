@@ -173,11 +173,11 @@ Python берётся только скачанный uv в `/opt/charbuilder/py
     cd /opt/charbuilder/app/game/engines/CharEngine && uv sync --frozen --no-dev
     sudo cp deploy/charbuilder.service /etc/systemd/system/ && sudo systemctl daemon-reload
     sudo systemctl enable --now charbuilder
-    sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+    sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl restart caddy
 
 `readlink -f .venv/bin/python` должен начинаться с `/opt/charbuilder/python`. Сайт откроется по
 `http://localhost:8080` на самом сервере: выбор папки браузер даёт и так, на `localhost`. Для сайта в интернете в
-`/etc/caddy/Caddyfile` заменить `http://localhost:8080` своим доменом (без `http://`) и `sudo systemctl reload caddy`:
+`/etc/caddy/Caddyfile` заменить `http://localhost:8080` своим доменом (без `http://`) и `sudo systemctl restart caddy`:
 Caddy сам получит и будет продлевать сертификат.
 
 Обновление (те же `umask` и `export`, что при установке):
@@ -187,10 +187,13 @@ Caddy сам получит и будет продлевать сертифик�
     sudo systemctl restart charbuilder
 
 Служба и Caddyfile в `/etc` — копии: изменился `deploy/` — скопировать заново, `sudo systemctl daemon-reload` и
-`sudo systemctl reload caddy` (адрес сайта в Caddyfile вписать снова).
+`sudo systemctl restart caddy` (адрес сайта в Caddyfile вписать снова).
 
 Воркеров по умолчанию два, одновременных запросов — до 64 на воркер; другое — в `/etc/default/charbuilder`
-(`CHAR_WORKERS=4`, `CHAR_CONCURRENCY=128`), затем `sudo systemctl restart charbuilder`. Журналы:
+(`CHAR_WORKERS=4`, `CHAR_CONCURRENCY=128`), затем `sudo systemctl restart charbuilder`. С одного адреса — не больше
+4 запросов разом и 120 в минуту (у каждого воркера свои), сверх — отказ 429 с текстом «подождите»; другое —
+`CHARGEN_RATE_LIMIT=<разом>/<в минуту>` там же, пусто — без предела. Админки Caddy нет (`admin off`), поэтому
+Caddy после правки — `restart`, не `reload`. Журналы:
 `sudo journalctl -u charbuilder` (ошибки сервера) и `sudo journalctl -u caddy` (запросы, без их содержимого).
 
 ## Сайт на Synology NAS

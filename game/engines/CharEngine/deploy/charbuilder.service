@@ -3,7 +3,8 @@
 # /opt/charbuilder/python (README, «Сайт на Linux-сервере»). Ставится так:
 #   sudo cp deploy/charbuilder.service /etc/systemd/system/ && sudo systemctl daemon-reload
 #   sudo systemctl enable --now charbuilder
-# Число воркеров и предел одновременных запросов — в /etc/default/charbuilder (CHAR_WORKERS=…, CHAR_CONCURRENCY=…).
+# Число воркеров, предел одновременных запросов и предел запросов с одного адреса «<разом>/<в минуту>» (у каждого
+# воркера свой, `server.ratelimit`) — в /etc/default/charbuilder (CHAR_WORKERS=…, CHAR_CONCURRENCY=…, CHARGEN_RATE_LIMIT=…).
 [Unit]
 Description=DnD-CharBuilder: конструктор персонажа (сайт)
 After=network.target
@@ -12,7 +13,7 @@ After=network.target
 User=charbuilder
 Group=charbuilder
 WorkingDirectory=/opt/charbuilder/app/game/engines/CharEngine
-Environment=CHAR_WORKERS=2 CHAR_CONCURRENCY=64 PYTHONDONTWRITEBYTECODE=1
+Environment=CHAR_WORKERS=2 CHAR_CONCURRENCY=64 CHARGEN_RATE_LIMIT=4/120 PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=-/etc/default/charbuilder
 ExecStart=/opt/charbuilder/app/game/engines/CharEngine/.venv/bin/python -m uvicorn server.core:app \
     --host 127.0.0.1 --port 8000 --workers ${CHAR_WORKERS} --limit-concurrency ${CHAR_CONCURRENCY} \

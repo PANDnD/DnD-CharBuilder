@@ -50,6 +50,7 @@ from update import versions  # noqa: E402
 
 from . import editions, inventory  # noqa: E402
 from .pages import Pages, headers_for  # noqa: E402
+from .ratelimit import RateLimit  # noqa: E402
 
 STATIC_DIR = ROOT / "static"
 # предел тела запроса: снимок папки героя — рецепт, пять блоков листа и столько же у подпапки «Имя (Класс)», с запасом
@@ -199,13 +200,12 @@ def ping():
 @app.get("/api/stores")
 def stores():
     """
-    Чем страница читает и пишет папку героя и есть ли режим «только повышение» (`?levelup`): у сервера сайта — папка
-    браузера, режима нет; на сервере движка (`STORES` — «campaign») — кампания аккаунта (ручки `/mine/api/…` сервера
-    движка), режим есть. Локальная установка отвечает своим (`disk.stores`, подключён раньше ядра). `folder` — что
-    хранилище читает из папки в снимок (`save.layout`).
+    Чем страница читает и пишет папку героя: у сервера сайта — папка браузера; на сервере движка (`STORES` —
+    «campaign») — кампания аккаунта (ручки `/mine/api/…` сервера движка). Локальная установка отвечает своим
+    (`disk.stores`, подключён раньше ядра). `folder` — что хранилище читает из папки в снимок (`save.layout`).
     """
     campaign = os.environ.get(STORES) == "campaign"
-    return {"stores": ["campaign" if campaign else "browser"], "levelup": campaign, "folder": save.layout()}
+    return {"stores": ["campaign" if campaign else "browser"], "folder": save.layout()}
 
 
 @app.get("/api/editions")
@@ -950,6 +950,10 @@ async def body_limit(request, call_next):
         if int(size) > BODY_LIMIT:
             return JSONResponse(status_code=413, content={"detail": "тело запроса больше %d МБ" % (BODY_LIMIT >> 20)})
     return await call_next(request)
+
+
+# предел запросов с одного адреса — раньше предела тела, но внутри заголовков: отказ 429 уходит с ними
+app.middleware("http")(RateLimit())
 
 
 @app.middleware("http")

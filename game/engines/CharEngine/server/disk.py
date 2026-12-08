@@ -24,8 +24,8 @@ def root():
 
 @router.get("/api/stores")
 def stores():
-    """Локальная установка: папка героя — на диске машины сервера, режим «только повышение» есть (у сайта — `core`)."""
-    return {"stores": ["disk"], "levelup": True, "folder": save.layout()}
+    """Локальная установка: папка героя — на диске машины сервера (у сайта — `core`)."""
+    return {"stores": ["disk"], "folder": save.layout()}
 
 
 @router.post("/api/disk/pick")

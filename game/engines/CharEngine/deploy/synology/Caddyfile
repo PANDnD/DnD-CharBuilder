@@ -3,8 +3,9 @@
 # и 8443, а роутер пробрасывает внешние 80 → 8080 и 443 → 8443: снаружи виден только конструктор. Сертификат Let's
 # Encrypt Caddy получает и продлевает сам (проверка — через внешние порты 443 или 80). Имя сайта — `CHAR_DOMAIN`, папка
 # сертификатов и журнала (запись для пользователя службы) — `CHAR_DATA`, обе в /volume1/charbuilder/env.
-# Таймауты — как в `deploy/Caddyfile` для VPS.
+# Таймауты и `admin off` — как в `deploy/Caddyfile` для VPS: Caddy перезапускает `charbuilder.sh` (`restart`, сторож).
 {
+	admin off
 	http_port 8080
 	https_port 8443
 	servers {

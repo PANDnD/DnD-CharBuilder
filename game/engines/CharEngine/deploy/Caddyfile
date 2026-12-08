@@ -1,8 +1,11 @@
 # Конструктор на сайте: Caddy перед сервером сайта (`charbuilder.service`, 127.0.0.1:8000). Ставится так:
-#   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl restart caddy
+# Админки Caddy нет (`admin off`: её порт 127.0.0.1:2019 меняет настройки без пароля любому процессу машины), поэтому
+# `systemctl reload caddy` не работает — после правки `restart`.
 # Адрес сайта — первая строка блока ниже: без домена — http://localhost:8080 (проба на своей машине); на сервере —
 # домен (например, `char.example.org`), и Caddy сам получит и будет продлевать HTTPS от Let's Encrypt.
 {
+	admin off
 	servers {
 		timeouts {
 			read_header 10s
