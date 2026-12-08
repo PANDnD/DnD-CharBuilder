@@ -28,11 +28,15 @@ STEALTH = 'skill.stealth'
 # Правило «доспех без владения» (PHB, гл. 5): ▼ бросков Силы и Ловкости — его `mech.rolls`; действует на героя, пока
 # надет доспех или щит без владения (`_ac`: `self.worn_state['unproficient']`, `_worn_rules`).
 UNPROFICIENT = 'armor.unproficient'
+# Строка окна КД о щите без обучения у редакции, где он КД не даёт (`Edition.shield_needs_training`, 2024).
+UNTRAINED_SHIELD = 'Нет обучения обращению со щитом — бонуса КД нет.'
 # Части КД листа у плитки `ac` (`_ac`), по ним бой считает базовый КД по формуле эффекта (`mech.ac_base`: «Доспехи
 # мага» — 13 + Ловкость, `dmlib.armorclass.armor_class`): `variant_ac` — КД выбранного варианта (без доспехов, «Защита
 # без доспехов», доспех) без щита и прибавок; `wearing` — категория надетого доспеха, как условие `if.wearing`
-# (`worn_state`); без доспеха ключа нет. Правка числа плитки рукой (`dm char stat`) снимает их, как окно `hint`.
-AC_PARTS = ('variant_ac', 'wearing')
+# (`worn_state`); без доспеха ключа нет. Для печатного листа: `no_shield` — КД того же варианта без надетого щита (щита
+# не надето — ключа нет), `shield` — прибавка лучшего щита инвентаря, которым герой владеет (магическая — если действует;
+# такого щита нет — ключа нет). Правка числа плитки рукой (`dm char stat`) снимает их все, как окно `hint`.
+AC_PARTS = ('variant_ac', 'wearing', 'no_shield', 'shield')
 # О вещи, которой нет (`_ac_options`: о вещах): строк окна нет, штрафа скорости нет, помехи Скрытности нет, владеть нечем.
 NOTHING = ([], 0, False, True)
 
@@ -64,7 +68,9 @@ class Gear:
         дают и в варианты не идут; надетый — «без КД» (вещь, категория доспеха, вариант самой записи: КД тогда только
         от него), с заметкой, недостатками носящего и прибавками «в доспехе», что не действуют (`_armored_bonuses`:
         «Оборона» — тортл выгоды от ношения доспеха не получает).
-        Щиты — (бонус, вещь). О вещах — по названию вещи (строки окна, штраф скорости, есть ли
+        Щиты — (бонус, вещь); надетый щит без владения у редакции с `Edition.shield_needs_training` (2024) — с бонусом 0,
+        строкой окна `UNTRAINED_SHIELD` и без правила `UNPROFICIENT` (в «о вещах» — как с владением: штрафов нет).
+        О вещах — по названию вещи (строки окна, штраф скорости, есть ли
         помеха Скрытности, владеет ли): нет владения и недостатки ношения (`_armor_drawbacks`).
         """
         refs = self.refs
@@ -92,7 +98,11 @@ class Gear:
                 continue
             # без владения — текст правила (`UNPROFICIENT`), его ▼ — пометками бросков (`_worn_rules`)
             oo, penalty, disadvantage = ([] if is_proficient else ['Нет владения. ' + to_html(refs.records[UNPROFICIENT]['text'])]), 0, False
-            if 'bonus' in ac:
+            if 'bonus' in ac and not is_proficient and refs.edition_rules.shield_needs_training:
+                # щит без обучения (2024): КД не даёт, штрафов брони нет — правило `UNPROFICIENT` его не касается
+                shields.append((0, v))
+                oo, is_proficient = [UNTRAINED_SHIELD], True
+            elif 'bonus' in ac:
                 shields.append((ac['bonus'] + plus, v))
             elif no_armor:
                 if not v.get('worn'):
@@ -181,15 +191,16 @@ class Gear:
             shield = max(shields, key=lambda x: x[0], default=None)
             allowed = options
 
-        def variant_total(option):
+        def variant_total(option, shield=shield):
             """
-            (КД, что его даёт) варианта: со щитом, где он к варианту идёт, и с прибавками умений,
-            чьё условие `ac.if` выполнено в этом варианте («Душа кузницы» — в тяжёлом).
+            (КД, что его даёт) варианта: со щитом `shield` (по умолчанию — выбранный), где он к варианту идёт, и с
+            прибавками умений, чьё условие `ac.if` выполнено в этом варианте («Душа кузницы» — в тяжёлом).
             """
             armor_class, armored, what, shield_ok, cat, _v = option
             # надетый доспех без выгоды — надет только у варианта-панциря; другие варианты — как без него
             worn_state = {'armor': cat or (no_ac_category if option is shell else None), 'shield': bool(shield) and shield_ok}
-            if shield and shield_ok:
+            # щит без обучения (бонус 0, `UNTRAINED_SHIELD`) надет, но источником КД не назван
+            if shield and shield_ok and shield[0]:
                 armor_class += shield[0]
                 what += ' и ' + name_html(shield[1]['name']).lower()
             for rid, ac in self._ac_bonuses(armored, worn_state):
@@ -235,6 +246,12 @@ class Gear:
         if others:
             window.append('Другие варианты: %s.' % '; '.join('%s — %d' % (chunk, n) for n, chunk in others))
         parts = {'variant_ac': chosen[0], **({'wearing': self.worn_state['armor']} if self.worn_state['armor'] else {})}
+        if with_shield:
+            parts['no_shield'] = variant_total(chosen, None)[0]
+        # щит для печати — лучший из тех, которыми герой владеет (надетый без владения сюда не идёт)
+        owned = [n for n, v in shields if (item_notes.get(v['name'].lower()) or NOTHING)[3]]
+        if owned:
+            parts['shield'] = max(owned)
         return armor_class, window, penalty, parts
 
     def _worn_rules(self):

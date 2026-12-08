@@ -16,7 +16,8 @@
   а не стартовому;
 - из листа — имя, приключение, вкладки (кроме прежнего стандартного названия бланка — `OLD_TAB_TITLES`: его
   заменяет название нового листа; это переход формы листа, а не отставание от рецепта — строкой в `form_changes`,
-  не в `changes`, как и поля, которых в листе не было, — `NEW_FIELDS`), тема, текущие и временные хиты, остатки
+  не в `changes`, как и поля, которых в листе не было, — `NEW_FIELDS`), тема (кроме выбранной в рецепте — поле
+  `theme`, `sheetthemes`: она из нового листа; строкой изменений не идёт), текущие и временные хиты, остатки
   ресурсов и ячеек, эффекты, снаряжение, монеты, умения, добавленные в
   игре, строки атаки вещей, которых нет в справочнике, заклинания, добавленные в игре,
   «Черты и биография» (кроме строк
@@ -39,6 +40,7 @@
 """
 import copy
 
+from . import sheetthemes
 from .build import build
 from .hitdice import HIT_DICE, carried_parts, parts_words
 from .inventory import diff_lines, follow_copies, with_tables
@@ -187,9 +189,10 @@ def _from_item(refs, card):
     return refs.file.get(card.get('of')) == 'magic-items'
 
 
-def _gear(old, old_recipe, recipe, refs, items):
+def _gear(old, old_recipe, recipe, refs, items, old_refs=None):
     """
     Снаряжение обновлённого листа и сборка по нему → (сборка старого рецепта, сборка нового, вещи, строки изменений).
+    Старый рецепт собирается `old_refs` (нет — `refs`): справочники его книг наследия (`update`).
     Список со страницы (`items`) — снаряжение как есть, КД и атаки — по нему, в изменениях — разница с листом
     (`inventory.diff_lines`; при смене набора список ведёт сервер конструктора — `inventory.follow_kit`). Без него (движок:
     `dm char pick`, `dm char levelup`, `dm char item`) — снаряжение листа как есть: по стартовому набору оно не
@@ -197,7 +200,7 @@ def _gear(old, old_recipe, recipe, refs, items):
     изобретателя — разницей наборов рецептов (`inventory.follow_copies`: сменили инфузию). Лист до отметок «надето»
     получает их от сборки (`_mark_worn`).
     """
-    was_result = build(old_recipe, refs)
+    was_result = build(old_recipe, old_refs or refs)
     before = was_result['sheet']
     gear_items = old['sheet'].get('equipment') or []
     if items is not None:
@@ -220,7 +223,7 @@ def _gear(old, old_recipe, recipe, refs, items):
     return was_result, fresh_one, gear_items, worn_notes + gear_changes
 
 
-def update(old, old_recipe, recipe, refs, from_items=False, items=None):
+def update(old, old_recipe, recipe, refs, from_items=False, items=None, old_refs=None):
     """
     {'sheet': пять блоков, 'changes': [что поменялось словами], 'form_changes': [переход формы листа словами —
     прежнее стандартное название вкладки (`_tab_titles`), поля, которых в листе не было (`_new_fields`)], 'errors',
@@ -232,14 +235,18 @@ def update(old, old_recipe, recipe, refs, from_items=False, items=None):
     текущие — в той же доле от максимума, с округлением вниз (слово игрока 21.10.2026: было
     полное — полное, было 70% — 70% нового).
     `items` — список вещей героя со страницы конструктора (шаг 7.9б): снаряжение листа — он (`_gear`).
+    `old_refs` — справочники старого рецепта, когда у него другие книги наследия (`chargen.legacy`: книгу 2014 у героя
+    2024 сняли или добавили на странице), иначе `refs` старого рецепта не соберут; нет — `refs`.
     """
-    was_result, fresh_one, gear_items, gear_lines = _gear(old, old_recipe, recipe, refs, items)
+    was_result, fresh_one, gear_items, gear_lines = _gear(old, old_recipe, recipe, refs, items, old_refs)
     before = was_result['sheet']
     new_sheet = fresh_one['sheet']
     out = copy.deepcopy(old)
     s, o, n = out['sheet'], old['sheet'], new_sheet['sheet']
     sp, osp = out['spells'], old.get('spells') or {}
     changes = _diff_header(out, old, before, new_sheet, gear_items, gear_lines, refs)
+    if sheetthemes.dark(refs, recipe.get('theme')) is not None:
+        out['meta']['theme'] = new_sheet['meta']['theme']
     changes += _diff_hp(s, o, n, from_items)
     _recipe_blocks(s, n)
     changes += _diff_resources(s, o, n, before, refs)

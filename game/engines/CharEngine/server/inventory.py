@@ -12,12 +12,15 @@ import re
 from chargen import build_without_stale, equip, info
 from chargen.inventory import follow_kit, record_ref
 from chargen.itemref import ItemRefError, default_name, nearest_records, new_items, page_text
+from chargen.recipe import edition_of
 from chargen.recipeform import recipe_field
 from chargen.refs import COINS
 from chargen.sheet_html import from_html, name_fault, to_html
 from chargen.slots import add_to_stack, item_base, own_text, take_away
 from chargen.stackcount import (ItemsError, StackError, item_words, rows, stack_count, tail_words, typed_count,
                                  with_count)
+
+from . import editions
 
 
 def bare(rows):
@@ -40,14 +43,17 @@ def follow(r, items, was, recipe, result):
     """
     Список вещей героя при сборке `result` рецепта `recipe`. Списка нет (новый герой, первый заход) — стартовый
     список (`start_list`). Есть, а рецепт `was`, от которого он пошёл, другой — `follow_kit` по долям набора `was` и
-    `recipe`: у выбора с новым ответом доля старого уходит, нового приходит, свои вещи остаются. Рецепта `was` нет или
-    он тот же — список как есть (ничего не строится).
+    `recipe`: у выбора с новым ответом доля старого уходит, нового приходит, свои вещи остаются. Рецепта `was` нет, он
+    тот же или другой редакции (`edition_of`: доли наборов разных правил не сравнить) — список как есть (ничего не
+    строится). `was` собирается справочниками своих книг (`editions.of_recipe`): книгу наследия на странице сняли — у `r`
+    рецепта `recipe` её уже нет, и сборка `was` ими — отказ.
     """
     if items is None:
         return start_list(result)
-    if not was or was == recipe:
+    if not was or was == recipe or edition_of(was) != edition_of(recipe):
         return items
-    return bare(follow_kit(r, items, kit_of(build_without_stale(dict(was), r)[1]), kit_of(result)))
+    return bare(follow_kit(r, items, kit_of(build_without_stale(dict(was), editions.of_recipe(was))[1]),
+                           kit_of(result)))
 
 
 def tips(r, items):

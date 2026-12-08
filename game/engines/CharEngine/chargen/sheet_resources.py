@@ -127,12 +127,13 @@ class SheetResources:
     def _regain_entry(self, r, x):
         """
         Элемент `regain` строки ресурса `r` по событию `x` (`build.regain`): {when, amount или fraction[, min][, empty][,
-        set], label} — `label` — подпись словаря («при броске инициативы, если не осталось: +4»; с `set` — «…: становится
-        1»; доля — `refs.regain_amount_words`), её показывают стол и `dm sheet`. Два умения на одно событие — большее.
+        set][, up_to], label} — `label` — подпись словаря («при броске инициативы, если не осталось: +4»; с `set` — «…:
+        становится 1»; с `up_to` (2024: «Высшее вдохновение») — «…: до 2»; сумма словами — `refs.regain_amount_words`), её
+        показывают стол и `dm sheet`; восполнение до числа применяет движок (Е6). Два умения на одно событие — большее.
         Запас из разных источников — одна строка (`adds_to`), строк «того же запаса» нет.
         """
         e = {k: x[k] for k in ('when', 'amount', 'fraction', 'min') if k in x}
-        for k in ('empty', 'set'):
+        for k in ('empty', 'set', 'up_to'):
             if x.get(k):
                 e[k] = True
         e['label'] = '%s%s: %s' % (self.refs.label('regain', ['when'], x['when']),

@@ -40,13 +40,13 @@
 модификатора + уровня класса; у героя нескольких готовящих классов — у каждого свои); заклинания
 домена — `always_prepared` заглавной записи подкласса. Черта с заклинаниями: класс — `"Посвящённый в магию#choices/0"`, заклинания его
 списка — следующими выборами черты.
-Умение, которое можно взять несколько раз (`repeatable`: «Копия магического предмета»), — у
+Умение, которое можно взять несколько раз (`retake`: «Копия магического предмета»), — у
 второй копии и дальше свои выборы: `"Инфузия: Копия магического предмета#2#choices/0"`.
 Значение — всегда список: id записей, номера вариантов или характеристики.
 """
 import itertools
 
-from .refs import Refs
+from .legacy import legacy_refs
 from .abilities import ABILITIES, AbilityScores
 from .faults import Faults
 from .given import Granted
@@ -57,7 +57,7 @@ from .sources_requires import SourceRequires
 from .sources_kit import SourceKit
 from .spells import Spells
 from .spellsources import SpellSources
-from .recipe import Recipe, books_of, can_raise, character_level, level_limits, order_mixed
+from .recipe import Recipe, books_of, can_raise, character_level, check_edition, edition_of, level_limits, order_mixed
 from .recipeform import sift
 from .levelscale import LevelScale
 from .multiclass import Multiclass
@@ -88,13 +88,17 @@ class Builder(Faults, Granted, Choices, Sources, SourceRepeats, SourceRequires, 
              LevelScale, Multiclass, Sheet, Biography, SheetSpells, SpellNumbers, SpellWays, SpellCards, Gear, Attacks,
              WeaponMarks, WeaponFilter, Unarmed, Cantrips, OnHit, SheetSpent,
              MagicItems, NumberWindows, OwnedLines, SheetResources, SheetRolls, SheetDice, SpellSources):
-    def __init__(self, recipe, refs, items=None):
+    def __init__(self, recipe, refs, items=None, prepare_all=False):
         self.r, self.form_faults = sift(recipe)    # рецепт без мест не того вида и ошибки этих мест
+        self.prepare_all = prepare_all     # подготовка обязательна (`build`)
+        check_edition(self.r, refs)        # справочники не той редакции или книги другой — отказ `RefError`
         self.refs = refs
         self.on_hand = items       # вещи листа ({name, worn, ref, …}): по ним КД и атаки, они же — снаряжение листа;
         #                            None — стартовый набор
         self.books = books_of(self.r)      # книги рецепта: записи других не видны
-        self.choices = self.r.get('choices') or {}
+        # ответы рецепта — копией: сборка дописывает заданные записью (`Sources._preset`), рецепт вызывающего тот же
+        self.choices = dict(self.r.get('choices') or {})
+        self.set_by = {}         # {путь выбора: запись, что задала ответ} — `Sources._preset`
         self.all_choices = []              # каждый выбор героя с ответом рецепта (value) или без
         self.stale = []         # ответы рецепта на выборы, которых у героя больше нет
         self.opened_choices = []
@@ -111,6 +115,7 @@ class Builder(Faults, Granted, Choices, Sources, SourceRepeats, SourceRequires, 
         self.requirements = []       # (выбор черты, уровень): варианты проверяются в конце
         self.conditional_choices = []          # (выбор, запись, `options_if`, выбор без них): варианты по условию — в конце
         self.taken_ = {}            # (запись, номер выбора) → выбранное прежде (повторяемая черта)
+        self.folded = {}            # умение, которое лист заменил выбранным (вся сборка — выбор) → уровень: `_has_feature`
         # что набрано из источников
         self.asi = {a: 0 for a in ABILITIES}
         self.journal_ = []           # (уровень, источник, характеристика, прибавка) — для требований
@@ -167,6 +172,7 @@ class Builder(Faults, Granted, Choices, Sources, SourceRepeats, SourceRequires, 
         self.magical_secrets = {}          # (класс, уровень класса) → сколько заклинаний выбора `known` (Тайны магии)
         self.expertise = []   # выборы `expertise`: варианты сверяются с владениями в конце
         self.weapon_choices = []  # выборы `weapons`: варианты сверяются с владениями в конце
+        self.known_spell_choices = []   # выборы из известных заклинаний: сверка в конце (`_check_known_spells`)
         self.features_ = []           # [id, имя, текст, скобки, уровень]: скобки при источнике — откуда («дварф»)
         #                            и выбранное (`_mark`: «огонь»); в лист — `_with_die`
         self.gear_items = []             # {'id', 'ref', 'name', 'count', 'text'}
@@ -182,12 +188,12 @@ class Builder(Faults, Granted, Choices, Sources, SourceRepeats, SourceRequires, 
         self.coins = {}
 
 
-def assembled(recipe, refs=None, items=None):
+def assembled(recipe, refs=None, items=None, prepare_all=False):
     """
-    (сборка, лист) по рецепту и вещам `items` (как у `build`): сама сборка — тем, кому нужны её правила, а не
-    ответ (`catalog.fits`: владения, условие настройки, Сила).
+    (сборка, лист) по рецепту и вещам `items` (как у `build`, и `prepare_all`): сама сборка — тем, кому нужны её
+    правила, а не ответ (`catalog.fits`: владения, условие настройки, Сила).
     """
-    builder = Builder(recipe, refs or Refs(), items)
+    builder = Builder(recipe, refs or legacy_refs(edition_of(recipe), books_of(recipe)), items, prepare_all)
     return builder, builder.assemble()
 
 
@@ -200,8 +206,10 @@ def in_extended_list(recipe, refs, rid):
     return builder.readable(rid), builder.spell_lists()
 
 
-def build(recipe, refs=None, items=None, offers=False):
+def build(recipe, refs=None, items=None, offers=False, prepare_all=False):
     """
+    `prepare_all` — подготовка заранее обязательна (страница конструктора, его сервер): выбор `#prepared` с недобором —
+    меньше, чем можно (`Spells._preparation`), — в `open`; без флага (`dm char new`, `dm char levelup`) — по желанию.
     `items` — список вещей героя (строки `equipment` листа: `{name, worn, ref, …}`, шаг 7.9б — одна истина):
     снаряжение листа — он сам (копиями, таблицы — из записей), а не стартовый набор; КД и строки атаки — по нему
     (повышение уровня готового героя, страница конструктора); КД — по надетым, а если отметок `worn` нет ни у
@@ -257,7 +265,7 @@ def build(recipe, refs=None, items=None, offers=False):
     `multiclass` (`choices._origin`), у «Вместо …» замены — `replaces` (id забытого), у навыков сразу с компетентностью
     («Благословение знаний») — `expert`: имеющийся навык среди вариантов, и его можно выбрать.
     """
-    builder, sheet_doc = assembled(recipe, refs, items)
+    builder, sheet_doc = assembled(recipe, refs, items, prepare_all)
     errors, stale, given = builder.errors_, builder.stale, builder.given_before
     if builder.form_faults:
         # прочие ошибки и лишние ответы — следствия пустых мест: снять их значило бы потерять верные ответы рецепта
@@ -277,7 +285,7 @@ def build(recipe, refs=None, items=None, offers=False):
                 'offer_scores': builder.offer_scores()} if offers else {})}
 
 
-def build_without_stale(recipe, refs, given=False, offers=False):
+def build_without_stale(recipe, refs, given=False, offers=False, prepare_all=False):
     """
     (рецепт без ответов на выборы, которых у героя нет, его сборка): сменили расу или вариант
     снаряжения — ответы прежних убираются; убранный ответ может унести выборы под ним, поэтому
@@ -285,13 +293,13 @@ def build_without_stale(recipe, refs, given=False, offers=False):
     сборке (`build` → `given`: предыстория дала навык, выбранный классом, черта, заклинание, компетентность),
     их заметки — в `dropped` сборки (ставит в `notes` тот, кто отдаёт последнюю сборку: сервер собирает ещё раз
     со списком вещей); выбор открывается заново. Так — у страницы конструктора; повышение уровня их не
-    снимает: старый рецепт с таким ответом там — отказ. `offers` — как у `build`.
+    снимает: старый рецепт с таким ответом там — отказ. `offers` и `prepare_all` — как у `build`.
     """
-    result, dropped = build(recipe, refs, offers=offers), []
+    result, dropped = build(recipe, refs, offers=offers, prepare_all=prepare_all), []
     while result['stale'] or (given and result['given']):
         drop = set(result['stale']) | (set(result['given']) if given else set())
         dropped += list(result['given'].values()) if given else []
         recipe = dict(recipe, choices={k: v for k, v in (recipe.get('choices') or {}).items() if k not in drop})
-        result = build(recipe, refs, offers=offers)
+        result = build(recipe, refs, offers=offers, prepare_all=prepare_all)
     result['dropped'] = dropped
     return recipe, result

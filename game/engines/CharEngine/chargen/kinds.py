@@ -39,8 +39,21 @@ def is_subrace(rec):
 
 
 def is_background(rec):
-    """Предыстория справочника предысторий: есть умение, и это не запись умения (`background`)."""
-    return bool(rec.get('feature')) and not rec.get('background')
+    """
+    Предыстория справочника предысторий: есть умение (2014) или черта без выбора (`build.feat`, 2024 — умения у неё нет),
+    и это не запись умения (`background`).
+    """
+    return bool(rec.get('feature') or (rec.get('build') or {}).get('feat')) and not rec.get('background')
+
+
+def is_tome(build):
+    """
+    Том или руководство по сборке магического предмета `build`: прибавка к характеристике (`asi`) без места ношения
+    (`slot`) и основы (`base_item`) — читается, а не носится. 2014 — с `asi_max_raise` (предел выше на прибавку), 2024 —
+    `asi_max: 30` («Том чистых мыслей»), «Книга восторженных деяний» — 24. Камни Йоун (`slot: none`), «Пояс дварфов»,
+    «Молот грома» (`base_item`) — не тома.
+    """
+    return bool(build.get('asi')) and 'slot' not in build and 'base_item' not in build
 
 
 def is_alignment(rec):

@@ -14,8 +14,6 @@ from .dialog import ask_dir
 from .paths import ROOT
 
 router = APIRouter()
-# что можно записать: рецепт и блоки листа — в папку героя или в её `sheet/` (`save.write`)
-WRITABLE = frozenset(save.SHEET_FILES) | {save.NESTED + '/' + f for f in save.SHEET_FILES}
 
 
 @router.get("/api/root", response_class=PlainTextResponse)
@@ -58,10 +56,10 @@ def write(body: dict = Body(...)):
     """
     `{path, dir, files}` — ответ записи `/api/save`: {путь внутри папки: текст} в папку `path`/`dir` (`save.put`, через
     `.tmp`; папки нет — создаётся) → `{path}`: папка героя, куда записано. Пишется только рецепт и блоки листа
-    (`WRITABLE`), иначе — 400 и ничего не записано.
+    (`save.writable`), иначе — 400 и ничего не записано.
     """
     place, files = _place(body), body.get("files")
-    if not isinstance(files, dict) or not all(k in WRITABLE and isinstance(v, str) for k, v in files.items()):
-        raise HTTPException(400, "files — {файл листа или рецепта: текст}: %s" % ", ".join(sorted(WRITABLE)))
+    if not save.writable(files):
+        raise HTTPException(400, save.WRITABLE_SAID)
     save.put(place, files)
     return {"path": os.path.abspath(place)}

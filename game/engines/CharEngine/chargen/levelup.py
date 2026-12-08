@@ -16,7 +16,8 @@
 - выбор или поле, которые старая сборка ждала без ответа (справочник разметил их позже), —
   ответить можно сейчас; кроме стартового снаряжения (`equipment` выбора, слово игрока 11.11.2026): его выборы —
   только в полном конструкторе, при повышении заперты и без ответа, вещи в игре — командами вещей;
-- подкласс, если его ещё не было (на каком уровне он даётся, сверяет сборка).
+- подкласс, если его ещё не было (на каком уровне он даётся, сверяет сборка);
+- выбор с числом по Бонусу мастерства (`pick_proficiency`: «Ритуальный заклинатель»), пока к нему можно добавить.
 Ответы старого рецепта на выборы, которых у героя уже нет, убираются, как их убирает сервер.
 
 Новый уровень — одного класса (PHB, гл. 6): взятого или нового (`raised`); нового — если выполнены требования к
@@ -34,10 +35,10 @@ from collections import Counter
 
 from .build import build, build_without_stale
 from .levelscale import MAX_LEVEL
-from .recipe import books_of, can_raise, character_level, classes_of, hero_order, hp_rolls
-from .recipeform import FIELD_TITLES, recipe_field
+from .recipe import books_of, can_raise, character_level, classes_of, edition_of, hero_order, hp_rolls, subclass_from
+from .recipeform import COPIED_FIELD, FIELD_TITLES, recipe_field
 from .refcosts import SLOT_BLOCKS
-from .refs import DEFAULT_BOOKS, Refs
+from .legacy import legacy_refs
 from .update import with_books
 
 # Поля рецепта, которые свободны при повышении (слово игрока 26.10.2026); классы, их порядок уровней, выборы и
@@ -58,11 +59,12 @@ def _past(old, refs, offers=False):
 def _fixed(result):
     """
     Выборы сборки, которые стоят {путь: выбор}: без подготовленных, игровых и ждавших ответа; выбор стартового
-    снаряжения (`equipment`) стоит и без ответа.
+    снаряжения (`equipment`) стоит и без ответа; выбор, к которому с уровнем можно добавить (`grows`: число —
+    Бонус мастерства, «Ритуальный заклинатель»), не стоит: на прежнем уровне его ответ полон.
     """
     waiting = {c['path'] for c in result['open']}
     return {c['path']: c for c in result['choices']
-            if not c.get('prepared') and not c.get('in_game')
+            if not c.get('prepared') and not c.get('in_game') and not c.get('grows')
             and (c['path'] not in waiting or c['equipment'])}
 
 
@@ -71,7 +73,7 @@ def locked(old, refs=None):
     Пути выборов, которые при повышении героя с рецептом `old` менять нельзя: ответ на них
     (или его отсутствие) стоит как в `old`. Для страницы — запереть их.
     """
-    refs = refs or Refs()
+    refs = refs or legacy_refs(edition_of(old), books_of(old))
     return set(_fixed(_past(old, refs)[1]))
 
 
@@ -107,6 +109,48 @@ def raised(old, cls, roll=None):
     return out
 
 
+def upto(recipe, n, refs):
+    """
+    Рецепт героя `recipe` до уровня героя `n` — обратное `raised`: уровни героя `order[:n]` (`hero_order`), строки
+    `classes` на своих местах с уровнем по ним — класс без уровней убран, подкласс класса ниже уровня его выбора
+    (`recipe.subclass_from` по справочникам `refs`) снят; `order` — когда классов осталось два и больше (одно правило
+    со страницей: у одного класса поля нет); `hp_rolls` — броски уровней 1…`n`, если поле было; прочитанные тома (`tomes`) и переписанное в
+    книгу (`spellbook_copied`) — уровнем героя не выше `n` (уровня выше `n` у рецепта до `n` ещё нет). Ответы на выборы старших
+    уровней стоят: сборка их не применяет (`stale`). Без проверок `n` (1…уровень героя — у вызывающего). Для «было →
+    стало» уровня героя (сервер конструктора, `/api/level`).
+    """
+    order = hero_order(recipe)[:n]
+    rows = []
+    for c in recipe_field(recipe, 'classes') or []:
+        level = order.count(c.get('class'))
+        if not level:
+            continue
+        row = dict(c, level=level)
+        feature = subclass_from(refs, row['class']) if row.get('subclass') else None
+        if feature and level < int(feature[1].get('level') or 1):
+            row.pop('subclass')
+        rows.append(row)
+    out = {k: v for k, v in recipe.items() if k != 'order'}
+    out['classes'] = rows
+    if len(rows) > 1:
+        out['order'] = order
+    if 'hp_rolls' in recipe:
+        out['hp_rolls'] = (recipe_field(recipe, 'hp_rolls') or [])[:n]
+    for field in ('tomes', COPIED_FIELD):
+        if field in recipe:
+            out[field] = [t for t in recipe_field(recipe, field) or [] if not _above(t, n)]
+    return out
+
+
+def _above(row, n):
+    """
+    Запись `{id, level}` рецепта (том, переписанное в книгу) — уровня героя выше `n`; неверный уровень — не выше: его
+    ошибку скажет сборка.
+    """
+    level = row.get('level') if isinstance(row, dict) else None
+    return type(level) is int and level > n
+
+
 def offers(old, books, refs):
     """
     Классы, которые герой с рецептом `old` может взять впервые новым уровнем, и почему нельзя (`class_offers` сборки:
@@ -116,10 +160,10 @@ def offers(old, books, refs):
     старого рецепта как в разборе (`_past`: книги его записей, без устаревших ответов), классы — голов книг `books`;
     со сборкой рецепта на книгах `books` это одно и то же, пока книги не убраны (убранная — нарушение повышения).
     """
-    return _past(old, refs, list(books or DEFAULT_BOOKS))[1]['class_offers']
+    return _past(old, refs, list(books or refs.default_books))[1]['class_offers']
 
 
-def review(old, new, refs=None, with_offers=False, built=None):
+def review(old, new, refs=None, with_offers=False, built=None, old_refs=None, prepare_all=False):
     """
     Повышение героя с рецептом `old` до рецепта `new` одним разбором — для страницы и сервера:
     {'level': уровни героя [старый, новый] (у предела — он дважды), 'can_raise': есть ли куда расти (`can_raise`),
@@ -137,12 +181,15 @@ def review(old, new, refs=None, with_offers=False, built=None):
     записей: запись новой книги в `new` — новая книга, её добавлять можно. `built` — сборка рецепта `new` без вещей,
     если она у вызывающего уже есть (`build`, `build_without_stale`): берётся, когда у `new` книги записей уже
     дописаны (`with_books` его не меняет), иначе `new` собирается заново. Старый и новый рецепт — по одной сборке.
+    `prepare_all` — сборка `new` с обязательной подготовкой (`build`: сервер конструктора); старого — без неё.
+    `old_refs` — справочники `old`, когда у него другие книги наследия (`chargen.legacy`: книгу 2014 героя 2024 сняли
+    на странице), иначе `refs` его не соберут и разбор не дойдёт до нарушения «книгу не убрать»; нет — `refs`.
     """
-    refs = refs or Refs()
+    refs = refs or legacy_refs(edition_of(new), books_of(new))
     booked = with_books(new, refs)
     total = built if built is not None and booked == new else None
     new = booked
-    old, result = _past(old, refs, books_of(new) if with_offers else False)
+    old, result = _past(old, old_refs or refs, books_of(new) if with_offers else False)
     fixed = _fixed(result)
     waiting = {c['path'] for c in result['open']}
     # и пустое в старом рецепте стоит (томов не было — при повышении не прочитать)
@@ -150,7 +197,7 @@ def review(old, new, refs=None, with_offers=False, built=None):
     fields += ['class'] + ['classes/%d/subclass' % i for i, c in enumerate(recipe_field(old, 'classes') or [])
                            if c.get('subclass')]
     if total is None:
-        total = build(new, refs)
+        total = build(new, refs, prepare_all=prepare_all)
     was = character_level(old)
     out = {'level': [was, min(MAX_LEVEL, was + 1)], 'can_raise': can_raise(old), 'raised': _raised_class(old, new),
            'locked': sorted(fixed), 'fields': fields, 'books': books_of(old),
@@ -197,15 +244,21 @@ def _prepared_growth(was, now):
 def gains(was, now):
     """
     Что меняют в числах листа повышение: от листа `was` (пять блоков, как в папке героя) к листу `now` (тот, что запишет
-    сохранение) — только изменившееся: {'hp': максимум хитов [было, стало], 'proficiency': бонус мастерства строками
-    плитки [было, стало], 'slots': [{block — ключ блока листа (`refcosts.SLOT_BLOCKS`), level, total: [было, стало]}]}.
-    Временные ячейки — не в счёт.
+    сохранение) — только изменившееся: {'hp': максимум хитов [было, стало], 'abilities': [{id, k — подпись блока
+    характеристики, score: значение [было, стало]}] (том, увеличение характеристик, черта), 'proficiency': бонус
+    мастерства строками плитки [было, стало], 'slots': [{block — ключ блока листа (`refcosts.SLOT_BLOCKS`), level,
+    total: [было, стало]}]}. Временные ячейки — не в счёт.
     """
     was, now = was['sheet'], now['sheet']
     out = {}
     hp = [(s.get('hp') or {}).get('max', 0) for s in (was, now)]
     if hp[0] != hp[1]:
         out['hp'] = hp
+    before = {a['id']: a.get('score') for a in was.get('abilities') or [] if a.get('id')}
+    abilities = [{'id': a['id'], 'k': a.get('k', ''), 'score': [before[a['id']], a.get('score')]}
+                 for a in now.get('abilities') or [] if a.get('id') in before and before[a['id']] != a.get('score')]
+    if abilities:
+        out['abilities'] = abilities
     bonus = [next((x['v'] for x in s.get('stats') or [] if x.get('id') == 'proficiency'), '') for s in (was, now)]
     if all(bonus) and bonus[0] != bonus[1]:   # лист без `id` плиток (старый) — не сравнить
         out['proficiency'] = bonus

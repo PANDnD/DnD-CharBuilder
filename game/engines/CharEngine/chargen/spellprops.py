@@ -25,18 +25,23 @@ from .refs import costs
 from .refcosts import block_costs, cost_types, cost_words
 from .sheet_html import to_html
 from .spellrange import spell_range
-from .upcast import GROWTH_KEY, STEPS, concentration_at, growth_words, part_at, steps_at
+from .upcast import FORM as SLOT_GROWTH, GROWTH_KEY, STEPS, concentration_at, growth_words, part_at, steps_at
 
 # Книжная строка времени накладывания пишет затрату-действие числом и подписью затраты словаря: «1 действие»,
 # «1 бонусное действие»; у реакции после неё — повод: «1 реакция, совершаемая вами, когда…». Её берёт сверка
 # разработки `casting_time` ↔ `mech.cost` (`check_spell_fields.py`).
 BOOK_COST = '1 %s'
 BOOK_REACTION = BOOK_COST + ', '
+# Начало строки реакции 2024 (слова next.dnd.su): подпись затраты с заглавной, без числа — «Реакция, совершаемая вами,
+# когда…» (`reaction_when`).
+BOOK_REACTION_BARE = '%s, '
 # Затраты, которые лист метит «⚡» (легенда стола: «⚡ реакция или бонусное действие»).
 FAST_COSTS = ('bonus', 'reaction')
 # Компоненты заклинания: буква книжной строки `components.raw` и флаг записи, в порядке книги («В, С, М (…)»). Метки
 # листа и сверка разработки `raw` ↔ флаги (`check_spell_fields.py`).
 COMPONENT_LETTERS = (('В', 'verbal'), ('С', 'somatic'), ('М', 'material'))
+# Коды компонентов у карточки листа (`comp_codes`): одни у обеих редакций, их сверяет лист стола (фронтенд `spellicons.js`).
+COMPONENT_CODES = {'verbal': 'v', 'somatic': 's', 'material': 'm'}
 # Буква материального компонента (`COMPONENT_LETTERS`): осталась у способа — карточка показывает материал.
 MATERIAL_LETTER = next(t for t, k in COMPONENT_LETTERS if k == 'material')
 # Книжная длительность заклинания с концентрацией начинается с этого слова; метка `conc` листа — его сокращение. Его
@@ -55,10 +60,11 @@ PROPS = {'casts': 'Наложение', 'reaction': 'Реакция', 'attack': 
          'damage_bonus': 'Прибавка к урону'}
 # Свойства строки атаки (`spells.weapons[].props`): ключ → подпись. Атака, спасбросок и урон — те же, что у карточки;
 # дальность — то же понятие, что дистанция заклинания, у оружия по книге «Дальность»; бросок двумя руками и метанием,
-# свойства оружия, оружие заговора-клинка и пометка «оружие магическое» (её читает бой) — свои. Прочие пометки строки
-# («Крит», «Владение», «Пометка»…) — без ключа: их показывают подписью, по смыслу их никто не выбирает.
+# свойства оружия, оружие заговора-клинка, пометка «оружие магическое» (её читает бой) и свойство мастерства (2024,
+# `WeaponMarks._mastery`) — свои. Прочие пометки строки («Крит», «Владение», «Пометка»…) — без ключа: их показывают
+# подписью, по смыслу их никто не выбирает.
 ATTACK_PROPS = dict(PROPS, range='Дальность', versatile='Двумя руками', thrown='Метнуть', properties='Свойства',
-                    weapon='Оружие', magic='Магическое')
+                    weapon='Оружие', magic='Магическое', mastery='Мастерство')
 
 
 def prop_row(key, v, labels=PROPS):
@@ -127,13 +133,16 @@ def material(rec):
 def reaction_when(refs, rec):
     """
     «Когда» реакции — свойство `reaction`, только у записи с затратой `reaction` в `mech.cost`. Текст — показ: хвост
-    книжной `casting_time` после «1 реакция, » (`BOOK_REACTION` с подписью затраты) и «совершаемая (вами),»: «когда вы
-    видите…». Книжная строка не этой формы — None: свойства нет, а не книжная строка целиком.
+    книжной `casting_time` после начала строки — «1 реакция, » у 2014 (`BOOK_REACTION`) или «Реакция, » у 2024
+    (`BOOK_REACTION_BARE` с заглавной) — и «совершаемая (вами),»: «когда вы видите…», «в ответ на получаемый урон…».
+    Одно правило у обеих редакций. Книжная строка не этой формы — None: свойства нет, а не книжная строка целиком.
     """
     if 'reaction' not in cost_types(rec.get('mech')):
         return None
-    prefix = BOOK_REACTION % refs.label('cost', ['type'], 'reaction', field='mech')
-    m = re.match(re.escape(prefix) + r'(?:совершаемая(?: вами)?,?\s*)?(.+)', rec.get('casting_time') or '', re.S)
+    label = refs.label('cost', ['type'], 'reaction', field='mech')
+    bare = BOOK_REACTION_BARE % label
+    starts = '|'.join(re.escape(x) for x in (BOOK_REACTION % label, bare[:1].upper() + bare[1:]))
+    m = re.match(r'(?:%s)(?:совершаемая(?: вами)?,?\s*)?(.+)' % starts, rec.get('casting_time') or '', re.S)
     return m.group(1) if m else None
 
 
@@ -233,6 +242,24 @@ def damage_words(lookup, deals, mod, level, slot, base):
     return spell_line(lookup, parts, slot), parts
 
 
+def _own_hit_dice_words(lookup, h, slot, level, mod):
+    """
+    Лечение тратой своих костей хитов (`heals.own_hit_dice` {max, per_slot}: «Волшебное восстановление» 2024) — костей
+    в записи нет, строка словами: «до 2 своих костей хитов + модификатор»; на ячейке `slot` выше круга `level` — больше
+    на `per_slot` за круг, без ячейки — рост в скобках словами формы роста (`form.slot_growth`, как у костей). С `mod` —
+    число героя, без героя (`mod` None) — словом.
+    """
+    own = h['own_hit_dice']
+    step = own.get('per_slot') or 0
+    n = own['max'] + step * max(0, (slot or level) - level)
+    s = 'до %d %s хитов' % (n, word(n, ('своей кости', 'своих костей', 'своих костей')))
+    if h.get('mod'):
+        # модификатор 0 не пишется — как у лечения костями (`dice.add_dice`)
+        s += ' + ' + MOD_WORD if mod is None else (' ' + signed(mod) if mod else '')
+    growth = lookup(SLOT_GROWTH)['words']['dice'] % step if step and slot is None else ''
+    return s + (' (%s)' % growth if growth else '')
+
+
 def heal_words(lookup, rec, slot, mod):
     """
     Лечение заклинания (`mech.heals`) строкой: кости на ячейке `slot` (`upcast.part_at`; None — своего уровня, рост —
@@ -240,6 +267,8 @@ def heal_words(lookup, rec, slot, mod):
     (`damage.MOD_WORD`, как у урона). Прибавки умений героя (`_damage_bonus`) ставит лист.
     """
     h = rec['mech']['heals']
+    if h.get('own_hit_dice'):
+        return _own_hit_dice_words(lookup, h, slot, int(rec.get('spell_level') or 0), mod)
     dice = part_at(h, slot, int(rec.get('spell_level') or 0), lookup)[0]
     if h.get('mod') and mod is None:
         s = add_dice(dice, 0) + ' + ' + MOD_WORD
@@ -249,10 +278,22 @@ def heal_words(lookup, rec, slot, mod):
     return s + (' (%s)' % growth if growth and slot is None else '')
 
 
-def letters(rec, without=()):
-    """Буквы компонентов записи (`COMPONENT_LETTERS`) по её флагам, кроме `without` (способ снимает компоненты: лист)."""
+def components(rec, without=()):
+    """
+    Компоненты записи по её флагам, кроме `without` (способ снимает компоненты: лист; коды — буквы
+    `COMPONENT_LETTERS`, как в `no_components` данных обеих редакций): [(код карточки `COMPONENT_CODES`, буква показа
+    `COMPONENT_LETTERS` — одна у обеих редакций, «В, С, М» как на dnd.su)].
+    """
     c = rec.get('components') or {}
-    return [t for t, k in COMPONENT_LETTERS if c.get(k) and t not in without]
+    return [(COMPONENT_CODES[k], t) for t, k in COMPONENT_LETTERS if c.get(k) and t not in without]
+
+
+def component_fields(pairs):
+    """
+    Поля карточки из компонентов (`components`): буквы показа — первыми метками `tags`, их коды — `comp_codes` (v, s, m;
+    стол ставит компонент на его место по коду, а не по букве: фронтенд `spellicons.js`). → (буквы, {comp_codes}).
+    """
+    return [t for _c, t in pairs], {'comp_codes': [c for c, _t in pairs]}
 
 
 def _book_strike(refs, rec):
@@ -286,5 +327,6 @@ def book_view(refs, rec):
             props.append(('damage', line))
     if m.get('heals'):
         props.append(('heals', heal_words(lookup, rec, None, None)))
-    return {**cast_fields(refs, costs(m)), 'tags': letters(rec) + ([RITUAL] if rec.get('ritual') else []),
+    letters, codes = component_fields(components(rec))
+    return {**cast_fields(refs, costs(m)), 'tags': letters + ([RITUAL] if rec.get('ritual') else []), **codes,
             'props': prop_rows(props), **conc_fields(rec)}

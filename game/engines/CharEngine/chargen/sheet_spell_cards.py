@@ -11,7 +11,7 @@ from .slots import item_charges
 from .sheet_html import name_html
 from .sheet_spells import spell_mod
 from .spellprops import COMPONENT_LETTERS, MATERIAL_LETTER, cast_fields, heal_words, material, prop_rows, targets_words
-from .spellprops import letters as record_letters
+from .spellprops import component_fields, components
 
 
 class SpellCards:
@@ -25,9 +25,9 @@ class SpellCards:
         without = set(how.get('no_components') or [])
         if how.get('item'):
             without |= {t for t, _k in COMPONENT_LETTERS}
-        property_abbrs = record_letters(rec, without)
-        return {'letters': property_abbrs, 'range': 'На себя' if how.get('self_only') else bb['range'],
-                'material': material(rec) if MATERIAL_LETTER in property_abbrs else None}
+        return {'letters': components(rec, without),
+                'range': 'На себя' if how.get('self_only') else bb['range'],
+                'material': material(rec) if MATERIAL_LETTER not in without else None}
 
     @staticmethod
     def _common_view(views):
@@ -229,10 +229,11 @@ class SpellCards:
         `_targets_props`, [], если у всех источников цели одни), урон и лечение на его ячейке (`_damage_props`).
         """
         letters, view_props = own
-        tags = list(letters) + self._ability_tags(s)
+        letters, codes = component_fields(letters)
+        tags = letters + self._ability_tags(s)
         if numbers and numbers['ability'] and s in self.item_spells:
             tags.append('от ' + ability_captions(self.refs)[numbers['ability']])
         props = self._casting_props(how, s, [w for w in spell_ways if w['of'] == s]) + view_props + strike + targets \
             + self._damage_props(x, rec, bb, s, modifier)
         return {'of': s, 'title': self._spell_whose(s), 'source': name_html(self._card_source(s, block=True)),
-                **cast_fields(self.refs, self._way_costs(rec, how)), 'tags': tags, 'props': prop_rows(props)}
+                **cast_fields(self.refs, self._way_costs(rec, how)), 'tags': tags, **codes, 'props': prop_rows(props)}

@@ -16,7 +16,7 @@ from .dice import RollError, roll_bounds
 from .gearrow import is_weapon
 from .items import weapon_fits
 from .common import named_numbers, key
-from .slots import (GEAR_FILES, TOOLS_FILE, base_name, found_resources, kit_contents, magic_build,
+from .slots import (GEAR_FILES, TOOLS_FILE, base_name, found_resources, item_spell_build, kit_contents, magic_build,
                     kind_label, record_text, stock_flag, place_of)
 from .stackcount import item_words, typed_count, with_count
 
@@ -296,9 +296,20 @@ def spell_options(refs, rid, books=None):
     level = held_spell_level(refs, rid)
     if level is None:
         return []
+    schools = held_spell_schools(refs, rid)
     return sorted((x for x, rec in refs.records.items()
                    if refs.file.get(x) == 'spells' and int(rec.get('spell_level') or 0) == level
+                   and (not schools or rec.get('school') in schools)
                    and not (books is not None and refs.hidden(x, books))), key=key)
+
+
+def held_spell_schools(refs, rid):
+    """
+    Школы заклинания, которое пишут в вещь `rid` (`build.spells.spells[]` с `held_spell` и `schools`: «Зачарованное
+    оружие» 2024 — пять школ, «Зачарованный доспех» — ограждение и иллюзия): коды `form.schools`; любая школа — пусто.
+    """
+    held = [x for x in (item_spell_build(refs, rid) or {}).get('spells') or [] if x.get('held_spell')]
+    return {s for x in held for s in x.get('schools') or []}
 
 
 def _held_words(level):
@@ -311,7 +322,7 @@ def item_spell(refs, rid, spell, books=None):
     Заклинание `spell` вещи `rid` (`--spell`, окно «Добавить вещь») — `ref.spell` строки снаряжения: у вещи с
     заклинанием внутри (`held_spell_level`) — обязательно и из `spell_options` по книгам `books`; у прочих — None.
     Отказ (`ItemRefError`): не названо у такой вещи; названо у вещи без заклинания внутри; не заклинание справочника,
-    не того уровня, книга не включена.
+    не того уровня, не той школы (`held_spell_schools`: «Зачарованный доспех» 2024), книга не включена.
     """
     level = held_spell_level(refs, rid)
     spell = (spell or '').strip() or None
@@ -330,6 +341,11 @@ def item_spell(refs, rid, spell, books=None):
     own = int(rec.get('spell_level') or 0)
     if own != level:
         raise ItemRefError('«%s» — %s, а в «%s» пишется %s' % (spell, _held_words(own), rid, _held_words(level)))
+    schools = held_spell_schools(refs, rid)
+    if schools and rec.get('school') not in schools:
+        raise ItemRefError('«%s» — школа «%s», а в «%s» пишутся заклинания школ: %s' % (
+            spell, refs.label('spellcasting', ['schools'], rec.get('school')), rid,
+            ', '.join(refs.label('spellcasting', ['schools'], s) for s in sorted(schools))))
     raise ItemRefError('«%s» — %s' % (spell, refs.hidden(spell, books)))
 
 

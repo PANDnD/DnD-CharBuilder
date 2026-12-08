@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from .abilities import ABILITIES
 from .faults import Fault
+from .refs import EDITIONS
 
 # Поле рецепта с заклинаниями, переписанными в книгу волшебника в игре (`chargen.spellbook`).
 COPIED_FIELD = 'spellbook_copied'
@@ -130,6 +131,9 @@ FORM = {
     'choices': Answers('нужна запись {путь выбора: ответ}', Leaf(
         'ответ — список id или номеров', _list_of(str, int, NOTHING))),
     'books': Leaf('нужен список кодов книг', _list_of(str)),
+    # редакция правил — код `refs.EDITIONS` строкой («2024»); без поля — 2014 (`recipe.edition_of`)
+    'edition': Leaf('нужна редакция строкой: %s' % ', '.join('«%s»' % e for e in EDITIONS),
+                    lambda v: isinstance(v, str) and v in EDITIONS),
     'order': Leaf('нужен список классов по уровням героя', _list_of(str)),
     'hp_rolls': Leaf('нужен список выброшенного на кости хитов по уровням героя (null — среднее)',
                      lambda v: isinstance(v, list)),
@@ -144,6 +148,8 @@ FORM = {
     # монеты листа вместо монет стартового набора (окно «Монеты»): код не из курса — ошибка сборки (`Sheet._held_coins`)
     'coins': Leaf('нужна запись {код монеты: сколько} с целыми не меньше нуля', lambda v: isinstance(v, dict) and all(
         type(n) is int and n >= 0 for n in v.values())),
+    # тема листа — id темы набора (`sheetthemes`); нет такой — ошибка сборки (`Sheet._sheet_theme`)
+    'theme': STRING,
     'bio': Fields('нужна запись с полями биографии', {
         k: TEXT for k in ('gender', 'age', 'eyes', 'skin', 'hair', 'appearance', 'backstory')}, known=MEASURED),
 }

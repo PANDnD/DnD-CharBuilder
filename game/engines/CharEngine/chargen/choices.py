@@ -8,6 +8,7 @@ import re
 from .common import key
 from .items import weapon_fits
 from .multiclass import MULTICLASS_ROOT
+from .sources import retaken
 from .sources_kit import STARTING_EQUIPMENT
 
 
@@ -85,10 +86,14 @@ class Choices:
         kinds = self.kinds(ch)
         who = self._origin(path)['source']
         if 'spell_list' in ch:
-            # Заклинания из списков классов — записи справочника заклинаний; круги — по классу источника.
+            # Заклинания из списков классов — записи справочника заклинаний; круги — по классу источника. Из известных
+            # (`known_spells: only`) варианты сужает сверка в конце сборки (`_check_known_spells`): заговоры класса
+            # герой узнаёт позже, чем открывается выбор воззвания.
+            # В книгу волшебника (`spellbook_add`) — без уже вписанного в неё.
             kinds = ['spells']
             options = [{'id': x, 'title': self.refs.title(x), 'ref': 'spells'}
-                        for x in self._spells(ch, who) if x not in already]
+                        for x in self._spells(ch, who) if x not in already
+                        and not (ch.get('spellbook_add') and x in self.spellbook)]
         elif 'spellbook' in ch:
             # Из книги волшебника — заклинания этого уровня (Мастерство заклинателя).
             kinds = ['spells']
@@ -123,8 +128,8 @@ class Choices:
             # Умение, которое можно взять несколько раз («Копия магического предмета»), — и
             # дважды в одном выборе: страница даёт отметить его снова.
             for o in options:
-                if self.refs.build(o['id']).get('repeatable'):
-                    o['repeatable'] = True
+                if retaken(self.refs.build(o['id'])):
+                    o['retake'] = True
         # Записи невключённых книг — не варианты; ответ рецепта с такой — ошибка с причиной.
         # Значения (гуманоиды «Избранного врага») — не записи, хоть «Орк» и зовётся как раса VGM.
         # Выбор из книги волшебника — из того, что в ней уже есть: книгой рецепта не прячется. Подготовка — только
@@ -144,28 +149,13 @@ class Choices:
             if other_sources:
                 o['known_from'] = [{'id': x, 'title': self._spell_whose(x)} for x in other_sources]
         ids = [o['id'] for o in options]
-        pick = ch.get('pick', 1)
         value = self.choices.get(path)
         self.used_paths.add(path)
-        choice_info = dict(self._origin(path), path=path, title=ch.get('title') or '', pick=pick,
+        choice_info = dict(self._origin(path), path=path, title=ch.get('title') or '', pick=ch.get('pick', 1),
                         kind='+'.join(kinds), repeat=bool(ch.get('repeat')), options=options,
                         value=value, via=self.via[-1] if self.via else None, **(extra_ or {}))
-        # меняется в игре (`dm char pick`) — только такие выборы команда правит
-        if ch.get('in_game'):
-            choice_info['in_game'] = True
-        # выбор оружия и то, чем герой владеет: `only` — только из него (варианты сверяет
-        # `_only_known` в конце сборки), `show` — и с ним (оружие кенсэя, без сверки)
-        if ch.get('known_weapons'):
-            choice_info['known_weapons'] = ch['known_weapons']
-        # к умению привязывают магическое оружие листа (`dm char item --bind`)
-        if (ch.get('attack_row') or {}).get('bind'):
-            choice_info['bind'] = True
-        # прибавка выбранной характеристике; спасбросок вместо повтора — без неё
-        if ch.get('bonus'):
-            choice_info['bonus'] = ch['bonus']
-        # навыки сразу с компетентностью («Благословение знаний»): варианты — и имеющиеся (`_already`)
-        if ch.get('expert'):
-            choice_info['expert'] = True
+        self._choice_marks(path, ch, choice_info)
+        pick = choice_info['pick']
         # Уровень — из ключа («…@8#…») или поля выбора (`level`: компетентность на 10); `at` —
         # уровень оси записи, на котором выбор дан (дополнительные тайны магии — 6 уровня класса; у записи без класса —
         # уровень героя, `axis_level`): по нему страница раскладывает выборы заклинаний по уровням.
@@ -176,8 +166,10 @@ class Choices:
             if to_open:
                 self.opened_choices.append(choice_info)
             return None
-        # `up_to` — сколько угодно до `pick` (подготовленные заранее)
+        # `up_to` — сколько угодно до `pick` (подготовленные заранее); `pick_min` — не меньше его и до `pick`
         if choice_info.get('up_to') and len(value) <= pick:
+            pass
+        elif choice_info.get('pick_min') and choice_info['pick_min'] <= len(value) <= pick:
             pass
         elif len(value) != pick:
             self.fault(self._wrong_count(value, pick, kinds, bool(choice_info.get('up_to'))), path)
@@ -193,13 +185,53 @@ class Choices:
             self.fault('%s нет среди вариантов' % (self._answer_names(foreign, kinds) or 'выбранного'), path)
             return None
         repeats = {x for x in value if value.count(x) > 1}
-        if not ch.get('repeat') and any(not o.get('repeatable') for o in options if o['id'] in repeats):
+        if not ch.get('repeat') and any(not o.get('retake') for o in options if o['id'] in repeats):
             self.fault('одно и то же выбрано дважды', path)
             return None
-        # выбор заклинаний по желанию — что забыть или подготовить, а не взять
-        if kinds == ['spells'] and not choice_info.get('optional'):
+        if ch.get('repeat_max') and any(value.count(x) > ch['repeat_max'] for x in repeats):
+            self.fault('одно значение — не больше %d раз' % ch['repeat_max'], path)
+            return None
+        # выбор заклинаний по желанию — что забыть или подготовить, а не взять; из известных — тоже не взять
+        if kinds == ['spells'] and not choice_info.get('optional') and ch.get('known_spells') != 'only':
             self.picked_at.update({(who, x): choice_info['at'] for x in value})
         return value
+
+    def _choice_marks(self, path, ch, choice_info):
+        """
+        Пометки описания выбора `choice_info` (выбор `ch` по пути `path`) для страницы и команд: что меняется в игре, кем
+        задан ответ, сколько раз одно значение, сколько выбрать по Бонусу мастерства, оружие и то, чем владеет, привязка
+        оружия, прибавка, компетентность сразу.
+        """
+        # меняется в игре (`dm char pick`) — только такие выборы команда правит
+        if ch.get('in_game'):
+            choice_info['in_game'] = True
+        # ответ задала запись (черта предыстории 2024 — `feat_set`): игрок его не меняет
+        if path in self.set_by:
+            choice_info['set_by'] = self.set_by[path]
+        # при `repeat` — одно значение не чаще стольких раз (предыстория 2024: +2 и +1, не +3)
+        if ch.get('repeat_max'):
+            choice_info['repeat_max'] = ch['repeat_max']
+        # число — Бонус мастерства (`pick_proficiency`, «Ритуальный заклинатель»): на уровне взятия — сколько нужно, с
+        # ростом бонуса — можно добавить (книга: «можете»), до бонуса нынешнего уровня героя; при повышении не заперт
+        # (`levelup._fixed`)
+        if ch.get('pick_proficiency'):
+            pick_min, choice_info['pick'] = self.level_pb(self.lvl), self.level_pb(self.hero_level())
+            choice_info['grows'] = True
+            if pick_min < choice_info['pick']:
+                choice_info['pick_min'] = pick_min
+        # выбор оружия и то, чем герой владеет: `only` — только из него (варианты сверяет
+        # `_only_known` в конце сборки), `show` — и с ним (оружие кенсэя, без сверки)
+        if ch.get('known_weapons'):
+            choice_info['known_weapons'] = ch['known_weapons']
+        # к умению привязывают магическое оружие листа (`dm char item --bind`)
+        if (ch.get('attack_row') or {}).get('bind'):
+            choice_info['bind'] = True
+        # прибавка выбранной характеристике; спасбросок вместо повтора — без неё
+        if ch.get('bonus'):
+            choice_info['bonus'] = ch['bonus']
+        # навыки сразу с компетентностью («Благословение знаний»): варианты — и имеющиеся (`_already`)
+        if ch.get('expert'):
+            choice_info['expert'] = True
 
     def _answer_names(self, value, kinds):
         """
@@ -255,11 +287,13 @@ class Choices:
             return []
         return value
 
-    def _replacement(self, rid, sc, lvl):
+    def _replacement(self, rid, sc, lvl, cantrips=False):
         """
         Замена одного известного заклинания (не заговора) на уровне класса `lvl`. Новое — своих
         школ (`schools`), а вместо взятого «любой школы» — любой школы, и оно снова такое: что
         забывается, видно по ответу рецепта ещё до замены (неверный ответ отвергнет `_offer_replace`).
+        `cantrips` — замена одного заговора класса (`cantrip_replace`, 2024): новое — из заговоров списка класса, путь
+        `…#cantrip_replace`.
         Заменить можно заклинание, у которого есть источник из известных этого класса (`known`, `_same_source` с
         `rid`: у героя нескольких классов чародей не забывает заклинание колдуна); замена снимает только этот
         источник — то же заклинание от расы, черты или другого класса остаётся (`_forget_source`).
@@ -269,17 +303,21 @@ class Choices:
                         None)
 
         allowed = sorted((x for x in self.known_ones
-                        if own_one(x) and int(self.refs.records[x].get('spell_level') or 0) > 0),
-                       key=lambda x: (int(self.refs.records[x]['spell_level']), key(x)))
-        path = '%s@%d#replace' % (rid, lvl)
+                        if own_one(x) and (int(self.refs.records[x].get('spell_level') or 0) == 0) == cantrips),
+                       key=lambda x: (int(self.refs.records[x]['spell_level'] or 0), key(x)))
+        field = 'cantrip_replace' if cantrips else 'replace'
+        path = '%s@%d#%s' % (rid, lvl, field)
         answer = self.choices.get(path)
         any_ = bool(answer) and answer[0] in allowed and own_one(answer[0])['any']
 
         def forget(x):
             self._forget_source(x, own_one(x)['from'])
 
-        self._offer_replace(path, sc['replace'].get('title') or 'Заменить заклинание', 'spells', allowed,
-                       self._class_spell_list(sc) if any_ else self._own_schools(sc),
+        if cantrips:
+            new = self._class_spell_list(sc, ['cantrip'])
+        else:
+            new = self._class_spell_list(sc) if any_ else self._own_schools(sc)
+        self._offer_replace(path, sc[field].get('title') or 'Заменить заклинание', 'spells', allowed, new,
                        self._own_spells(rid), forget, lambda x: self._learn(x, rid, True, any_), self.refs.title)
 
     def _replace_chosen(self, rid, at, b, lvl, key_level):
@@ -312,7 +350,7 @@ class Choices:
             if not any(u[0] == x for u in self.features_):
                 self._forget(x)
 
-        already = [x for x in known if not self.refs.build(x).get('repeatable')]
+        already = [x for x in known if not retaken(self.refs.build(x))]
         # путь — с уровнем замены вместо уровня взятия: «Адепт метамагии@8#replace» у черты с 4-го
         path = '%s@%d%s#replace' % (rid, key_level, re.sub(r'^@\d+', '', at))
         self._offer_replace(path, b['replace']['title'], kind, present, {kind: options},
@@ -360,6 +398,7 @@ class Choices:
             self._forget_source(x, rid)
         self.innate.pop(rid, None)
         self.spell_classes.pop(rid, None)
+        self.folded.pop(rid, None)
         for taken in (self.taken_, self.picked_at):
             for k in [k for k in taken if k[0] == rid]:
                 taken.pop(k)
@@ -374,6 +413,7 @@ class Choices:
         self.always_prepared = {x: [r for r in rs if r != rid] for x, rs in self.always_prepared.items() if [r for r in rs if r != rid]}
         self.expertise = [oo for oo in self.expertise if oo['source'] != rid]
         self.weapon_choices = [oo for oo in self.weapon_choices if oo['source'] != rid]
+        self.known_spell_choices = [oo for oo in self.known_spell_choices if oo['source'] != rid]
         self.requirements = [(oo, lvl) for oo, lvl in self.requirements if oo['source'] != rid]
         self.conditional_choices = [x for x in self.conditional_choices if x[0]['source'] != rid]
         self.origin_levels = {k: [(r, l) for r, l in v if r != rid] for k, v in self.origin_levels.items()}

@@ -2,7 +2,8 @@
 """
 Лист героя, строки атаки: пометки к строке оружия — пометки героя по строке (`_own_row_marks`: переброс промаха,
 ▲▼ по характеристике или своей строке, переброс урона по режиму) и «от чего» атаки (`_weapon_attack_mark`), броски строки
-(`_weapon_rolls`: помеха «Тяжёлого»), props после режимов (`_weapon_marks`: описание оружия, укрытие, которое
+(`_weapon_rolls`: помеха «Тяжёлого»), props после режимов (`_weapon_marks`: описание оружия — и свойство мастерства
+2024, `_mastery`, — укрытие, которое
 атаки игнорируют, — `_cover_ignore_words` листа, «Магическое» —
 `_magical`, заклинания, меняющие оружие, — `_weapon_spells`, `_spell_mark`, оружие умения, фокусировка,
 крит — `_crit_threshold`, владение). Эти методы зовут через `self` строки оружия (`Attacks._weapons`, `_weapon_row`),
@@ -11,12 +12,13 @@
 `_row_ability`; из `sheet_cantrips.Cantrips` — `_cantrips`; из `sheet_spell_numbers` — `_spell_ability`; из `given`
 — `_granted`, `granted`; поля сборки `refs`, `size`. Константы строки атаки — у `sheet_attacks`.
 """
-from .abilities import ABILITIES, ability_captions
-from .gearrow import heavy_hinders, magic_item_of
+from .abilities import ABILITIES, ABILITY_FORM, ability_captions
+from .gearrow import heavy_ability_hinders, heavy_hinders, magic_item_of
 from .refs import CRIT_RULE
 from .refbuild import crit_threshold
 from .sheet_attacks import MAGIC, ONE_HAND, TWO_HANDS, mode_kinds, mode_prop, weapon_range, proficiency_mark
 from .sheet_html import to_html
+from .sheet_terms import term_text
 from .spellprops import ATTACK_PROPS, prop_row
 
 
@@ -34,12 +36,18 @@ class WeaponMarks:
     def _weapon_rolls(self, wpn, row_marks=()):
         """
         `rolls` атаки этим оружием: у свойства с флагом `heavy` («Тяжёлое») — помеха у размеров его `build.heavy.sizes`
-        (`gearrow.heavy_hinders`, то же правило у боя); пометки героя по строке (`_own_row_marks`).
+        (`gearrow.heavy_hinders`, то же правило у боя); у «Тяжёлого» 2024 (`build.heavy_abilities`) — помеха при
+        значении характеристики вида атаки ниже порога (`gearrow.heavy_ability_hinders`); пометки героя по строке
+        (`_own_row_marks`).
         """
         out = []
         if heavy_hinders(wpn.properties, self.size, self.refs.records.get):
             out.append({'effect': 'disadvantage', 'text': 'тяжёлое оружие (%s размер)'
                         % self.refs.label('size', [], self.size)})
+        low = heavy_ability_hinders(wpn.properties, wpn.ranged, self._values, self.refs.records.get)
+        if low:
+            out.append({'effect': 'disadvantage', 'text': 'тяжёлое оружие (%s ниже %d)'
+                        % (self.refs.records[ABILITY_FORM]['values'][low[0]], low[1])})
         return out + self._own_row_marks(wpn, row_marks)
 
     def _own_row_marks(self, wpn, marks_list):
@@ -114,7 +122,7 @@ class WeaponMarks:
         """
         props после режимов: описание оружия — дальность (с ней — укрытие, которое дальнобойные атаки оружием
         игнорируют: `_cover_ignore_words`), свойства, вид урона импровизированного
-        (`описание=False` — без него: строка заговора-клинка), пометка строки умения,
+        (`описание=False` — без него: строка заговора-клинка; свойство мастерства — и у неё), пометка строки умения,
         «Магическое», заклинания, меняющие это оружие (`_spell_mark`: с атакой и уроном —
         отсюда `modifier`, `pb`; у строки клинка — с его костями `extra_`), оружие умения,
         фокусировка (`weapon_bonus.focus`, тоже описание оружия), крит, владение.
@@ -126,7 +134,14 @@ class WeaponMarks:
             # (дальнобойное и метательное), с видом атаки в скобках: метательным бьют и в рукопашную
             props += [{'k': 'Укрытие', 'v': x} for x in self._cover_ignore_words(RANGED_WEAPON_ATTACK, shown=False)]
         if describe and wpn.properties:
-            props.append(prop_row('properties', ', '.join(p.lower() for p in wpn.properties), ATTACK_PROPS))
+            props.append(self._with_parts(prop_row('properties', ', '.join(p.lower() for p in wpn.properties),
+                                                   ATTACK_PROPS), wpn.properties))
+        # свойство мастерства (2024) — у оружия, чей вид герой выбрал, и у строки умения со своим (`_mastery`); у строки
+        # заговора-клинка тоже: это атака оружием
+        mastery = self._mastery(wpn)
+        if mastery:
+            about = term_text(self.refs, mastery)
+            props.append(dict(prop_row('mastery', mastery.lower(), ATTACK_PROPS), **({'about': about} if about else {})))
         if describe and wpn.improvised:
             props.append({'k': 'Вид урона', 'v': 'по предмету — решает мастер'})
         if wpn.from_feature.get('note'):
@@ -153,6 +168,28 @@ class WeaponMarks:
         if crit < self.refs.field(CRIT_RULE, 'build.crit'):
             props.append({'k': 'Крит', 'v': '%d–20' % crit})
         return props + proficiency_mark(wpn.is_proficient)
+
+    def _with_parts(self, row, ids):
+        """
+        Строка свойств оружия `row` с окном «что это» у каждого свойства (`sheet_terms.term_text`, как у навыков; у
+        мастерства — `about` самой строки): `parts` [{v — слово строчными, about — текст записи}] по записям `ids`.
+        `v` строки остаётся как был: печать и бой читают его. Записи нет — слово без окна; ни одной — строка как была.
+        """
+        abouts = [term_text(self.refs, x) for x in ids]
+        if not any(abouts):
+            return row
+        return dict(row, parts=[dict({'v': x.lower()}, **({'about': a} if a else {})) for x, a in zip(ids, abouts)])
+
+    def _mastery(self, wpn):
+        """
+        Свойство мастерства строки оружия (2024) — id записи раздела `weapon_mastery` или None: строки умения со своим
+        (`attack_row.mastery`: «Психический клинок» — Отвлекающее, вне счёта Оружейного мастерства) — всегда; оружия
+        (`build.weapon.mastery`, у магического — основы) — если вид основы герой выбрал выбором мастерства
+        (`Granted.mastered`).
+        """
+        if wpn.from_feature.get('mastery'):
+            return wpn.from_feature['mastery']
+        return wpn.w.get('mastery') if wpn.base_id in self.mastered else None
 
     def _weapon_spells(self):
         """

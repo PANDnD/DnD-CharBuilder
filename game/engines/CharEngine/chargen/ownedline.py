@@ -21,6 +21,10 @@ OWNED_LINES = ('armor', 'weapons', 'languages')
 # Пометки не к строке владения, а к плитке табло (вид → «к чему» в ошибке сборки): оговорка к чувству — в окне плитки
 # чувства, к скорости — в окне «Скорости» (`Sheet._provisos`); `of` — вид, который даёт сама запись (`own_kinds`).
 TILE_MARKS = {'senses': 'чувству', 'speed': 'скорости'}
+# Пометка строки инструмента у редакции, где навык и инструмент вместе дают Преимущество (`Edition.tool_skill_advantage`,
+# 2024: «Умение в инструментах»): условие решает мастер — стол рисует контур ▲, `dm sheet` — «преимущество — если …».
+TOOL_SKILL_MARK = {'effect': 'advantage', 'conditional': True,
+                   'text': 'в проверке участвует и навык, которым владеете (Умение в инструментах)'}
 
 
 def owned_name(name, marks=()):
@@ -95,12 +99,14 @@ class OwnedLines:
         {name — название с пометками записей в скобках (`line_marks` к инструменту), proficiency — бонус мастерства к
         проверке им знаком (`common.check_bonuses`: при компетентности — дважды), exp — компетентность (воровские
         инструменты плута; все, которыми владеет, — `expertise_tools_all` изобретателя), rolls — пометки проверок с
-        владением (`proficient_marks`: нижняя граница «Надёжного таланта»)}. Полного числа проверки нет:
+        владением (`proficient_marks`: нижняя граница «Надёжного таланта»; у редакции с `Edition.tool_skill_advantage`,
+        2024, — ещё условное ▲ `TOOL_SKILL_MARK`: навык проверки тоже с владением)}. Полного числа проверки нет:
         характеристику по задаче называет мастер. Нет инструментов — []. Оба бонуса инструмента (с владением, с
         компетентностью) — `tool_checks` ответа сборки.
         """
         marks = marks_by_name(self._granted('line_marks'), 'tools')
         mods = {k: signed(n) for k, n in check_bonuses(pb).items()}
+        rolls = list(proficient_marks) + ([dict(TOOL_SKILL_MARK)] if self.refs.edition_rules.tool_skill_advantage else [])
         out = []
         for x in self.proficiencies['tools']:
             experts = self.expert_from('tools', x)
@@ -108,8 +114,8 @@ class OwnedLines:
             row = {'name': owned_name(x, marks.get(x)), 'proficiency': mods['expert' if experts else 'proficient']}
             if experts:
                 row['exp'] = True
-            if proficient_marks:
-                row['rolls'] = list(proficient_marks)
+            if rolls:
+                row['rolls'] = [dict(r) for r in rolls]
             out.append(row)
         return out
 

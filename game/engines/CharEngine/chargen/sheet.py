@@ -5,6 +5,7 @@
 """
 import copy
 
+from . import sheetthemes
 from .auraform import carrier_mech
 from .common import MINUS, signed, key, at_level, attacks_word, check_bonuses, timed
 from .dice import die_faces
@@ -66,12 +67,10 @@ class Sheet:
         refs = self.refs
         bl = copy.deepcopy(refs.blank)
         s = bl['sheet']
+        # предел значения характеристики сверяется на месте прибавки: у выбора (`Sources._over_max`), у записи — срезом
+        # `asi_max` (`_add_bonus`)
         val, own = self._values(), self._values(with_items=False)
         captions = ability_captions(refs)
-        # предел — у значения героя, без надетых вещей («Пояс силы великана» даёт 29)
-        for a, n in self.ability_caps.items():
-            if own[a] > n:
-                self.fault('%s %d — выше %d' % (captions[a], own[a], n), 'abilities', where='')
         modifier = self._mod()
         pb, pb_window = self._proficiency()
         half_pb = self._half_proficiency(pb)
@@ -539,8 +538,8 @@ class Sheet:
 
     def _sheet_header(self, m):
         """Шапка листа (`meta`): имя и подзаголовок — раса с полом в скобках («Полуорк (Мужчина)», `GENDERS`),
-        классы с уровнями (`recipe.classes_line`), предыстория, мировоззрение. Строки рецепта — разметкой (почему —
-        `sheet_html`)."""
+        классы с уровнями (`recipe.classes_line`), предыстория, мировоззрение; тема листа (`_sheet_theme`). Строки
+        рецепта — разметкой (почему — `sheet_html`)."""
         who = self.r.get('subrace') or self.r.get('race') or ''
         gender = gender_code((self.r.get('bio') or {}).get('gender'))
         if who and gender:
@@ -549,6 +548,20 @@ class Sheet:
         m['subtitle'] = to_html(' · '.join(x for x in (who, classes_line(self.refs, self.r), self.r.get('background'),
                                                        self.r.get('alignment')) if x))
         m['campaign'] = ''
+        self._sheet_theme(m)
+
+    def _sheet_theme(self, m):
+        """Тема листа (`meta.theme`) — тёмный вариант темы рецепта (`theme`, `sheetthemes`); нет поля — тема бланка;
+        темы нет в наборе — ошибка `theme`, тема бланка."""
+        theme_id = self.r.get('theme')
+        if theme_id is None:
+            return
+        colors = sheetthemes.dark(self.refs, theme_id)
+        if colors is None:
+            self.fault('темы листа «%s» нет (есть: %s)' % (theme_id, ', '.join(
+                t['id'] for t in sheetthemes.themes(self.refs))), 'theme')
+        else:
+            m['theme'] = dict(colors)
 
     def _caption(self, field, k):
         """Подпись ключа поля `build` из словаря сборки с большой буквы: speed.swim → «Плавание»."""
@@ -739,7 +752,7 @@ class Sheet:
     def _defenses(self, superseded, rolls):
         """
         Блок «Устойчивость и уязвимости»: постоянная механика героя (`_standing_mech`) —
-        сопротивления, иммунитеты, уязвимости; преимущество и помеха на проверки без названной
+        сопротивления, иммунитеты, уязвимости — и Устойчивость к виду урона, выбранному чертой (`chosen_resist`); преимущество и помеха на проверки без названной
         характеристики и навыка (`_rolls`, прочие — пиктограммами по месту). Бонус ко всем
         проверкам характеристик («Камень удачи») — в числах проверок (`_check_row`), спасброски —
         блоком «Спасброски». [{'k': 'Сопротивление урону', 'v': 'яд (Дварфийская устойчивость)'},
@@ -760,6 +773,9 @@ class Sheet:
                      else x.get('what') or '')
                 what.setdefault('effects', []).append((t + (' ' + refs.if_words(x['if']) if x.get('if') else ''),
                                                      name))
+        # Устойчивость к виду урона, выбранному чертой (`chosen_resist`: Эпический дар 2024)
+        for rid, x in self.chosen_resist:
+            what.setdefault('resist', []).append((refs.label('damage', ['types'], x, field='mech'), refs.title(rid)))
         return [{'k': caption, 'v': self._by_conditions(what[k])}
                 for k, caption in DEFENSES if what.get(k)]
 

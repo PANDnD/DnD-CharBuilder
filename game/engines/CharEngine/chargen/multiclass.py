@@ -16,7 +16,7 @@ from .refs import RefError
 # `refcheck_data` (поле головы класса вне этого списка и не владение — замечание).
 SECOND_CLASS_FIELDS = ('hit_die', 'marks')
 # Поля головы класса, которые второй класс берёт не из `build`, а из `build.multiclass` (или не берёт вовсе).
-FIRST_CLASS_FIELDS = ('saves', 'armor', 'weapons', 'tools', 'choices', 'equipment', 'multiclass')
+FIRST_CLASS_FIELDS = ('saves', 'armor', 'weapons', 'weapon_filters', 'tools', 'choices', 'equipment', 'multiclass')
 # Место `build.multiclass` в `build` класса — часть пути выборов: `"Плут#multiclass/choices/0"`.
 MULTICLASS_ROOT = 'multiclass/'
 

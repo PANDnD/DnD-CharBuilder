@@ -10,9 +10,10 @@
 его вид: `merged_weapon`, `weapon_kinds`, одни на строку листа и бой; действует ли предмет — `magic_works`,
 настройка — `needs_attunement`, `is_attuned`; бьёт ли вещь как магическое оружие — `weapon_magic`, магический ли
 она предмет — `magic_item_of`.
-Импортирует только сборку части урона (`chargen.damage`), слово при числе (`chargen.common`) и текст с основой
-(`chargen.refs.record_texts`); записи по id даёт читатель (`lookup`).
+Импортирует только сборку части урона (`chargen.damage`), подпись условия (`chargen.ifform`), слово при числе
+(`chargen.common`) и текст с основой (`chargen.refs.record_texts`); записи по id даёт читатель (`lookup`).
 """
+from . import ifform
 from .common import word
 from .damage import part
 from .refs import form_labels, record_field, record_texts
@@ -23,6 +24,8 @@ FORM = 'form.gear_row'
 EMPTY_CELL = '—'
 # Пометка свойства оружия в скобках: ключ `build.weapon` → вид пометки (`notes` в `form.gear_row`).
 NOTES = {'range': 'range', 'versatile': 'versatile', 'shots': 'shots'}
+# Связка боеприпасов 2024 словами (`bundle` записи): «связка 20 шт.» (`row_parts`).
+BUNDLE_WORDS = 'связка %d шт.'
 
 
 def is_weapon(rec):
@@ -36,8 +39,9 @@ def rule_text(rec):
 
 
 def property_flag(properties, key, lookup):
-    """Свойство оружия из `properties` с флагом `build.key` (`thrown`, `heavy`, `dual_wield`, `reach_bonus`) — его id
-    (первое такое), нет — None: у флага с числами правила (`heavy.sizes`, `reach_bonus`) их берут у этого свойства."""
+    """Свойство оружия из `properties` с флагом `build.key` (`thrown`, `heavy`, `heavy_abilities`, `dual_wield`,
+    `reach_bonus`) — его id (первое такое), нет — None: у флага с числами правила (`heavy.sizes`, `heavy_abilities`,
+    `reach_bonus`) их берут у этого свойства."""
     return next((p for p in properties if ((lookup(p) or {}).get('build') or {}).get(key)), None)
 
 
@@ -56,6 +60,18 @@ def heavy_hinders(properties, size, lookup):
     список пуст — `RefError` (`refs.record_field`): правило без своих чисел молча не считается."""
     prop = property_flag(properties, 'heavy', lookup) if size else None
     return prop if prop and size in record_field(prop, lookup(prop), 'build.heavy.sizes') else None
+
+
+def heavy_ability_hinders(properties, ranged, scores_of, lookup):
+    """Помеха тяжёлого оружия 2024: у свойства из `properties` с `build.heavy_abilities` («Тяжёлое») значение
+    характеристики вида атаки (`ranged` — `ranged`, иначе `melee`) ниже `min` — (код характеристики, `min`), иначе None;
+    размер помехи не даёт. `scores_of()` — {характеристика: значение}, зовётся, только когда правило есть (у 2014 его нет).
+    Одно правило у листа конструктора (`sheet_weapon_marks._weapon_rolls`) и боя (Е6). Помеха 2014 по размеру —
+    `heavy_hinders`."""
+    prop = property_flag(properties, 'heavy_abilities', lookup)
+    rule = ((lookup(prop) or {}).get('build') or {}).get('heavy_abilities') if prop else None
+    ability = (rule or {}).get('ranged' if ranged else 'melee')
+    return (ability, rule['min']) if ability and scores_of()[ability] < rule['min'] else None
 
 
 def hands_of(properties, lookup):
@@ -176,7 +192,9 @@ def gear_row(rec, lookup):
 def row_parts(rec, lookup, no_drawbacks=False):
     """
     {столбец: слова} строки таблицы книги по записи `rec` (у щита КД — прибавкой), нет строки — пусто: «1к8 рубящий» и
-    «Универсальное (1к10)»; «КД 16», «Сил 13» и «Скрытность: помеха». Начало описания вещи листа (`item_text`), столбец
+    «Универсальное (1к10)»; «КД 16», «Сил 13» и «Скрытность: помеха»; связка боеприпасов 2024 (`bundle`, `container`
+    записи; в 2014 число — скобкой названия «Стрелы (20)») — «связка 20 шт. (Колчан для стрел)»: одна вещь листа — одна
+    связка, штук конструктор не считает. Начало описания вещи листа (`item_text`), столбец
     окна «Добавить вещь» и строка окна «Экипировка» (`info.line`). `no_drawbacks` — доспех как основа магического без
     его недостатков (`armor_no_drawbacks`: «Мифрильный доспех»): без требования Силы и Скрытности.
     """
@@ -189,6 +207,8 @@ def row_parts(rec, lookup, no_drawbacks=False):
         parts['strength'] = row['strength']
     if 'stealth' in row and not no_drawbacks:
         parts['stealth'] = 'Скрытность: %s' % row['stealth'].lower()
+    if rec.get('bundle'):
+        parts['bundle'] = BUNDLE_WORDS % rec['bundle'] + (' (%s)' % rec['container'] if rec.get('container') else '')
     return parts
 
 
@@ -196,10 +216,14 @@ def item_text(rec, lookup, no_drawbacks=False):
     """
     Описание вещи снаряжения листа по записи `rec`: строка таблицы книги (`row_parts`) и вес. Его же
     сверяет `dm char item --ref`: совпало — описание не мастера, его можно заменить. Набора снаряжения в листе нет —
-    он ложится своими вещами (`slots.kit_contents`). `no_drawbacks` — как у `row_parts`.
+    он ложится своими вещами (`slots.kit_contents`). `no_drawbacks` — как у `row_parts`. Пометки вещи к себе (`build.marks`
+    без `field` — не к строке владения, `ownedline.is_line_mark`; снаряжение 2024: «Огниво» — «Бонусным действием —
+    зажечь …») — за весом через «; »: правило вещи, которое игрок помнит сам.
     """
     weight = table_cell(rec, 'weight')
-    return ', '.join([*row_parts(rec, lookup, no_drawbacks).values(), *([weight] if weight else [])])
+    marks = [t for m in (rec.get('build') or {}).get('marks') or [] if not m.get('field') for t in m.get('marks') or []]
+    row = ', '.join([*row_parts(rec, lookup, no_drawbacks).values(), *([weight] if weight else [])])
+    return '; '.join(([row] if row else []) + marks)
 
 
 def table_cell(rec, key):
@@ -229,17 +253,22 @@ def magic_item_text(rec, lookup, with_base=False):
 
 
 def _weapon(w, form, lookup):
-    """Урон «1к8 рубящий» и свойства «Метательное (дис. 20/60), универсальное (1к8)», «Боекомплект (6 выстрелов)» оружия."""
+    """Урон «1к8 рубящий» и свойства «Метательное (дис. 20/60), универсальное (1к8)», «Боекомплект (6 выстрелов)» оружия;
+    свойство с условием (`property_if`, 2024: «Кавалерийская пика») — условием словами в скобках: «Двуручное (если
+    персонаж не верхом)»; руки оружия от условия не зависят (`hands_of`), решает игрок."""
     out = {}
     d = w.get('damage')
     if d:
         out['damage'] = part(lookup, d)
     parts = []
+    conditions = w.get('property_if') or {}
     for i, p in enumerate(w.get('properties') or []):
         word = p if i == 0 else p.lower()
         for key, kind in NOTES.items():
             if p in form['notes'][kind] and w.get(key):
                 word += ' (%s)' % _note(key, w[key], form)
+        if p in conditions:
+            word += ' (%s)' % ifform.words(conditions[p], lookup)
         parts.append(word)
     if parts:
         out['properties'] = ', '.join(parts)

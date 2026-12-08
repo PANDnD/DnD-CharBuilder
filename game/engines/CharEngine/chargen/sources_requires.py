@@ -4,6 +4,7 @@
 компетентности и оружия на выбор, владение.
 """
 from .sources import EXPERTISE_FIELDS
+from .spells import spell_fits
 
 
 class SourceRequires:
@@ -25,7 +26,8 @@ class SourceRequires:
         на уровне героя `lvl`: все ключи вместе, характеристики — все названные (`_ability_faults`), `any` — хотя бы одно
         требование из списка («Безумное проклятие»: «Сглаз» или умение-проклятие; «Ритуальный заклинатель»: Интеллект
         или Мудрость). Уровень класса (`class_level`) — класса записи `fid` на этом уровне
-        героя (`axis_level`).
+        героя (`axis_level`); уровень героя (`level`) — сам `lvl`; умение (`feature`) — `_has_feature`; известный
+        заговор (`cantrip`) — `_knows_cantrip`.
         """
         # требование записи класса (воззвания) — только герою этого класса к уровню `lvl`: «Адепт таинств»
         # волшебнику даёт лишь воззвания без требований
@@ -63,17 +65,53 @@ class SourceRequires:
         # требованию с ним: `_alignment_ok` просматривает справочник, а проверок требований в сборке тысячи
         if req.get('alignment') and (alignment := self._alignment_ok()) and alignment not in req['alignment']:
             return False
+        # уровень героя на этом месте (черты 2024 — с 4-го, Эпические дары — с 19-го)
+        if req.get('level') and lvl < req['level']:
+            return False
         # воззвания: уровень класса, умение (договор), известное заклинание — полученные не
         # позже уровня выбора: договор 3 уровня не открывает воззвание, взятое на 2-м
         if req.get('class_level') and self.axis_level(fid, lvl) < req['class_level']:
             return False
-        if req.get('feature') and not any(u[0] == req['feature'] and u[4] <= lvl for u in self.features_):
+        if req.get('feature') and not self._has_feature(req['feature'], lvl):
+            return False
+        if req.get('cantrip') and not self._knows_cantrip(req['cantrip'], fid, lvl):
             return False
         # известное заклинание — по самому раннему из источников; заклинание вещи героем не известно (`item_spells`)
         if req.get('spell') and min((v['level'] for v in self.known_ones.get(req['spell']) or []
                                      if v['from'] not in self.item_spells), default=lvl + 1) > lvl:
             return False
         return not req.get('any') or any(self._met(x, fid, lvl) for x in req['any'])
+
+    def _has_feature(self, rid, lvl):
+        """
+        Умение `rid` есть у героя к уровню `lvl`: в списке умений или заменено в листе своим выбором (`folded`:
+        «Следопыт: Боевой стиль» — выбранной чертой стиля, а требование черт стиля называет само умение).
+        """
+        return any(u[0] == rid and u[4] <= lvl for u in self.features_) or self.folded.get(rid, lvl + 1) <= lvl
+
+    def _knows_cantrip(self, want, fid, lvl):
+        """
+        Требование «известный заговор» (`requires.cantrip`: воззвания 2024 — «заговор колдуна, наносящий урон»): к
+        уровню `lvl` герой знает заговор от источника класса записи `fid` (`_known_by_class`), с уроном (`damage`:
+        `mech.deals` или урон удара), с броском атаки (`attack`: `mech.strike.attack`), если названо.
+        """
+        for x in self.known_ones:
+            rec = self.refs.records.get(x) or {}
+            if int(rec.get('spell_level') or 0) or not spell_fits(rec, want):
+                continue
+            if self._known_by_class(x, fid, lvl):
+                return True
+        return False
+
+    def _known_by_class(self, x, fid, lvl):
+        """
+        Герой знает заклинание `x` к уровню `lvl` от источника того же класса, что запись `fid` (воззвание колдуна —
+        заговор колдуна, а не «Посвящённого в магию»; запись без класса — от любого), не от вещи (`item_spells`). Одно
+        правило на требование `requires.cantrip` (`_knows_cantrip`) и выбор `known_spells: only` (`_check_known_spells`).
+        """
+        whose = self.record_class(fid)
+        return any(v['level'] <= lvl and v['from'] not in self.item_spells
+                   and (whose is None or self.record_class(v['from']) == whose) for v in self.known_ones.get(x) or [])
 
     def _ability_faults(self, abilities, fid, level):
         """
@@ -114,7 +152,7 @@ class SourceRequires:
         """
         Можно ли выполнить требование `req` записи `fid` на уровне героя `lvl` другими выборами (`_met` — выполнено
         ли при этих). Нельзя: запись класса, которого у героя к `lvl` нет («Адепт таинств» волшебника); уровень класса
-        (`class_level`) выше уровня на этом выборе; умение (`feature`), которое класс даёт позже (`_feature_reachable`:
+        (`class_level`) или героя (`level`) выше уровня на этом выборе; умение (`feature`), которое класс даёт позже (`_feature_reachable`:
         договор колдуна — с 3-го). `any` — хватит одного достижимого. Прочее (заклинание, характеристики, владения,
         раса) — ответы рецепта: достижимо.
         """
@@ -122,6 +160,8 @@ class SourceRequires:
         if req and whose and whose not in self.hero_classes(lvl):
             return False
         if req.get('class_level') and self.axis_level(fid, lvl) < req['class_level']:
+            return False
+        if req.get('level') and lvl < req['level']:
             return False
         if req.get('feature') and not self._feature_reachable(req['feature'], lvl, seen):
             return False
@@ -206,12 +246,15 @@ class SourceRequires:
     def _check_expertise(self):
         """
         Компетентность — только в том, чем герой владеет (навык или инструмент — по ключу
-        варианта): прочее из вариантов убирается.
+        варианта): прочее из вариантов убирается. Ответ не из вариантов уже отверг `choice()` (повтор выбранного
+        другим выбором компетентности — «нет среди вариантов» и заметка «уже есть у героя»): второй ошибки нет,
+        компетентности тоже.
         """
         for oo in self.expertise:
+            offered = {o['id'] for o in oo['options']}
             present = {o['id'] for o in oo['options'] if o['id'] in self.proficiencies[EXPERTISE_FIELDS[o['ref']]]}
             oo['options'] = [o for o in oo['options'] if o['id'] in present]
-            if len(oo['value'] or []) != oo['pick']:
+            if len(oo['value'] or []) != oo['pick'] or any(x not in offered for x in oo['value']):
                 continue
             foreign = [x for x in oo['value'] if x not in present]
             if foreign:
@@ -250,23 +293,35 @@ class SourceRequires:
                                     % (name, '», «'.join(self.refs.title(x) for x in overflow)))
 
     def _only_known(self, oo):
+        """Выбор из известного оружия (`known_weapons: only`: оружие «Проклятого воителя») — только то, которым герой
+        владеет (и категорией): `_only_having`."""
+        self._only_having(oo, lambda x: self._is_proficient('weapons', x),
+                          'герой не владеет ни одним из этого оружия', 'герой им не владеет')
+
+    def _check_known_spells(self):
+        """Выбор из известных заклинаний (`known_spells: only`: воззвание 2024 к своему заговору) — только то, что герой
+        знает от источника класса записи (`_known_by_class`: «Разряд агонии» — заговор колдуна): `_only_having`."""
+        lvl = self.hero_level()
+        for oo in self.known_spell_choices:
+            self._only_having(oo, lambda x, oo=oo: self._known_by_class(x, oo['source'], lvl),
+                              'герой не знает ни одного из этих заклинаний', 'герой его не знает')
+
+    def _only_having(self, oo, has, nothing, missing):
         """
-        Выбор из известного (`known_weapons: only`: оружие «Проклятого воителя») — по итогу
-        сборки: в вариантах только оружие, которым герой владеет (и категорией); не осталось ни
-        одного — выбора нет (ни в открытых, ни среди всех), заметка, как у `_check_weapon_choices`;
-        выбранное без владения — ошибка с подсказкой `dm char pick`.
+        Выбор только из того, что у героя есть (`has(x)`), — по итогу сборки: в вариантах только оно; не осталось ни
+        одного — выбора нет (ни в открытых, ни среди всех), заметка «выбирать не из чего — `nothing`», как у
+        `_check_weapon_choices`; выбранное без него — ошибка «`missing`» с подсказкой `dm char pick`.
         """
-        oo['options'] = [o for o in oo['options'] if self._is_proficient('weapons', o['id'])]
+        oo['options'] = [o for o in oo['options'] if has(o['id'])]
         if not oo['options']:
             self.all_choices = [x for x in self.all_choices if x is not oo]
             self.opened_choices = [x for x in self.opened_choices if x is not oo]
-            self.remarks.append('%s: выбирать не из чего — герой не владеет ни одним из этого оружия'
-                                % (oo['title'] or oo['path']))
+            self.remarks.append('%s: выбирать не из чего — %s' % (oo['title'] or oo['path'], nothing))
             return
         for x in oo['value'] or []:
-            if not self._is_proficient('weapons', x):
-                self.fault('«%s» — герой им не владеет: выбери другое (в конструкторе или `dm char pick`)'
-                           % self.refs.title(x), oo['path'], where=oo['title'] or None)
+            if not has(x):
+                self.fault('«%s» — %s: выбери другое (в конструкторе или `dm char pick`)' % (self.refs.title(x), missing),
+                           oo['path'], where=oo['title'] or None)
 
     def _add_proficiency(self, kind, x, rid):
         self.origin.setdefault((kind, x), []).append(rid)

@@ -18,6 +18,10 @@ MOD_WORD = 'мод.'
 # вид `weapon` — как у оружия строки: подпись — `plus` ключа `type` формы `on_hit`
 WEAPON = 'weapon'
 ON_HIT_FORM = 'form.on_hit'
+# Подпись добавки урона заклинания `deals[].extra` без вида атаки (`from`, 2014): «+1к6 излучение к попаданию оружием».
+EXTRA_WEAPON = 'к попаданию оружием'
+# Описание части урона в словаре: подписи вида атаки добавки (`from`) и роста.
+DEALS = 'mech.deals'
 
 
 def damage_kind(lookup, kind, of_weapon=None):
@@ -103,22 +107,37 @@ def spell_parts(lookup, deals, mod, level, slot, base):
     return out
 
 
+def extra_word(lookup, part):
+    """
+    Подпись добавки урона `part` (`deals[].extra`): по виду атаки `from` — подпись значения словаря («при попадании
+    броском атаки», 2024: слова next.dnd.su у каждой записи); без него — `EXTRA_WEAPON` (2014).
+    """
+    if not part.get('from'):
+        return EXTRA_WEAPON
+    return lookup(DEALS)['keys']['from']['values'][part['from']]
+
+
 def spell_line(lookup, parts, slot=None):
     """
     «2к10 огонь», «3 × 1к4+1 силовое поле», «+1к6 к попаданию оружием»: урон заклинания строкой из готовых частей
-    `[(часть mech.deals, её урон — spell_part)]` — здесь только обёртка: «+… к попаданию оружием»; условие (`if`) и
+    `[(часть mech.deals, её урон — spell_part)]` — здесь только обёртка: «+… к попаданию оружием» (подпись добавки —
+    `extra_word`); условие (`if`) и
     рост от ячейки — в одних скобках через «; »: «5 холод (+5 за уровень ячейки выше; существу, попавшему …)»;
     части без урона на этом уровне (None) нет. `slot` — ячейка известна («адское
     возмездие» тифлинга как 2-го уровня — 3к10): прибавка уже в костях, роста в скобках нет, скобка условия остаётся. Часть того же вида (`same_type`)
-    клеится через « + » к предыдущей части подборки — голова её группы должна быть в той же подборке.
+    клеится через « + » к предыдущей части подборки — голова её группы должна быть в той же подборке. Подпись вида атаки
+    (`from`, 2024) — один раз на строку, у первой показанной добавки с ним: «+2к8 излучение при попадании Рукопашным
+    оружием или Безоружным ударом (…); +1к8 излучение (цель: …)»; без `from` (2014) — у каждой добавки, как была.
     """
-    out = []
+    out, said = [], set()
     for d, s in parts:
         if s is None:
             continue
         if d.get('extra'):
-            s = '+%s к попаданию оружием' % s
-        growth = growth_words(d, lookup, lookup('mech.deals')['keys'])
+            s = '+%s' % s if d.get('from') in said else '+%s %s' % (s, extra_word(lookup, d))
+            if d.get('from'):
+                said.add(d['from'])
+        growth = growth_words(d, lookup, lookup(DEALS)['keys'])
         notes = [growth] if growth and slot is None else []
         if d.get('if'):
             notes.append(ifform.words(d['if'], lookup))

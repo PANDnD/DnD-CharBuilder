@@ -7,6 +7,7 @@
 from .common import word
 from .recipe import classes_line
 from .recipeform import MEASURED
+from .refs import RefError, form_labels
 from .sheet_html import to_html
 
 
@@ -43,27 +44,28 @@ def gender_code(v):
     return next((code for code, words in GENDERS.items() if word in (w.lower() for w in words)), None)
 
 
-IDEAL = 'bg.ideal'        # правило «идеал»: мировоззрения пометок — поле `alignment_groups`
+IDEAL = 'bg.ideal'        # правило «идеал»: мировоззрения пометок — поле `alignment_groups` (у 2024 правила нет)
 GROUPS = 'form.alignment_groups'     # подписи пометок идеала: слово заметки
-# Оси таблицы мировоззрений (`alignment_table`) группами мировоззрений, по порядку: строки, столбцы. Средняя — чего нет
-# в крайних: в `alignment_groups` она значит другое («хоть одна ось нейтральная», PHB)
+# Оси таблицы мировоззрений (`alignment_table`) группами мировоззрений, по порядку: строки, столбцы.
 ALIGNMENT_AXES = {'rows': ('good', 'neutral', 'evil'), 'cols': ('lawful', 'neutral', 'chaotic')}
 
 
 def alignment_table(refs):
     """
     Мировоззрения таблицей три на три для страницы: ([{id, short, text, row, col}], {'rows'|'cols': [{id, title}]}).
-    Место записи — её группы правила «идеал» (`alignment_groups`), подписи осей — слова формы `GROUPS`.
+    Место записи — её номер среди записей мировоззрений (`Refs.alignments`, порядок книги в обеих редакциях: законно-
+    доброе, нейтрально-доброе, хаотично-доброе, законно-нейтральное … хаотично-злое) — строка по морали, столбец по
+    отношению к закону, `ALIGNMENT_AXES`; подписи осей — слова формы `GROUPS` редакции справочников (`form_labels`:
+    у 2024 «принципиальный»). Записей не девять — `RefError`: таблица не сложится.
     """
-    groups = refs.field(IDEAL, 'alignment_groups')
-    titles = refs.field(GROUPS, 'values')
-
-    def place(rid, axis):
-        low, middle, high = ALIGNMENT_AXES[axis]
-        return next((g for g in (low, high) if rid in groups[g]), middle)
-
+    alignments = refs.alignments()
+    if len(alignments) != 9:
+        raise RefError('мировоззрений в справочнике %d, а таблица три на три ждёт девять: %s'
+                       % (len(alignments), ', '.join(rid for rid, _rec in alignments)))
+    titles = form_labels(refs.get(GROUPS), {}, refs.edition)
+    rows, cols = ALIGNMENT_AXES['rows'], ALIGNMENT_AXES['cols']
     return ([{'id': rid, 'short': rec.get('abbr', ''), 'text': rec.get('text', ''),
-              'row': place(rid, 'rows'), 'col': place(rid, 'cols')} for rid, rec in refs.alignments()],
+              'row': rows[i // 3], 'col': cols[i % 3]} for i, (rid, rec) in enumerate(alignments)],
             {axis: [{'id': g, 'title': titles[g]} for g in ids] for axis, ids in ALIGNMENT_AXES.items()})
 
 
@@ -231,9 +233,10 @@ class Biography:
                 items.append({'id': extra_row_id(self.refs, self.r['background']), 'name': own_['title'],
                               'text': to_html(persona[EXTRA])})
         section['items'] = items
+        # сколько черт характера — правило `TRAITS` предыстории 2014; у 2024 правила нет: личность — свободный ввод
         traits = len([x for x in persona['traits'] if x]) if isinstance(persona.get('traits'), list) else 0
-        allowed = self.refs.field(TRAITS, 'count')
-        if traits > allowed:
+        allowed = self.refs.field(TRAITS, 'count') if TRAITS in self.refs.records else None
+        if allowed is not None and traits > allowed:
             self.remarks.append('черт характера %d — по PHB их %d' % (traits, allowed))
         self._check_ideal(_ideal_lines(persona.get('ideal')), tables)
 

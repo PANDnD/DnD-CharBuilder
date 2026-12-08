@@ -50,7 +50,7 @@ class SheetDice:
                 mv = dict(mv, dice=self._die_at_level(mv, level))
             if mv.get('die_of'):
                 mv = dict(mv, dice=self._die(mv['die_of']))
-            n = self._number(mv, modifier, pb, rid)
+            n = self._number(self._ability_from(rid, mv), modifier, pb, rid)
             unit = ' %s' % mv['unit'] if mv.get('unit') else ''   # мера числа: «прибавка к прыжку с разбега 4 фт»
             if not mv.get('dice'):
                 marks_list.append('%s %d%s' % (mv['label'], n, unit))
@@ -67,6 +67,9 @@ class SheetDice:
         parts = [', '.join(x for x in [die_note] + marks_list if x)]
         save_dc = self._feature_dc(rid, modifier, pb)    # у «Боевого превосходства» и ци СЛ — в табло
         parts += ['СЛ %d' % save_dc] if save_dc else []
+        # СЛ проверки (`check_dc`: «Актёр (СЛ подражания 14)») — со своим названием: не спасбросок
+        check_dc = self._feature_dc(rid, modifier, pb, 'check_dc')
+        parts += ['%s %d' % (b['check_dc']['name'], check_dc)] if check_dc else []
         parts = [x for x in parts if x]
         return '%s (%s)' % (name, ', '.join(parts)) if parts else name
 

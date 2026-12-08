@@ -116,11 +116,17 @@ class ItemsError(ValueError):
 
 
 def rows(value, what="items"):
-    """Список вещей из тела запроса: None — нет его; список словарей — он; иное — `ItemsError`."""
+    """
+    Список вещей из тела запроса: None — нет его; список словарей с непустым названием `name` — он; иное — `ItemsError`
+    (строка без названия роняла сборку ошибкой ключа, [П24-1]).
+    """
     if value is None:
         return None
     if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
         raise ItemsError("%s — список вещей (строк листа), а не %s" % (what, type(value).__name__))
+    nameless = [i + 1 for i, x in enumerate(value) if not isinstance(x.get('name'), str) or not x['name'].strip()]
+    if nameless:
+        raise ItemsError("%s — у строки вещи нет названия name: %s" % (what, ", ".join(map(str, nameless))))
     return value
 
 

@@ -243,13 +243,17 @@ class AbilityScores:
         """Бонус мастерства героя — с прибавками магических предметов (`_proficiency`)."""
         return self._proficiency()[0]
 
+    def level_pb(self, lvl):
+        """Бонус мастерства уровня героя `lvl` по таблице (`abil.proficiency`), без вещей."""
+        return at_level(self.refs.build(PROFICIENCY)['proficiency_bonus'], lvl)['value']
+
     def _proficiency(self):
         """
         (бонус мастерства, [строки окна у плитки «Мастерство»]): по уровню героя (ступени
         `abil.proficiency`) и прибавки действующих магических предметов (`proficiency_plus`:
         «Камень Йоун (Мастерство)» +1). Без прибавок окна нет.
         """
-        n = at_level(self.refs.build(PROFICIENCY)['proficiency_bonus'], self.sheet_axis_level())['value']
+        n = self.level_pb(self.sheet_axis_level())
         from_items = [(rid, self.refs.build(rid)['proficiency_plus']) for rid in self.magic_items
                     if self.refs.build(rid).get('proficiency_plus')]
         if not from_items:

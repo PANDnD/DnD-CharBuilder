@@ -114,17 +114,17 @@ def marked(items, result):
     return items if worn_marked(items) else _mark_worn(items, result['worn'])[0]
 
 
-def marked_build(recipe, refs, items):
+def marked_build(recipe, refs, items, prepare_all=False):
     """
     (вещи с отметками «надето», их сборка): список без отметок размечается сборкой (`marked`) и собирается заново —
     КД, атаки и ячейки окна по одному размеченному списку (у «Кольчуги» и «Щита ×2» без отметок сборка до разметки
-    надела бы щит, а разметка его не надевает). С отметками — одна сборка.
+    надела бы щит, а разметка его не надевает). С отметками — одна сборка. `prepare_all` — как у `build`.
     """
-    result = build(recipe, refs, items=items)
+    result = build(recipe, refs, items=items, prepare_all=prepare_all)
     if worn_marked(items):
         return items, result
     items = marked(items, result)
-    return items, build(recipe, refs, items=items)
+    return items, build(recipe, refs, items=items, prepare_all=prepare_all)
 
 
 def _new_errors(before, after):

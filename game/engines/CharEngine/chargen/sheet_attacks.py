@@ -74,7 +74,8 @@ def mode_kinds(mode_, ranged, thrown, one_handed, two_handed=False):
     режиме: `ONE_HAND` (основная строка) — по виду оружия (`ranged` — дальнобойное, `thrown` — метательное
     дальнобойное (дротик), `melee_one_hand` — рукопашное в одной руке без второго оружия в руках, `melee` —
     рукопашное, `melee_two_hands` — рукопашное двуручное: его основная строка — хват двумя руками); `TWO_HANDS`
-    (универсальное) — `melee` и `melee_two_hands`; `OFFHAND` — `melee`; `THROW` рукопашного метательного и
+    (универсальное) — `melee` и `melee_two_hands`; `OFFHAND` — `melee`, у дальнобойного («Лёгкое» 2024: «Ручной
+    арбалет») — `ranged`; `THROW` рукопашного метательного и
     `OFFHAND_THROW` — `thrown` (бросок — не рукопашная атака: «Дуэлянт» и кости `melee` к нему не идут).
     """
     if mode_ in (THROW, OFFHAND_THROW):
@@ -82,7 +83,7 @@ def mode_kinds(mode_, ranged, thrown, one_handed, two_handed=False):
     if mode_ == TWO_HANDS:
         return {'melee', 'melee_two_hands'}
     if mode_ == OFFHAND:
-        return {'melee'}
+        return {'ranged'} if ranged else {'melee'}
     return {k for k, yes in (('ranged', ranged), ('thrown', thrown and ranged),
                             ('melee_one_hand', one_handed), ('melee', not ranged),
                             ('melee_two_hands', two_handed and not ranged)) if yes}
@@ -193,7 +194,8 @@ class Attacks:
             w['damage'] = dict(w['damage'], **({'type': d['type']} if d.get('type') else {}),
                                **({'dice': self._row_die(d)} if d.get('dice') or d.get('die_of') else {}))
         else:
-            w = {'damage': {'dice': self._row_die(row['damage']), 'type': row['damage']['type']}}
+            w = {'damage': dict({'dice': self._row_die(row['damage'])},
+                                **({'type': row['damage']['type']} if row['damage'].get('type') else {}))}
         if row.get('properties'):
             w['properties'] = list(dict.fromkeys(list(w.get('properties') or []) + row['properties']))
         if row.get('range'):
@@ -437,7 +439,7 @@ class Attacks:
         kinds = mode_kinds(mode_, wpn.ranged, wpn.thrown, wpn.one_handed, wpn.two_handed)
         plus = (wpn.magic or {}).get('bonus') or 0
         aa, uu, beyond = self._mode_bonuses(wpn.bonuses, kinds, bool(plus))
-        beyond += [part(self.refs.records.get, x, of_weapon=wpn.d and wpn.d['type'])
+        beyond += [part(self.refs.records.get, x, of_weapon=wpn.d and wpn.d.get('type'))
                   + (' (%s)' % to_html(x['note']) if x.get('note') else '')
                   for x in (wpn.magic or {}).get('extra') or [] if not x.get('mode') or x['mode'] in kinds]
         damage_mod = wpn.ab_mod if mode_ not in (OFFHAND, OFFHAND_THROW) or wpn.ab_mod < 0 or 'mod' in self.offhand else 0
@@ -448,13 +450,14 @@ class Attacks:
         (атака, урон) строкой в режиме `mode_` (`_weapon_mode_bonuses`): атака — мастерство при владении и прибавки режима,
         урон — кость `die` (нет — кость строки) с прибавками режима, кости сверх и `extra_`; `plus` —
         к атаке и урону сверх режима (бонус магических боеприпасов). Без урона у строки (`wpn.d`) — со своей костью
-        урон без вида («Двумя руками» универсального без `damage`), без неё — None.
+        урон без вида («Двумя руками» универсального без `damage`), без неё — None. Урон строки без вида (импровизированное
+        оружие 2024: вид решает мастер) — тоже без слова вида.
         """
         attack_bonus, damage_bonus, beyond = self._weapon_mode_bonuses(wpn, mode_)
         attack = signed(proficiency_bonus(wpn.is_proficient, pb) + attack_bonus + plus)
         if not (die or wpn.d):
             return attack, None
-        kind = damage_kind(self.refs.records.get, wpn.d['type']) if wpn.d else ''
+        kind = damage_kind(self.refs.records.get, wpn.d['type']) if wpn.d and wpn.d.get('type') else ''
         return attack, damage(die or wpn.d['dice'], damage_bonus + plus, kind, beyond + list(extra_))
 
     def _attack_and_damage(self, wpn, pb, extra_=(), modes=MODES):
@@ -500,7 +503,8 @@ class Attacks:
         (щит не надет) — у таких вещей, у которых есть копия вне рук (её можно взять в ход: «Кинжал ×3»,
         один в руке, — и у него), не у вещи, чья единственная копия в руке.
         «Второй рукой (бонусное действие)» — атака и урон режима `OFFHAND` (`_weapon_mode_bonuses`:
-        модификатор к урону — по правилу), у рукопашного метательного — ещё «Метнуть второй рукой».
+        модификатор к урону — по правилу), у рукопашного метательного — ещё «Метнуть второй рукой», у дальнобойного
+        («Лёгкое» 2024) — с дальностью.
         """
         hands_needed, weapon = self._held_items(), self._held_weapons()
         if not hands_needed or not wpn.d or 'spare' not in wpn.v or not self._offhand_ok(wpn.v):
@@ -519,7 +523,7 @@ class Attacks:
             if throw and not (wpn.thrown and not wpn.ranged):
                 continue
             props.append(mode_prop(k, *self._attack_damage(wpn, pb, mode_),
-                                   distance=self._throw_range(wpn) if throw else None))
+                                   distance=self._throw_range(wpn) if throw or wpn.ranged else None))
         return props
 
     def _throw_range(self, wpn):
@@ -534,15 +538,19 @@ class Attacks:
         """
         Вещь годится для атаки второй рукой: рукопашное оружие (по категории основы) в одну руку
         (`slots.hands_needed`), со свойством `dual_wield` («Лёгкое»; у магического — и свойства предмета),
-        а с умением `offhand: one_handed` («Использование двух оружий») — любое одноручное.
+        а с умением `offhand: one_handed` («Использование двух оружий») — любое одноручное. У редакции с
+        `Edition.light_any_weapon` (2024) «Лёгкое» — любое оружие, и дальнобойное («Ручной арбалет»); «любое
+        одноручное» умения — по-прежнему рукопашное.
         """
-        if not self._is_melee(v):
+        rec = self.refs.records.get(self._base_item(v)) or {}
+        melee = self._is_melee(v)
+        if not (melee or (rec.get('category') and self.refs.edition_rules.light_any_weapon)):
             return False
         if hands_count(self.refs, {'name': v['id'], 'ref': {'id': v['id'], 'of': v.get('of')}}) > 1:
             return False
-        rec = self.refs.records[self._base_item(v)]
         properties = merged_weapon(rec, self._magic(v, rec)).get('properties') or []
-        return 'one_handed' in self.offhand or bool(property_flag(properties, 'dual_wield', self.refs.records.get))
+        light = bool(property_flag(properties, 'dual_wield', self.refs.records.get))
+        return light or (melee and 'one_handed' in self.offhand)
 
     def _is_melee(self, v):
         """Вещь — рукопашное оружие: у записи основы есть категория оружия, и она не дальнобойная."""

@@ -4,7 +4,7 @@
 прибавка к накопителю и пометка записи.
 """
 from .abilities import save_words
-from .sources import EXPERTISE_FIELDS, ANY_OF
+from .sources import EXPERTISE_FIELDS, ANY_OF, new_on_retake, retaken
 
 
 class SourceRepeats:
@@ -41,11 +41,12 @@ class SourceRepeats:
     def _gives_proficiency(ch):
         """
         Выбор оружия даёт владение — кроме выбора строки атаки (`attack_row`: оружие договора —
-        не владение, а строка) и выбора из известного (`known_weapons: only`: оружие «Проклятого
-        воителя» — из того, которым герой владеет): тогда оружие, которым герой уже владеет, тоже
+        не владение, а строка), выбора из известного (`known_weapons: only`: оружие «Проклятого
+        воителя» — из того, которым герой владеет) и выбора мастерства (`mastery`: Оружейное мастерство 2024 —
+        свойство мастерства вида оружия, а не владение): тогда оружие, которым герой уже владеет, тоже
         среди вариантов.
         """
-        return not (ch.get('attack_row') or ch.get('known_weapons') == 'only')
+        return not (ch.get('attack_row') or ch.get('known_weapons') == 'only' or ch.get('mastery'))
 
     def _with_conditional(self, ch):
         """
@@ -68,9 +69,9 @@ class SourceRepeats:
         Свободные варианты считаются по всем видам выбора вместе: «навык или язык» самурая, где
         все навыки уже есть, — из языков, без раскрытия навыков (XGE: «или вместо этого язык»).
         Выбор с компетентностью (`expert`) не раскрывается: повтора владения у него нет, имеющиеся
-        навыки остаются в вариантах (`_already`).
+        навыки остаются в вариантах (`_already`); так же выбор «владение, а есть — компетентность» (`or_expertise`).
         """
-        if ch.get('expert') or not any(kind in ch for kind in ANY_OF):
+        if ch.get('expert') or ch.get('or_expertise') or not any(kind in ch for kind in ANY_OF):
             return ch
         keys_ = self._choice_keys()
         free = [x for k in self.kinds(ch) if k in keys_
@@ -93,11 +94,17 @@ class SourceRepeats:
         с `level` 6 и 10, собираются вместе с записью 1-го уровня и выданное подклассом позже
         («Выживальщик» скаута) не видят. Сам выбор с `expert` («Благословение знаний»)
         предлагает и навыки во владении: компетентность — в имеющемся, без второго владения.
-        Повторяемая черта во второй раз — без выбранного в первый.
+        Черта, которую берут снова (`retake`), во второй раз — без выбранного в первый в выборах из `retake.new`.
+        Навык «владение, а есть — компетентность» (`or_expertise`) — кроме тех, где компетентность уже есть. Мастерство
+        оружия (`mastery`) — кроме вида, мастерство которого уже есть.
         """
         kinds = self.kinds(ch)
         already = []
         for k in kinds:
+            if k == 'weapons' and ch.get('mastery'):
+                # мастерство — без вида оружия, мастерство которого у героя уже есть (любым выбором)
+                already += sorted(self.mastered)
+                continue
             if k == 'weapons' and not self._gives_proficiency(ch):
                 continue
             if k == 'weapons' and ch.get('known_weapons') == 'show':
@@ -106,18 +113,22 @@ class SourceRepeats:
                 already += [x for x in self.refs.expand('equipment', ch[k]) if self._is_proficient(k, x)]
             elif k == 'skills' and ch.get('expert'):
                 continue
+            elif k == 'skills' and ch.get('or_expertise'):
+                # имеющийся навык — законный ответ (компетентность); нет только уже с компетентностью
+                already += sorted(self.with_expertise)
             elif k in self.proficiencies:
                 already += self.proficiencies[k]
             elif k == 'feats':
-                already += [u[0] for u in self.features_ if not self.refs.build(u[0]).get('repeatable')]
+                already += [u[0] for u in self.features_ if not retaken(self.refs.build(u[0]))]
             elif k == 'classes':
-                already += [u[0] for u in self.features_ if not self.refs.build(u[0]).get('repeatable')]
-            elif k in ('spell_list', 'spells'):
+                already += [u[0] for u in self.features_ if not retaken(self.refs.build(u[0]))]
+            elif k in ('spell_list', 'spells') and ch.get('known_spells') != 'only':
+                # из известных (`known_spells: only`) — как раз уже данное: не убирается
                 already += self._own_spells(rid)
             elif k in EXPERTISE_FIELDS:
                 already += [x for oo in self.expertise for x in oo['value'] or []]
                 already += sorted(self.with_expertise)
-        if b.get('repeatable') or any(k in self._choice_values() for k in kinds):
+        if new_on_retake(b, i) or any(k in self._choice_values() for k in kinds):
             already += self.taken_.get((rid, i), [])
         return already
 
@@ -127,10 +138,19 @@ class SourceRepeats:
         выше на тома, прочитанные к этому уровню (`asi_max_raise`).
         """
         if limit is not None:
-            limit += sum(n for aa, n, l in self._granted('ability_raise') if aa == a and l <= self.lvl)
-            n = max(0, min(n, limit - self._base()[a] - self.asi[a]))
+            have, top = self._ability_room(a, limit)
+            n = max(0, min(n, top - have))
         self.asi[a] += n
         self.journal_.append((self.lvl, rid, a, n))
+
+    def _ability_room(self, a, limit):
+        """
+        (значение характеристики `a` сейчас, её предел на уровне `self.lvl`): значение — рецепт с прибавками журнала, без
+        вещей; предел — `limit` и тома, прочитанные к этому уровню (`ability_raise`). Одно правило на срез прибавки
+        записи (`_add_bonus`) и сверку прибавки выбора (`Sources._over_max`).
+        """
+        top = limit + sum(n for aa, n, l in self._granted('ability_raise') if aa == a and l <= self.lvl)
+        return self._base()[a] + self.asi[a], top
 
     def _mark(self, rid, captions, text=None):
         """

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-Справочники для сборки: общие `system/reference/*.json`, «что это» у подписей листа
+Справочники для сборки: общие `system/reference/*.json` (редакции — `EDITIONS`: папка и книги; словари проекта — одни
+на обе редакции, `dictionary_dir`), «что это» у подписей листа
 `system/templates/sheet-terms.json` и бланк листа `system/templates/sheet/`, прочитанные один раз.
 
 Ядро не знает правил — только где они лежат. Что даёт раса, класс или
@@ -12,6 +13,7 @@ import functools
 import io
 import json
 import os
+from dataclasses import dataclass
 
 from . import ifform
 from .books import TITLES, split as source_books
@@ -96,9 +98,72 @@ def installed(name, *parts):
     return os.path.join(install_root(), *install_layout()[name].split('/'), *parts)
 
 
-def reference_dir():
-    """Папка общих справочников `system/reference`."""
-    return installed('system', 'reference')
+@dataclass(frozen=True)
+class Edition:
+    """
+    Редакция правил для сборки героя: `dir` — папка её справочников в `system/`; `default_books` — книги рецепта без
+    поля `books`; `books` — коды книг, которые можно выбрать в конструкторе (подмножество `books.TITLES`), по году
+    выхода: книга попадает сюда, когда сделаны все её шаги (`PLAN.md`); `by_book` — справочники, записи которых видны по
+    книгам рецепта (`Refs.books`); у остальных книга не проверяется. `hero_sources` — записи правил создания персонажа,
+    которые сборка берёт источником каждого героя сразу после предыстории (2024: «Языки персонажа» — Всеобщий и два на
+    выбор; в 2014 языки дают раса и предыстория).
+    Правила листа, которые у редакций разные, а в данных их не выразить (у 2014 — по умолчанию):
+    `shield_needs_training` — щит без владения не даёт КД и штрафов брони нет (2024; в 2014 — бонус КД и штрафы
+    «Доспеха без владения»; `sheet_gear._ac_options`); `tool_skill_advantage` — проверка инструментом, которым владеет
+    герой, с навыком, которым он тоже владеет, — с Преимуществом (2024, «Умение в инструментах»; пометка строки
+    инструмента — `ownedline.tool_rows`); `light_any_weapon` — атака второй рукой «Лёгким» любым оружием, и
+    дальнобойным (2024: «Ручной арбалет»; в 2014 — только рукопашным; `sheet_attacks._offhand_ok`).
+    `item_spell_proficiency` — заклинание вещи у героя без заклинательства — с бонусом мастерства (DMG 2024; в 2014 — без
+    него, СЛ 8 и атака +0, `sheet_spell_numbers._numbers`).
+    """
+    dir: str
+    default_books: tuple
+    books: tuple
+    by_book: tuple
+    hero_sources: tuple = ()
+    shield_needs_training: bool = False
+    tool_skill_advantage: bool = False
+    light_any_weapon: bool = False
+    item_spell_proficiency: bool = False
+
+
+# Редакции правил — хозяин имён и книг редакций: папки, книги рецепта по умолчанию и на выбор, справочники по книгам.
+# Движок (`roots.REFERENCE`) пока читает только 2014; 2024 — конструктор (`Refs(edition='2024')`) и проверки разработки.
+EDITIONS = {
+    '2014': Edition('reference', ('PHB',), ('PHB', 'VGM', 'TTP', 'XGE', 'TCE', 'MToF'),
+                    ('classes', 'feats', 'races', 'spells')),
+    # магические предметы (DMG24) и языки (MM24) — как у 2014, без книги: их книги не выбирают (слово игрока 08.12)
+    '2024': Edition('reference-2024', ('PHB24',), ('PHB24',),
+                    ('classes', 'feats', 'races', 'spells', 'equipment', 'tools'),
+                    ('Языки персонажа',), shield_needs_training=True, tool_skill_advantage=True,
+                    light_any_weapon=True, item_spell_proficiency=True),
+}
+# Редакция рецепта без поля `edition` и справочников без названной редакции.
+DEFAULT_EDITION = '2014'
+# Папка справочников редакции в `system/` (`Edition.dir`): её читают проверки разработки и площадка тестов.
+EDITION_DIRS = {k: e.dir for k, e in EDITIONS.items()}
+
+
+def book_edition(code):
+    """
+    Редакция книги `code`: та, чьи книги на выбор (`Edition.books`) его называют, кроме 2014; остальные коды — 2014
+    (у неё и коды, которые не выбираются: DMG, FTD, коды приключений).
+    """
+    return next((k for k, e in EDITIONS.items() if k != DEFAULT_EDITION and code in e.books), DEFAULT_EDITION)
+
+
+# Словари проекта — одни обеим редакциям: `Refs` берёт их из `dictionary_dir()`, а из папки редакции — только данные.
+DICTIONARIES = ('calendar.json', 'mechanics.json', 'notes.json')
+
+
+def reference_dir(edition=DEFAULT_EDITION):
+    """Папка общих справочников редакции `edition` в `system` (имя — `EDITIONS`; по умолчанию 2014)."""
+    return installed('system', EDITIONS[edition].dir)
+
+
+def dictionary_dir():
+    """Папка словарей проекта (`DICTIONARIES`) — пока среди справочников 2014."""
+    return reference_dir()
 
 
 def sheet_blank_dir():
@@ -115,14 +180,39 @@ def sheet_terms_file():
     return installed('system', 'templates', 'sheet-terms.json')
 
 
+# Накладка подписей бланка листа у редакции, чьи слова на листе другие (2024: «Вид» вместо «Расы»), — файл в
+# `system/templates`; у редакции без накладки бланк как есть. Форма — `Refs._overlaid`.
+SHEET_OVERLAYS = {'2024': 'sheet-2024.json'}
+
+
+def sheet_overlay_file(edition):
+    """Накладка подписей бланка редакции `edition` (`SHEET_OVERLAYS`) или None — её нет."""
+    name = SHEET_OVERLAYS.get(edition)
+    return installed('system', 'templates', name) if name else None
+
+
+def _overlaid(blank, overlay):
+    """
+    Подписи накладки `overlay` — в бланк `blank` ({блок: документ}) на месте: {блок: {id раздела: {title?, items?: {id
+    строки: подпись `k`}}}}. Id разделов и строк те же, что у бланка (стол и движок читают лист по id); раздела или строки
+    с таким id в бланке нет — `RefError`: накладка разошлась с бланком.
+    """
+    for block, sections in overlay.items():
+        by_id = {s.get('id'): s for s in (blank.get(block) or {}).get('sections') or []}
+        for sid, words in sections.items():
+            if sid not in by_id:
+                raise RefError('накладка бланка: в блоке %s нет раздела «%s»' % (block, sid))
+            section = by_id[sid]
+            if 'title' in words:
+                section['title'] = words['title']
+            rows = {x.get('id'): x for x in section.get('items') or []}
+            for rid, k in (words.get('items') or {}).items():
+                if rid not in rows:
+                    raise RefError('накладка бланка: в разделе «%s» блока %s нет строки «%s»' % (sid, block, rid))
+                rows[rid]['k'] = k
+
+
 BLOCKS = ('meta', 'sheet', 'spells', 'traits', 'notes')
-# Книги рецепта без поля `books`.
-DEFAULT_BOOKS = ('PHB',)
-# Книги, которые можно выбрать в конструкторе, по году выхода: книга попадает сюда, когда
-# сделаны все её шаги (`PLAN.md`). Подмножество кодов хозяина `books.TITLES` с их названиями.
-BOOKS = {k: TITLES[k] for k in ('PHB', 'VGM', 'TTP', 'XGE', 'TCE', 'MToF')}
-# Справочники, записи которых видны по книгам рецепта; у остальных книга не проверяется.
-BY_BOOK = ('classes', 'feats', 'races', 'spells')
 # Справочники, где таблица основы — таблица её разновидностей (строка на разновидность, бросок выбора),
 # а своя строка уже в тексте разновидности («Зелье большого лечения»: 4к4 + 4): разновидность таблиц
 # основы не берёт (`Refs.tables`). Хозяин — этот модуль.
@@ -331,6 +421,16 @@ def forms(records):
     return {rec['form']: rec for rec in records.values() if isinstance(rec, dict) and rec.get('form')}
 
 
+def foreign_codes(form, edition):
+    """
+    Коды перечня `form` (запись формы словаря) только другой редакции — их нет у записей редакции `edition` (ключ
+    `EDITIONS`): `editions` формы — {редакция: [коды только её]}; код без пометки — общий обеим. Читатель перечня по
+    редакции берёт `values` без них.
+    """
+    editions = form.get('editions') if isinstance(form.get('editions'), dict) else {}
+    return {code for name, codes in editions.items() if name != edition and isinstance(codes, list) for code in codes}
+
+
 def inherited_rule(spec, base, rule):
     """
     Правило объекта `rule` (`OBJECT_RULES`) описания `spec`: своё, без него — основы `base` (запись формы
@@ -358,17 +458,30 @@ def of_names(spec):
     return list(of) if isinstance(of, list) else [of] if of else []
 
 
-def form_labels(form, spec):
+def form_labels(form, spec, edition=None):
     """
     {код: подпись} формы-перечня `form` для места `spec`: `values` формы, а при `labels_key` места — строки ключа формы
     с этим именем («СИЛ» из `abbr` у `form.abilities`); кода без строки там нет или `labels_key` не строка — подпись
-    из `values` (такое место называет проверка словаря, `mechcheck._labels_key_malformed`). Порядок и набор кодов —
-    `values`.
+    из `values` (такое место называет проверка словаря, `mechcheck._labels_key_malformed`). С редакцией `edition` —
+    поверх подписи `edition_values` формы для неё ({редакция: {код: подпись}}: у 2024 «принципиальный», а не
+    «законный»); код там не из `values` или редакция не из `EDITIONS` — `RefError`: подпись молча не пропадает.
+    Порядок и набор кодов — `values`.
     """
     key = spec.get('labels_key')
     labels = form.get(key) if isinstance(key, str) else None
-    labels = labels if isinstance(labels, dict) else {}
+    labels = dict(labels if isinstance(labels, dict) else {}, **(_edition_values(form).get(edition) or {}))
     return {code: labels.get(code, label) for code, label in form['values'].items()}
+
+
+def _edition_values(form):
+    """`edition_values` формы `form` ({редакция: {код: подпись}}, нет — {}), сверенный с `values` и `EDITIONS`."""
+    own = form.get('edition_values') or {}
+    wrong = ([name for name in own if name not in EDITIONS]
+             + ['%s.%s' % (name, code) for name, labels in own.items() for code in labels if code not in form['values']])
+    if wrong:
+        raise RefError('edition_values формы %s: нет такой редакции или кода в values — %s'
+                       % (form.get('form'), ', '.join(wrong)))
+    return own
 
 
 def unfold(spec, forms, _unfolding=()):
@@ -499,12 +612,18 @@ def build_path(*steps):
     return 'build' + ''.join('[%d]' % s if isinstance(s, int) else '.%s' % s for s in steps)
 
 
-def regain_words(amount, set_to=False):
+def regain_words(amount, set_to=False, up_to=False):
     """
-    Сколько восполняет событие (`build.regain`) словами подписи: `set` — «становится 1», иначе «+4». Одна подпись у
-    замены (`restore_fields`) и добавки (`chargen/sheet_resources._regain_entry`).
+    Сколько восполняет событие (`build.regain`) словами подписи: `set` — «становится 1», `up_to` (2024: восполнить до
+    числа, если меньше) — «до 2», иначе «+4». Одна подпись у замены (`restore_fields`) и добавки
+    (`chargen/sheet_resources._regain_entry`).
     """
-    return 'становится %s' % amount if set_to else '+%s' % amount
+    return 'становится %s' % amount if set_to else 'до %s' % amount if up_to else '+%s' % amount
+
+
+# Подписи долей восполнения, которых ещё нет в форме `form.fraction`: долгий отдых 2024 — все кости (`fraction: full`,
+# черновик `form.fraction.full`; `Refs.regain_amount_words`). Уходит, когда Е6 поставит `full` в форму с подписью.
+DRAFT_FRACTIONS = {'full': 'все'}
 
 
 def short_title(title):
@@ -546,10 +665,19 @@ class Refs:
     взятая первая запись прятала бы вторую от сборки.
     """
 
-    def __init__(self, root=None, blank=None, terms=None):
-        """`root` — папка справочников, `blank` — папка бланка листа, `terms` — справочник «что это» листа; не даны —
-        общие (`reference_dir`, `sheet_blank_dir`, `sheet_terms_file`)."""
-        root = reference_dir() if root is None else root
+    def __init__(self, root=None, blank=None, terms=None, dictionaries=None, *, edition=DEFAULT_EDITION, legacy=None):
+        """`edition` — редакция справочников (`EDITIONS`): её папка, книги рецепта по умолчанию и на выбор, справочники
+        по книгам. `legacy` — записи наследия прежней редакции (`chargen.legacy.Legacy`: книги 2014 у героя 2024; строит
+        `legacy.legacy_refs`) — под своими файлом и разделом, id наследия — `self.legacy`, его книги —
+        `self.legacy_books`, выборы рас, снятые сборкой вида, — `self.species_dropped`. `root` — папка справочников (данные; файлы словарей `DICTIONARIES` в ней не читаются), `dictionaries` —
+        папка словарей, `blank` — папка бланка листа, `terms` — справочник «что это» листа; не даны — общие
+        (`reference_dir(edition)`, `dictionary_dir`, `sheet_blank_dir`, `sheet_terms_file`). Порядок файлов — по имени,
+        словари среди данных: у справочников 2014 (папка данных и словарей одна) — тот же, что у папки целиком.
+        `edition` — только по имени, последним: движок зовёт `Refs(root, blank, …)` позиционно (`mechanics.chargen_builder`)."""
+        self.edition = edition
+        self.edition_rules = EDITIONS[edition]
+        root = reference_dir(edition) if root is None else root
+        dictionaries = dictionary_dir() if dictionaries is None else dictionaries
         blank = sheet_blank_dir() if blank is None else blank
         terms = sheet_terms_file() if terms is None else terms
         self.records = {}      # id → запись
@@ -559,7 +687,9 @@ class Refs:
         self.titles = {}       # (справочник, раздел) → заголовок раздела
         self.members = {}      # (справочник, category) → [id] по порядку файла
         self.fields = {}       # справочник → его словарь полей `fields` (подписи — `shown.labels`)
-        files = [os.path.join(root, name) for name in sorted(os.listdir(root)) if name.endswith('.json')] + [terms]
+        data = [name for name in os.listdir(root) if name.endswith('.json') and name not in DICTIONARIES]
+        files = [os.path.join(dictionaries if name in DICTIONARIES else root, name)
+                 for name in sorted(data + list(DICTIONARIES))] + [terms]
         for path in files:
             name = os.path.basename(path)
             ref = name[:-5]
@@ -570,28 +700,41 @@ class Refs:
             for sid, sec in doc['sections'].items():
                 self.titles[ref, sid] = sec.get('title') or sid
                 for rid, rec in (sec.get('records') or {}).items():
-                    if not isinstance(rec, dict):
-                        continue
-                    if rid in self.records:
-                        raise RefError('id «%s» дважды: %s (раздел «%s») и %s (раздел «%s»)'
-                                       % (rid, self.file[rid], self.section[rid], ref, sid))
-                    self.records[rid] = rec
-                    self.file[rid] = ref
-                    self.section[rid] = sid
-                    if rec.get('code'):
-                        if rec['code'] in self.codes:
-                            raise RefError('код «%s» дважды: %s и %s' % (rec['code'], self.codes[rec['code']], rid))
-                        self.codes[rec['code']] = rid
-                    cat = rec.get('category')
-                    if cat:
-                        self.members.setdefault((ref, cat), []).append(rid)
+                    if isinstance(rec, dict):
+                        self._take(ref, sid, rid, rec)
+        self.legacy = set()        # id записей наследия (`legacy`)
+        self.legacy_books = legacy.books if legacy else ()
+        self.species_dropped = dict(legacy.dropped) if legacy else {}   # id расы наследия → снятые выборы вида
+        for ref, sid, rid, rec in legacy.records if legacy else ():
+            self.titles.setdefault((ref, sid), legacy.titles.get((ref, sid)) or sid)
+            self._take(ref, sid, rid, rec)
+            self.legacy.add(rid)
         # Словарь — со списками значений общих форм уже на месте: его читают по `dictionary(field)`
         # и `label(…, field)`.
         self.records.update(unfolded_dictionary({rid: rec for rid, rec in self.records.items()
                                              if self.file[rid] == 'mechanics'}))
         self.blank = {b: load_json(os.path.join(blank, b + '.json')) for b in BLOCKS}
+        overlay = sheet_overlay_file(edition)
+        if overlay:
+            _overlaid(self.blank, load_json(overlay))
         self._dictionaries = {}
         self._givers = None    # вариант выбора умения → [(запись, уровень класса)] (`feature_givers`)
+
+    def _take(self, ref, sid, rid, rec):
+        """Запись `rec` с id `rid` справочника `ref`, раздела `sid` — в указатели; повтор id или кода — `RefError`."""
+        if rid in self.records:
+            raise RefError('id «%s» дважды: %s (раздел «%s») и %s (раздел «%s»)'
+                           % (rid, self.file[rid], self.section[rid], ref, sid))
+        self.records[rid] = rec
+        self.file[rid] = ref
+        self.section[rid] = sid
+        if rec.get('code'):
+            if rec['code'] in self.codes:
+                raise RefError('код «%s» дважды: %s и %s' % (rec['code'], self.codes[rec['code']], rid))
+            self.codes[rec['code']] = rid
+        cat = rec.get('category')
+        if cat:
+            self.members.setdefault((ref, cat), []).append(rid)
 
     def by_code(self, code):
         """Id записи с пометкой `code` (`coded`); нет — `RefError`."""
@@ -616,12 +759,23 @@ class Refs:
         `RefError` с id записи и путём."""
         return record_field(rid, self.get(rid), key, keys)
 
+    @property
+    def default_books(self):
+        """Книги рецепта своей редакции без поля `books` (`Edition.default_books`), списком."""
+        return list(self.edition_rules.default_books)
+
+    @property
+    def selectable(self):
+        """Книги своей редакции, которые можно выбрать в конструкторе: {код: название} (`Edition.books`, `TITLES`)."""
+        return {k: TITLES[k] for k in self.edition_rules.books}
+
     def books(self, rid):
         """
         Книги записи из её `source` («TTP, XGE» — две; разрезка — `books.split`); у записи справочника не из
-        `BY_BOOK` — пусто: книга не проверяется.
+        `by_book` своей редакции (`Edition.by_book`) — пусто: книга не проверяется. У записи наследия (`legacy`) книга
+        проверяется всегда, и у существа: она видна только с открытой книгой.
         """
-        if self.file.get(rid) not in BY_BOOK:
+        if self.file.get(rid) not in self.edition_rules.by_book and rid not in self.legacy:
             return []
         return source_books(self.records[rid].get('source'))
 
@@ -752,11 +906,14 @@ class Refs:
     def regain_amount_words(self, x):
         """
         Сколько восполняет событие `x` (`build.regain`) словами подписи: доля всего запаса (`fraction`, не меньше `min`)
-        — «половина, с округлением вниз, не меньше 1» (подписи словаря); иначе `regain_words` («+4», «становится 1»).
-        Одна подпись у строки костей хитов (`hitdice.hit_dice_row`) и добавки (`chargen/sheet_resources._regain_entry`).
+        — «половина, с округлением вниз, не меньше 1» (подписи словаря; доля черновика — `DRAFT_FRACTIONS`: «все»);
+        иначе `regain_words` («+4», «становится 1», «до 2»). Одна подпись у строки костей хитов (`hitdice.hit_dice_row`) и
+        добавки (`chargen/sheet_resources._regain_entry`).
         """
         if not x.get('fraction'):
-            return regain_words(x['amount'], x.get('set'))
+            return regain_words(x['amount'], x.get('set'), x.get('up_to'))
+        if x['fraction'] in DRAFT_FRACTIONS:
+            return DRAFT_FRACTIONS[x['fraction']]
         return ', '.join([self.label('regain', ['fraction'], x['fraction'])] + (
             ['%s %s' % (self.field_key_label('regain', ['min']), x['min'])] if 'min' in x else []))
 

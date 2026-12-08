@@ -50,8 +50,9 @@ def tip(r, rid):
         return _clip(rec.get("text"))
     if ref == "languages":
         if rec.get("speakers"):
-            return "%s. На нём говорят: %s. Письменность: %s." % (
-                rec.get("category", "Язык"), rec["speakers"], rec.get("script", "—"))
+            # письменность — только у записи с ней (2014); в книге 2024 письменностей нет
+            script = " Письменность: %s." % rec["script"] if rec.get("script") else ""
+            return "%s. На нём говорят: %s.%s" % (rec.get("category", "Язык"), rec["speakers"], script)
         return _clip(rec.get("text"))
     if ref == "tools":
         return _tool_tip(r, rec, rid)

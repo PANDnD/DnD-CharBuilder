@@ -127,6 +127,10 @@ class Granted:
 
     @property
     def size(self):
+        """
+        Размер героя — код `form.sizes`: последний выданный — `build.size` записи или ответ выбора размера (`sizes`: вид
+        2024 «Средний или Маленький»); не выдан — None. Его берут строка «Размер» листа, требования `size`, переноска.
+        """
         return (self._granted('size') or [None])[-1]
 
     @property
@@ -192,25 +196,32 @@ class Granted:
 
     @property
     def hp_plus(self):
-        """Прибавка к максимуму хитов от всех источников (`hp_plus` — доля уровня своей записи, `_level_part`)."""
-        return sum(self._level_part(x, rid) for rid, x in self.granted.get('hp_plus', []))
+        """
+        Прибавка к максимуму хитов от всех источников: `hp_plus` — доля уровня своей записи (`_level_part`), `hp_max_add`
+        — числом («Дар стойкости» 2024: +40).
+        """
+        return sum(self._level_part(x, rid) for rid, x in self.granted.get('hp_plus', [])) + sum(self._granted('hp_max_add'))
+
+    @property
+    def mastered(self):
+        """
+        {id оружия: [записи]}: мастерство видов оружия, выбранных выборами `mastery` (Оружейное мастерство 2024, «Мастер
+        оружия»), по порядку получения — для свойства мастерства у строк атаки этого оружия.
+        """
+        out = {}
+        for rid, x in self.granted.get('mastery', []):
+            out.setdefault(x, []).append(rid)
+        return out
+
+    @property
+    def chosen_resist(self):
+        """[(запись, вид урона)]: Устойчивость к виду, выбранному выбором `damage` с `resist` («Дар стойкости к
+        энергии» 2024) — строкой блока «Устойчивость и уязвимости» листа."""
+        return self.granted.get('resist', [])
 
     @property
     def half_proficiency(self):
         return self._granted('half_proficiency')
-
-    @property
-    def ability_caps(self):
-        """
-        Характеристика → не выше: `asi_max` выше 20 поднимает предел, `max` выбора — опускает;
-        тома и руководства (`asi_max_raise`) — поднимают на свою прибавку (с 20, если предела нет).
-        """
-        out = {}
-        for a, n, how in self._granted('ability_cap'):
-            out[a] = max(out.get(a, 0), n) if how == 'max' else min(n, out.get(a, n))
-        for a, n, _lvl in self._granted('ability_raise'):
-            out[a] = out.get(a, 20) + n
-        return out
 
     @property
     def marks_list(self):

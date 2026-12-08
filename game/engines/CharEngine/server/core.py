@@ -12,50 +12,58 @@
 запись). Готовый лист перезаписывается только с явным подтверждением.
 """
 import copy
+import io
 import os
 import signal
 import sys
+import threading
 import unicodedata
-from pathlib import Path
+import weakref
+import zipfile
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from .paths import ROOT, STOPPABLE, STORES  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 
-from chargen import Refs, build, build_without_stale, save, slots, update  # noqa: E402
+from chargen import build, build_without_stale, save, slots, update  # noqa: E402
 from chargen import catalog as gear_catalog  # noqa: E402
 from chargen import equip  # noqa: E402
 from chargen.abilities import ABILITIES, ability_titles, skills as all_skills, ability_captions  # noqa: E402
 from chargen.common import key  # noqa: E402
-from chargen import fields  # noqa: E402
-from chargen.kinds import class_feature, class_head, subclass_feature  # noqa: E402
+from chargen import fields, sheetthemes  # noqa: E402
+from chargen.kinds import class_feature, class_head, is_tome, subclass_feature  # noqa: E402
+from chargen.legacy import selectable as legacy_selectable  # noqa: E402
 from chargen.refs import speed_kinds  # noqa: E402
-from chargen.recipe import classes_line, without_changed_rolls  # noqa: E402
+from chargen.recipe import classes_line, edition_of, hero_order, subclass_from, without_changed_rolls  # noqa: E402
 from chargen.multiclass import multiclass_text  # noqa: E402
 from chargen.ownedline import line_marks, marks_by_name, owned_name  # noqa: E402
 from chargen.personality import GENDERS, alignment_table, personality, body  # noqa: E402
 from chargen.update import prepared_from_sheet, unprepared_by_class, with_books  # noqa: E402
-from chargen.levelup import gains as levelup_gains, own_class, raised, review as levelup_review  # noqa: E402
-from chargen.refs import BOOKS, DEFAULT_BOOKS, RefError, install_root, reference_dir, sheet_blank_dir, sheet_terms_file  # noqa: E402
+from chargen.levelup import gains as levelup_gains, own_class, raised, review as levelup_review, upto  # noqa: E402
+from chargen.refs import RefError, install_root  # noqa: E402
 from chargen.shown import form_values, key_label  # noqa: E402
 from chargen.spellprops import book_view  # noqa: E402
 from chargen.stackcount import old_rows, old_rows_words  # noqa: E402
 from chargen import info  # noqa: E402
 from update import versions  # noqa: E402
 
-from . import inventory  # noqa: E402
-from .pages import Pages  # noqa: E402
+from . import editions, inventory  # noqa: E402
+from .pages import Pages, headers_for  # noqa: E402
 
 STATIC_DIR = ROOT / "static"
 # предел тела запроса: снимок папки героя — рецепт, пять блоков листа и столько же у подпапки «Имя (Класс)», с запасом
 BODY_LIMIT = 2 << 20
+# кэш каталога (`catalog`): (редакция, книги) → (слабая ссылка на справочники, тело JSON), последним — свежий; тело
+# ~1,4–1,8 МБ, сочетаний книг 2014 — до 64
+_catalogs = {}
+_CATALOGS_LOCK = threading.Lock()
+CATALOGS_KEPT = 8
 
 # схемы API (`/docs`, `/redoc`, `/openapi.json`) сайт не отдаёт: странице они не нужны
 app = FastAPI(title="CharEngine", docs_url=None, redoc_url=None, openapi_url=None)
-_refs = {"stamp": None, "refs": None}
 
 
 @app.exception_handler(RefError)
@@ -67,14 +75,13 @@ def _ref_error(request, e):
     return JSONResponse(status_code=400, content={"detail": str(e)})
 
 
-def refs():
-    """Справочники и бланк — заново, если какой-то файл поменялся."""
-    files = [p for d in (Path(reference_dir()), Path(sheet_blank_dir())) for p in sorted(d.glob("*.json"))]
-    stamp = tuple((p.name, p.stat().st_mtime_ns) for p in files + [Path(sheet_terms_file())])
-    if stamp != _refs["stamp"]:
-        _refs.update(stamp=stamp, refs=Refs())
-    return _refs["refs"]
-
+@app.exception_handler(save.FolderError)
+def _folder_error(request, e):
+    """
+    Испорченный файл папки героя (`save.FolderError`: `build.json` или блок листа — не JSON) на любой ручке, что читает
+    папку (`/api/hero`, `/api/build`, `/api/save`), — 400 с именем файла, а не 500 без причины ([СК-1]).
+    """
+    return JSONResponse(status_code=400, content={"detail": str(e)})
 
 
 def _folder(value, deep=True):
@@ -124,24 +131,32 @@ def _recipe_of(folder):
 
 def _read(folder):
     """
-    Рецепт, пять блоков листа (или None), список блоков, которые в папке уже есть, и строка о переводе листа (None —
-    переводить нечего) снимка папки героя `folder`. Лист старой формы — число вещей хвостом названия «Кинжал ×3» —
-    переводится в памяти (`_converted`): страница, «Обновить» и сохранение видят одну форму, файл пишет следующее
-    сохранение.
+    Рецепт, пять блоков листа (или None), список блоков, которые в папке уже есть, строка о переводе листа (None —
+    переводить нечего) и справочники редакции героя папки (`editions.of_recipe` её рецепта; рецепта нет — 2014) снимка
+    папки героя `folder`. Папка читается справочниками своей редакции, а не страницы: в неё сохраняют и героя других
+    правил (перезаписью). Лист старой формы — число вещей хвостом названия «Кинжал ×3» — переводится в памяти
+    (`_converted`): страница, «Обновить» и сохранение видят одну форму, файл пишет следующее сохранение.
     """
+    recipe = _recipe_of(folder)
+    r = editions.of_recipe(recipe or {})
     sheet_doc = save.read_sheet(folder)
-    items, said = _converted(sheet_doc["sheet"].get("equipment") or []) if sheet_doc else (None, None)
+    items, said = _converted(r, sheet_doc["sheet"].get("equipment") or []) if sheet_doc else (None, None)
     if said:
         sheet_doc["sheet"]["equipment"] = items
-    return _recipe_of(folder), sheet_doc, save.existing(folder), said
+    return recipe, sheet_doc, save.existing(folder), said, r
 
 
-def _converted(items):
+def _same_rules(recipe, read):
+    """Герой папки (`read` — `_read`) тех же правил, что рецепт `recipe`, или рецепта в папке нет."""
+    return read[0] is None or edition_of(read[0]) == edition_of(recipe)
+
+
+def _converted(r, items):
     """
-    Вещи `items` в нынешней форме (`slots.convert`: решение игрока 01.12 — лист переводится сам при первом открытии) и
-    строка о переводе (`slots.convert_words`); переводить нечего — строка None.
+    Вещи `items` в нынешней форме (`slots.convert` по справочникам `r`: решение игрока 01.12 — лист переводится сам при
+    первом открытии) и строка о переводе (`slots.convert_words`); переводить нечего — строка None.
     """
-    out, done, apart = slots.convert(refs(), items)
+    out, done, apart = slots.convert(r, items)
     return out, slots.convert_words(done, apart) if done else None
 
 
@@ -151,24 +166,27 @@ def _as_update(recipe, r, read, items=None):
     (отметки «надето», хиты, монеты, памятка) из листа, числа из рецепта. `read` —
     `_read(папка героя)`. `items` — список вещей со страницы: снаряжение листа — он, в изменениях — разница
     с листом (без него — правило движка: снаряжение листа как есть). None — в папке нет листа или рецепта, из
-    которого он собран.
+    которого он собран, или герой в ней других правил (`_same_rules`: такой лист только перезаписать). Рецепт папки
+    собирается справочниками своих книг (`read` — `_read`): книгу наследия на странице сняли — `r` её уже не знает.
     """
-    old_recipe, old_sheet, _existing, _said = read
-    return update(old_sheet, old_recipe, recipe, r, items=items) if old_sheet and old_recipe else None
+    old_recipe, old_sheet = read[:2]
+    if not (old_sheet and old_recipe and _same_rules(recipe, read)):
+        return None
+    return update(old_sheet, old_recipe, recipe, r, items=items, old_refs=read[4])
 
 
 def _hero(folder, read_data=None):
     """
-    Что лежит в снимке папки героя `folder`: где в ней лист (`sheetDir`: '' или 'sheet'), рецепт (от него пошёл список
-    вещей), есть ли уже лист, список вещей листа (`items`; листа или рецепта нет — None), `converted` — строка о
-    переводе листа старой формы (`_read`; нет — нет ключа). Подготовленные заклинания в
+    Что лежит в снимке папки героя `folder` (справочники — редакции её героя, `_read`): где в ней лист (`sheetDir`: '' или 'sheet'), рецепт (от
+    него пошёл список вещей), есть ли уже лист, список вещей листа (`items`; листа или рецепта нет — None), `converted` —
+    строка о переводе листа старой формы (`_read`; нет — нет ключа). Подготовленные заклинания в
     рецепте — как в листе: в игре их меняет `dm char prepare`; в книгах рецепта (`books`) —
     книги его записей: герой, собранный до этого поля, открывается без правки. `read_data` —
     уже прочитанное `_read(folder)`, чтобы не разбирать снимок второй раз.
     """
-    recipe, sheet_doc, present, said = read_data or _read(folder)
+    recipe, sheet_doc, present, said, r = read_data or _read(folder)
     if recipe is not None:
-        recipe = with_books(prepared_from_sheet(recipe, sheet_doc, refs()), refs())
+        recipe = with_books(prepared_from_sheet(recipe, sheet_doc, r), r)
     # без рецепта лист не этого конструктора: вещи из него не берутся (у страницы остаются свои)
     items = inventory.bare(sheet_doc["sheet"].get("equipment") or []) if sheet_doc and recipe is not None else None
     return {"sheetDir": save.sheet_dir(folder), "recipe": recipe, "existing": present,
@@ -190,6 +208,15 @@ def stores():
     """
     campaign = os.environ.get(STORES) == "campaign"
     return {"stores": ["campaign" if campaign else "browser"], "levelup": campaign, "folder": save.layout()}
+
+
+@app.get("/api/editions")
+def edition_list():
+    """
+    Редакции правил, которые этот сервер собирает (`editions.enabled`: переменная `CHARGEN_EDITIONS`), и редакция
+    нового героя (`default`). Одна — у страницы нет переключателя правил, рецепт без поля `edition`.
+    """
+    return {"editions": editions.enabled(), "default": editions.default()}
 
 
 def _stoppable():
@@ -219,118 +246,173 @@ def _paragraph(text):
     return str(text or "").split("\n\n")[0].strip()
 
 
-def _info_card(r, rid, captions, books=DEFAULT_BOOKS):
+class _Card:
+    """
+    Метки и подробности карточки записи `rid` для страницы выбора (`_info_card`): `marks` — метки {label, values},
+    `details` — строки подробностей; `rec` и `b` — запись и её `build`.
+    """
+
+    def __init__(self, r, rid):
+        self.r, self.rid = r, rid
+        self.rec, self.b = r.records[rid], r.build(rid)
+        self.marks, self.details = [], []
+
+    def label(self, caption, values):
+        """Значения — строки или {text, tip}: подсказка всплывает при наведении."""
+        if values:
+            self.marks.append({"label": caption, "values": [v if isinstance(v, dict) else {"text": v, "tip": ""}
+                                                            for v in values]})
+
+    def with_hint(self, ids, name=None):
+        return [{"text": (name or self.r.title)(x), "tip": info.tip(self.r, x)} for x in ids]
+
+    def records(self, ids):
+        return [{"title": self.r.title(x), "text": self.r.records[x].get("text") or ""} for x in ids
+                if x in self.r.records]
+
+
+def _info_card(r, rid, captions, books):
     """
     Карточка записи для страницы выбора: заголовок, бейдж, короткое описание, метки, подробности. `full` — весь
     текст записи для подсказки (у подкласса, расы, предыстории: в карточке описание обрезано двумя строками).
-    Всё — из полей записи и её `build`, тексты — книжные. Подклассы в карточке класса — книг `books`.
+    Всё — из полей записи и её `build`, тексты — книжные. Подклассы в карточке класса — книг `books`. Своя у класса
+    (`_class_card`), расы (`_race_card`) и предыстории (`_background_card`).
     """
-    rec, b = r.records[rid], r.build(rid)
-    marks_, details = [], []
-
-    def label(caption, values):
-        """Значения — строки или {text, tip}: подсказка всплывает при наведении."""
-        if values:
-            marks_.append({"label": caption, "values": [v if isinstance(v, dict) else {"text": v, "tip": ""}
-                                                       for v in values]})
-
-    def with_hint(ids, name=None):
-        return [{"text": (name or r.title)(x), "tip": info.tip(r, x)} for x in ids]
-
-    def records(ids):
-        return [{"title": r.title(x), "text": r.records[x].get("text") or ""} for x in ids
-                if x in r.records]
-
-    label("Прибавки", ["%s %+d" % (captions[a], n) for a, n in (b.get("asi") or {}).items()])
+    card = _Card(r, rid)
+    card.label("Прибавки", ["%s %+d" % (captions[a], n) for a, n in (card.b.get("asi") or {}).items()])
     if r.file[rid] == "classes":
-        # текст записи («Сила или Ловкость») — теми же сокращениями, что спасброски рядом: «СИЛ или ЛОВ»
-        primary = rec.get("primary_ability") or ""
-        primary_ids = [a for a, title in ability_titles(r).items() if title in primary]
-        for a in primary_ids:
-            primary = primary.replace(ability_titles(r)[a], captions[a])
-        label("Основная характеристика", [primary] if primary else [])
-        label("Спасброски", [captions[a] for a in b.get("saves") or []])
-        spellcasting = next((r.build(x)["spellcasting"] for x, y in r.where("classes", {"class": rid})
-                           if r.build(x).get("spellcasting") and not y.get("subclass")), None)
-        if spellcasting:
-            label("Заклинания", ["%s, %s" % (captions[spellcasting["ability"]],
-                                             r.label("spellcasting", ["prepare"], spellcasting["prepare"]))])
-        # строка самого класса (`level` 0) — той же формы, что умения
-        details.append({"id": rid, "title": "Хиты, владения и снаряжение", "text": rec.get("proficiencies_text") or "",
-                        "level": 0})
-        details += _by_levels(r, [x for x, y in r.where("classes", {"class": rid}) if class_feature(y)])
-        # Подклассы — заглавные записи из `subclasses` умения класса («Воинский архетип»).
-        choice = next(((x, y) for x, y in r.where("classes", {"class": rid}) if r.build(x).get("subclasses")), None)
-        subclasses = []
-        for x in (r.build(choice[0])["subclasses"] if choice else []):
-            if r.hidden(x, books):
-                continue
-            head = r.records[x]
-            # id — заглавная запись (она же `subclass` умений подкласса), заголовок — её название;
-            # в карточке — первый абзац, при наведении — весь текст подкласса
-            subclasses.append({"id": x, "title": r.title(x), "badge": "", "summary": _paragraph(head.get("text")),
-                              "full": head.get("text") or "",
-                              "chips": [], "details": _by_levels(r, [
-                                  y for y, z in r.where("classes", {"class": rid})
-                                  if z.get("subclass") == x and subclass_feature(z)])})
-        # бейдж — кость хитов; `badgeTip` — подсказка у значка: что это за кость
-        hit_die = b.get("hit_die") or ""
-        return {"id": rid, "title": rid, "badge": hit_die, "badgeTip": "Кость хитов: " + hit_die if hit_die else "",
-                "summary": rec.get("summary") or "", "chips": marks_, "details": details,
-                # основные характеристики класса — id; `text` — как у метки («СИЛ или ЛОВ»)
-                "primary": {"ids": primary_ids, "text": primary},
-                # вместо «Хиты, владения и снаряжение» — у класса, взятого не первым; той же формы, что умения
-                "multiclass": {"id": rid, "title": "Владения при мультиклассе", "text": multiclass_text(r, rid),
-                               "level": 0},
-                "subclasses": subclasses,
-                # умение, что даёт подкласс: id (его строка `details`) и название
-                "subclassFeature": choice[0] if choice else "",
-                "subclassTitle": r.title(choice[0]) if choice else "",
-                "subclassLevel": int(choice[1].get("level") or 1) if choice else 0}
+        return _class_card(card, captions, books)
     if r.file[rid] == "races":
-        speeds = b.get("speed") or {}
-        speed = speeds.get("walk")
-        # ходьба числом, прочие — с подписью словаря `build.speed` (`measure`): «30 фт», «плавание 30 фт», «лазание равна ходьбе»
-        speed_captions = speed_kinds(r.dictionary()["speed"])
-        label("Скорость", (["%d фт" % speed] if speed else [])
-              + ["%s %s" % (speed_captions[k], r.measure(n, "speed", [k])) for k, n in speeds.items()
-                 if k in speed_captions and k != "walk"])
-        label("Размер", [r.label("size", [], b["size"])] if b.get("size") else [])
-        features = [x for x in rec.get("traits") or [] if isinstance(x, str) and x in r.records]
-        # язык на выбор — выбором расы (полуэльф, табакси) или её особенности (высший эльф):
-        # «ещё один язык на выбор», как инструменты на выбор у предыстории
-        # пометки к языку (`build.marks` с `field`: диалект) — в скобках, как в листе: «Первичный (Акван)»
-        # пометка ко всей строке («говорит только «Имитированием»» кенку) — своей меткой после языков
-        marks_list = marks_by_name(line_marks(b.get("marks")), "languages")
-        label("Языки", with_hint(b.get("languages") or [], lambda x: owned_name(x, marks_list.get(x)))
-              + [{"text": (c.get("title") or "язык").lower() + " на выбор", "tip": ""}
-                 for x in [rid] + features for c in r.build(x).get("choices") or [] if "languages" in c]
-              + [{"text": x, "tip": ""} for x in marks_list.get(None) or []])
+        return _race_card(card)
+    return _background_card(card, captions)
 
-        def trait_of(x):
-            # Дальность чувства — у самой особенности: тёмное зрение бывает 60 и 120 фт.
-            senses = r.build(x).get("senses") or {}
-            return r.title(x) + "".join(" %d фт" % n for n in senses.values())
-        label("Особенности", with_hint(features, trait_of))
-        details += records(features)
-        for field, caption in (("speed", "Скорость"), ("languages", "Языки"), ("size", "Размер"), ("age", "Возраст")):
-            if isinstance(rec.get(field), str):
-                details.append({"title": caption, "text": rec[field]})
-        # шаг «Личность»: таблица роста и веса — у разновидности своя, иначе расы (решает ядро,
-        # `body`; страница это правило не повторяет), возраст расы
-        base_id = rec.get("base") or ""
-        # скорость — только меткой «Скорость»: бейджем в углу она повторялась бы (слово игрока 01.12)
-        return {"id": rid, "title": rid, "badge": "",
-                "summary": rec.get("text") or rec.get("asi") or "", "full": rec.get("text") or "",
-                "chips": marks_, "details": details,
-                "height": body(r, base_id or rid, rid if base_id else None),
-                "age": rec.get("age") if isinstance(rec.get("age"), str) else ""}
+
+def _class_card(card, captions, books):
+    """Карточка класса: основная характеристика, спасброски, заклинания, умения по уровням, подклассы книг `books`."""
+    r, rid, rec, b = card.r, card.rid, card.rec, card.b
+    label, details = card.label, card.details
+    # текст записи («Сила или Ловкость») — теми же сокращениями, что спасброски рядом: «СИЛ или ЛОВ»
+    primary = rec.get("primary_ability") or ""
+    primary_ids = [a for a, title in ability_titles(r).items() if title in primary]
+    for a in primary_ids:
+        primary = primary.replace(ability_titles(r)[a], captions[a])
+    label("Основная характеристика", [primary] if primary else [])
+    label("Спасброски", [captions[a] for a in b.get("saves") or []])
+    spellcasting = next((r.build(x)["spellcasting"] for x, y in r.where("classes", {"class": rid})
+                       if r.build(x).get("spellcasting") and not y.get("subclass")), None)
+    if spellcasting:
+        label("Заклинания", ["%s, %s" % (captions[spellcasting["ability"]],
+                                         r.label("spellcasting", ["prepare"], spellcasting["prepare"]))])
+    # строка самого класса (`level` 0) — той же формы, что умения
+    details.append({"id": rid, "title": "Хиты, владения и снаряжение", "text": rec.get("proficiencies_text") or "",
+                    "level": 0})
+    details += _by_levels(r, [x for x, y in r.where("classes", {"class": rid}) if class_feature(y)])
+    # Подклассы — заглавные записи из `subclasses` умения класса («Воинский архетип»).
+    choice = subclass_from(r, rid)
+    subclasses = []
+    for x in (r.build(choice[0])["subclasses"] if choice else []):
+        if r.hidden(x, books):
+            continue
+        head = r.records[x]
+        # id — заглавная запись (она же `subclass` умений подкласса), заголовок — её название;
+        # в карточке — первый абзац, при наведении — весь текст подкласса
+        subclasses.append({"id": x, "title": r.title(x), "badge": "", "summary": _paragraph(head.get("text")),
+                          "full": head.get("text") or "",
+                          "chips": [], "details": _by_levels(r, [
+                              y for y, z in r.where("classes", {"class": rid})
+                              if z.get("subclass") == x and subclass_feature(z)])})
+    # бейдж — кость хитов; `badgeTip` — подсказка у значка: что это за кость
+    hit_die = b.get("hit_die") or ""
+    return {"id": rid, "title": rid, "badge": hit_die, "badgeTip": "Кость хитов: " + hit_die if hit_die else "",
+            "summary": rec.get("summary") or "", "chips": card.marks, "details": details,
+            "icon": r.section[rid],  # имя значка класса — ключ раздела справочника («bard»); картинки — у страницы
+            # основные характеристики класса — id; `text` — как у метки («СИЛ или ЛОВ»)
+            "primary": {"ids": primary_ids, "text": primary},
+            # вместо «Хиты, владения и снаряжение» — у класса, взятого не первым; той же формы, что умения
+            "multiclass": {"id": rid, "title": "Владения при мультиклассе", "text": multiclass_text(r, rid),
+                           "level": 0},
+            "subclasses": subclasses,
+            # умение, что даёт подкласс: id (его строка `details`) и название
+            "subclassFeature": choice[0] if choice else "",
+            "subclassTitle": r.title(choice[0]) if choice else "",
+            "subclassLevel": int(choice[1].get("level") or 1) if choice else 0}
+
+
+# Выборы расы из старой книги, которых у вида 2024 нет (`chargen.legacy.species_dropped`), — словами карточки; слова
+# PHB 2024 («Предыстории и виды в старых книгах», next.dnd.su).
+SPECIES_DROPPED_WORDS = {
+    'abilities': 'увеличения характеристик из старой книги игнорируйте — используйте только указанные в предыстории',
+    'languages': 'язык из старой книги не берёте — языки выбираются шагом «Языки персонажа»'}
+
+
+def _race_card(card):
+    """Карточка расы (вида): скорость, размер, род или наследие на выбор, языки, особенности, рост и возраст."""
+    r, rid, rec, b = card.r, card.rid, card.rec, card.b
+    label, with_hint, records, details = card.label, card.with_hint, card.records, card.details
+    speeds = b.get("speed") or {}
+    speed = speeds.get("walk")
+    # ходьба числом, прочие — с подписью словаря `build.speed` (`measure`): «30 фт», «плавание 30 фт», «лазание равна ходьбе»
+    speed_captions = speed_kinds(r.dictionary()["speed"])
+    label("Скорость", (["%d фт" % speed] if speed else [])
+          + ["%s %s" % (speed_captions[k], r.measure(n, "speed", [k])) for k, n in speeds.items()
+             if k in speed_captions and k != "walk"])
+    # размер — записью или выбором вида (2024: `choices[].sizes`, «Средний или Маленький»; подписи — словами 2014,
+    # слово игрока 07.12)
+    sizes = [b["size"]] if b.get("size") else next((c["sizes"] for c in b.get("choices") or [] if "sizes" in c), [])
+    label("Размер", [" или ".join(r.label("size", [], s) for s in sizes)] if sizes else [])
+    features = [x for x in rec.get("traits") or [] if isinstance(x, str) and x in r.records]
+    # род или наследие на выбор у особенности (2024: `choices[].races`) — меткой с названием выбора, варианты с
+    # подсказкой
+    for c in (c for x in features for c in r.build(x).get("choices") or [] if "races" in c):
+        label(c.get("title") or "На выбор", with_hint([x for x in c["races"] if x in r.records]))
+    # язык на выбор — выбором расы (полуэльф, табакси) или её особенности (высший эльф):
+    # «ещё один язык на выбор», как инструменты на выбор у предыстории
+    # пометки к языку (`build.marks` с `field`: диалект) — в скобках, как в листе: «Первичный (Акван)»
+    # пометка ко всей строке («говорит только «Имитированием»» кенку) — своей меткой после языков
+    marks_list = marks_by_name(line_marks(b.get("marks")), "languages")
+    label("Языки", with_hint(b.get("languages") or [], lambda x: owned_name(x, marks_list.get(x)))
+          + [{"text": (c.get("title") or "язык").lower() + " на выбор", "tip": ""}
+             for x in [rid] + features for c in r.build(x).get("choices") or [] if "languages" in c]
+          + [{"text": x, "tip": ""} for x in marks_list.get(None) or []])
+
+    def trait_of(x):
+        # Дальность чувства — у самой особенности: тёмное зрение бывает 60 и 120 фт.
+        senses = r.build(x).get("senses") or {}
+        return r.title(x) + "".join(" %d фт" % n for n in senses.values())
+    label("Особенности", with_hint(features, trait_of))
+    # раса старой книги у героя 2024: выборы, снятые сборкой вида (`Refs.species_dropped`), — строкой с причиной
+    label("Правила 2024", ["«%s»: %s" % (r.title(x), SPECIES_DROPPED_WORDS[k]) for x in [rid] + features
+                           for k in r.species_dropped.get(x, ())])
+    details += records(features)
+    for field, caption in (("speed", "Скорость"), ("languages", "Языки"), ("size", "Размер"), ("age", "Возраст")):
+        if isinstance(rec.get(field), str):
+            details.append({"title": caption, "text": rec[field]})
+    # шаг «Личность»: таблица роста и веса — у разновидности своя, иначе расы (решает ядро,
+    # `body`; страница это правило не повторяет), возраст расы
+    base_id = rec.get("base") or ""
+    # скорость — только меткой «Скорость»: бейджем в углу она повторялась бы (слово игрока 01.12)
+    return {"id": rid, "title": rid, "badge": "",
+            "summary": rec.get("text") or rec.get("asi") or "", "full": rec.get("text") or "",
+            "chips": card.marks, "details": details,
+            "height": body(r, base_id or rid, rid if base_id else None),
+            "age": rec.get("age") if isinstance(rec.get("age"), str) else ""}
+
+
+def _background_card(card, captions):
+    """Карточка предыстории: навыки, инструменты, характеристики и черта 2024, умение, подробности, таблицы личности."""
+    r, rid, rec, b = card.r, card.rid, card.rec, card.b
+    label, with_hint, records, details = card.label, card.with_hint, card.records, card.details
     # предыстория
     # в метке карточки характеристика в скобках лишняя: «Атлетика», не «Атлетика (Сила)»
     label("Навыки", with_hint(b.get("skills") or [], r.short))
     label("Инструменты", with_hint(b.get("tools") or [])
           + [{"text": (c.get("title") or "на выбор").lower() + " на выбор", "tip": ""}
              for c in b.get("choices") or [] if "tools" in c])
+    # предыстория 2024: три характеристики на выбор (`choices[].abilities`) и черта Происхождения (`build.feat`)
+    label("Характеристики", [", ".join(captions[a] for a in c["abilities"]) for c in b.get("choices") or []
+                             if "abilities" in c])
+    label("Черта", with_hint([b["feat"]] if b.get("feat") in r.records else []))
+    details += [dict(x, title="Черта: " + x["title"]) for x in records([b["feat"]] if b.get("feat") else [])]
     feature = rec.get("feature")
     if feature in r.records:
         details += [dict(x, title="Умение: " + x["title"]) for x in records([feature])]
@@ -346,7 +428,7 @@ def _info_card(r, rid, captions, books=DEFAULT_BOOKS):
             details.append({"title": caption, "text": text})
     details.append({"title": "Описание", "text": rec.get("text") or ""})
     return {"id": rid, "title": rid, "badge": "разновидность: %s" % rec["base"].lower() if rec.get("base") else "",
-            "summary": _paragraph(rec.get("text")), "full": rec.get("text") or "", "chips": marks_, "details": details,
+            "summary": _paragraph(rec.get("text")), "full": rec.get("text") or "", "chips": card.marks, "details": details,
             "personality": personality(r, rid)}
 
 
@@ -381,26 +463,55 @@ def _spells(r):
     return out
 
 
-def _books(books):
-    """Книги рецепта из строки запроса через запятую («PHB,VGM»); пусто — PHB."""
-    return [x for x in books.split(",") if x] or list(DEFAULT_BOOKS)
+def _refs_books(books, edition):
+    """
+    (справочники, книги) запроса: книги рецепта из строки через запятую («PHB24,VGM»; пусто — книги редакции по
+    умолчанию), справочники — редакции `edition` с наследием этих книг (`editions.refs`).
+    """
+    asked = [x for x in books.split(",") if x]
+    r = editions.refs(edition, asked)
+    return r, asked or r.default_books
 
 
 @app.get("/api/catalog")
-def catalog(books: str = ""):
+def catalog(books: str = "", edition: str = ""):
+    """
+    Каталог (`_catalog`) — готовым телом JSON из кэша по редакции и книгам: на DS220j сборка с переводом в JSON ~1 с, а
+    страница просит его при каждом открытии. Тело держится, пока справочники те же: `editions.refs` перечитывает их,
+    когда файлы поменялись, и тогда объект другой — тело собирается заново. Справочники — слабой ссылкой (вытесненные
+    `editions` не держатся); сочетаний — `CATALOGS_KEPT` последних. Две ручки сразу могут собрать одно и то же дважды —
+    это дешевле замка на всю сборку.
+    """
+    r, books = _refs_books(books, edition)
+    key = (r.edition, tuple(books))
+    with _CATALOGS_LOCK:
+        held = _catalogs.pop(key, None)
+        if held and held[0]() is r:
+            _catalogs[key] = held
+            return Response(held[1], media_type="application/json")
+    body = JSONResponse(_catalog(r, books)).body
+    with _CATALOGS_LOCK:
+        _catalogs.pop(key, None)
+        _catalogs[key] = (weakref.ref(r), body)
+        for k in list(_catalogs)[:-CATALOGS_KEPT]:
+            del _catalogs[k]
+    return Response(body, media_type="application/json")
+
+
+def _catalog(r, books):
     """
     Что можно выбрать — карточками: размеченные (с `build`) расы с разновидностями, классы,
-    предыстории; правила значений характеристик; книги, которые можно выбрать (`BOOKS`), и книги рецепта без
-    своих (`default_books`).
-    `books` — книги рецепта через запятую («PHB,VGM»; без них — PHB): записи других книг в
-    каталог не попадают. Словарь заклинаний — все книги: по нему страница подписывает варианты (их ядро уже отобрало
-    по книгам) и берёт карточку заклинания (`catalog.spells`), а в книге волшебника (`spellbook_copied`, варианты из
+    предыстории; правила значений характеристик; книги, которые можно выбрать (`Refs.selectable`), ранее выпущенные книги
+    наследия (`legacy_books`: книги 2014 у правил 2024, `chargen.legacy.selectable`) и книги рецепта без своих
+    (`Refs.default_books`) — редакции `edition` (нет — `editions.default`; не включена — 400); таблицы описывающих фраз
+    шага «Личность» (`describe`, `_describe`: у 2014 пусто); темы листа (`sheetthemes.themes`).
+    `books` — книги рецепта через запятую («PHB,VGM»; без них — книги редакции по умолчанию): записи других книг в
+    каталог не попадают, книги наследия добавляют свои записи (`editions.refs`). Словарь заклинаний — все книги: по
+    нему страница подписывает варианты (их ядро уже отобрало по книгам) и берёт карточку заклинания (`catalog.spells`), а в книге волшебника (`spellbook_copied`, варианты из
     книги) бывают заклинания невключённых книг. Отбор по книгам не окупается (замер 20.11.2026, [МК-43]): каталог
     страница берёт раз на загрузку и при смене книг, выигрыш — ~0,29 МБ из ~1,07 МБ подписей и только у героя одной
     PHB (новый герой — со всеми книгами).
     """
-    r = refs()
-    books = _books(books)
     captions = ability_captions(r)
     # Необязательная разновидность (вариант человека) снимается повторным щелчком.
     races = [dict(_info_card(r, x, captions, books),
@@ -408,7 +519,7 @@ def catalog(books: str = ""):
                             for s in fields.ids(r, "subrace", books, x)])
              for x in fields.ids(r, "race", books)]
     classes = [_info_card(r, x, captions, books) for x in fields.ids(r, "classes", books)]
-    # Все навыки — для списка на шаге «Характеристики»: книжное имя, код характеристики, где применяется.
+    # Все навыки — для списка на шаге «Навыки»: книжное имя, код характеристики, где применяется.
     skills = sorted(({"id": x, "title": r.short(x), "ability": r.records[x]["ability"],
                       "tip": info.tip(r, x)}
                      for x in all_skills(r)),
@@ -419,19 +530,45 @@ def catalog(books: str = ""):
             # пол: `id` — код рецепта, `label` — слово строки «Пол» листа
             "genders": [{"id": code, "label": row} for code, (row, _head) in GENDERS.items()],
             "skills": skills, "spells": _spells(r),
+            # группа инструмента книги (`category` записи: ремесленника, музыкальный, игровой набор; нет — пусто) —
+            # блок «Инструменты» шага «Навыки» раскладывает по ней
+            "tool_groups": {x: rec.get("category") or "" for x, rec in r.records.items() if r.file[x] == "tools"},
             "backgrounds": [_info_card(r, x, captions, books) for x in fields.ids(r, "background", books)],
             # `label` — подпись листа («СИЛ»), `title` — название («Сила»): заголовок блока печати
             "abilities": [{"id": a, "label": captions[a], "title": ability_titles(r)[a]} for a in ABILITIES],
-            # тома и руководства (шаг «Характеристики», рецепт `tomes`): что даёт — из `build.asi`
+            # тома и руководства (шаг «Характеристики», рецепт `tomes`; `kinds.is_tome`: 2014 и 2024): что даёт — из `build.asi`
             "tomes": [{"id": x, "text": ", ".join("%s +%d" % (captions[a], n) for a, n in r.build(x)["asi"].items())}
                       for x, rec in r.records.items()
-                      if r.file[x] == "magic-items" and r.build(x).get("asi_max_raise")],
-            "books": [{"id": k, "title": v} for k, v in BOOKS.items()],
-            "default_books": list(DEFAULT_BOOKS),
+                      if r.file[x] == "magic-items" and is_tome(r.build(x))],
+            "books": [{"id": k, "title": v} for k, v in r.selectable.items()],
+            "legacy_books": [{"id": k, "title": v} for k, v in legacy_selectable(r.edition).items()],
+            "default_books": r.default_books,
             # блок «Черты и биография» бланка: текст, оставшийся как в бланке, — подсказка, печать его не выводит
             "blank_traits": r.blank["traits"],
+            "sheet_themes": sheetthemes.themes(r),
             "generation": r.build("abil.generation"),
-            "modifiers": r.build("abil.modifiers")["modifiers"]}
+            "modifiers": r.build("abil.modifiers")["modifiers"],
+            "describe": _describe(r)}
+
+
+def _describe(r):
+    """
+    Таблицы описывающих фраз (PHB 2024: «Опишите внешность и личность», «Мировоззрение и личность») — у таблицы
+    предыстории ключ `ability` или `alignment_group`: {'abilities': {код: {'high': [фразы], 'low': [фразы], 'titles':
+    [заголовки столбцов]}}, 'alignments': {группа: {'title', 'rows': [фразы]}}}. У 2014 таких таблиц нет — пусто.
+    """
+    out = {"abilities": {}, "alignments": {}}
+    for x, rec in r.records.items():
+        if r.file[x] != "backgrounds":
+            continue
+        for t in rec.get("tables") or []:
+            if t.get("ability"):
+                out["abilities"][t["ability"]] = {"titles": t["columns"][1:], "high": [row[1] for row in t["rows"]],
+                                                  "low": [row[2] for row in t["rows"]]}
+            elif t.get("alignment_group"):
+                out["alignments"][t["alignment_group"]] = {"title": t["columns"][1],
+                                                           "rows": [row[1] for row in t["rows"]]}
+    return out
 
 
 def _rows(body, *keys):
@@ -491,32 +628,33 @@ def build_sheet(body: dict = Body(...), levelup: bool = False):
     hero_folder, _dir, need = _hero_folder(chosen, body["recipe"]) if chosen else (None, "", None)
     if need:
         return {"need": need}
+    r = editions.of_recipe(body["recipe"])
     # черновик страницы со старыми строками («Кинжал ×3») — переводится тем же правилом, что лист (`_converted`)
-    items, converted = _converted(items) if items is not None else (None, None)
+    items, converted = _converted(r, items) if items is not None else (None, None)
     was = body.get("was")
-    r = refs()
     recipe, dropped_rolls = without_changed_rolls({} if levelup else was or {}, body["recipe"])
     # ответ, который уже дал источник раньше в сборке (выбрали «Историю» классом, потом предыстория дала её),
     # снимается с заметкой — выбор открывается заново; повышение уровня их не снимает (старый рецепт — отказ)
-    recipe, result = build_without_stale(recipe, r, given=not levelup, offers=not levelup)
+    recipe, result = build_without_stale(recipe, r, given=not levelup, offers=not levelup, prepare_all=True)
     without_items = result  # сборка рецепта без списка вещей — её же берёт разбор повышения (`levelup.review`, `built`)
     # классы для «+ Класс» — от рецепта (вещи в требования к характеристикам не в счёт): и после сборки со списком;
     # при повышении — класс повышения из `offers` разбора (`levelup.review`: от прежнего уровня героя)
     offers = {k: result.pop(k) for k in ("class_offers", "offer_scores") if k in result}
     dropped = result.pop("dropped")  # заметки о снятом — в последнюю сборку: со списком вещей она новая
     read = _read(hero_folder) if chosen else None
-    if chosen and items is None:
+    # вещи и прежний рецепт — из папки, только если герой в ней тех же правил: список вещей других правил не ведётся
+    if chosen and items is None and _same_rules(recipe, read):
         hero = _hero(hero_folder, read)
         items, was = hero["items"], hero["recipe"]
     # повышение набор не трогает (слово игрока 11.11.2026): список как есть, рецепт `was` не берётся
     items = inventory.follow(r, items, None if levelup else was, recipe, result)
     if items != inventory.start_list(result):
         # список без отметок «надето» — размеченный сборкой: КД, атаки и окно «Экипировка» по одному списку
-        items, result = equip.marked_build(recipe, r, items)
+        items, result = equip.marked_build(recipe, r, items, prepare_all=True)
     result["notes"][:0] = dropped + ([converted] if converted else [])
     result.update(offers, dropped_rolls=dropped_rolls)
     if levelup:
-        result["levelup"] = levelup_review(_levelup_recipe(chosen), recipe, r, with_offers=True, built=without_items)
+        result["levelup"] = _levelup_review(chosen, recipe, r, with_offers=True, built=without_items)
         # выборы `open` разбора — словари сборки `without_items`, а это и есть `result` (без `marked_build`): подписи вариантов
         # ниже их бы правили — несделанное разбора идёт своей копией, как своей сборкой до неё
         result["levelup"]["open"] = copy.deepcopy(result["levelup"]["open"])
@@ -548,7 +686,8 @@ def build_sheet(body: dict = Body(...), levelup: bool = False):
             if c["kind"] == "spell_class":
                 # класс, чей список заклинаний (черта): только название — описание класса тут ни к чему
                 continue
-            if ref in ("classes", "feats"):
+            if ref in ("classes", "feats", "races"):
+                # род или наследие вида (2024, `kind: races`) — карточкой с текстом, как черта
                 rec = r.records.get(o["id"]) or {}
                 o["text"] = rec.get("text") or ""
                 if rec.get("prereq"):
@@ -581,6 +720,29 @@ def build_sheet(body: dict = Body(...), levelup: bool = False):
             "recipe": recipe, "classes_line": classes_line(r, recipe)}
 
 
+@app.post("/api/level")
+def level_gains(body: dict = Body(...)):
+    """
+    «Было → стало» уровня героя: тело `{recipe, items?, level}` → `{level, class — класс этого уровня, gains, changes}`:
+    лист рецепта до уровня `level - 1` и до `level` (`levelup.upto`) — числа (`levelup.gains`) и строки обновления
+    (`chargen.update`), как у разбора повышения (`/api/build?levelup`). `items` — список вещей страницы в обоих листах.
+    Тело без рецепта, уровень не целый, 1 или выше уровня героя — 400.
+    """
+    recipe, level = body.get("recipe"), body.get("level")
+    if not isinstance(recipe, dict):
+        raise HTTPException(400, "тело — {recipe, items?, level}: рецепт полем recipe")
+    order = hero_order(recipe)
+    if type(level) is not int or not 2 <= level <= len(order):
+        raise HTTPException(400, "level — уровень героя от 2 до %d: у 1 уровня нет «было»" % len(order))
+    items, = _rows(body, "items")
+    r = editions.of_recipe(recipe)
+    was, now = upto(recipe, level - 1, r), upto(recipe, level, r)
+    old = build(was, r, items=items)["sheet"]
+    upd = update(old, was, now, r, items=items)
+    return {"level": level, "class": order[level - 1], "gains": levelup_gains(old, upd["sheet"]),
+            "changes": upd["changes"] + upd["form_changes"]}
+
+
 @app.post("/api/items")
 def edit_items(body: dict = Body(...)):
     """
@@ -591,10 +753,12 @@ def edit_items(body: dict = Body(...)):
     такой строки; не та запись или нет основы; `count` не число; нет такой операции) — 400 с причиной. `wear`, `attune`
     (окно «Экипировка», шаг 7.9г) — `{recipe, name, on}`: надеть/снять, настроить/снять настройку правкой ядра
     `chargen.equip.apply`, как `dm char item --wear/--attune`; новая ошибка сборки по рецепту (места, руки, предел и
-    условие настройки) — 400 с ней, без рецепта — 400.
+    условие настройки) — 400 с ней, без рецепта — 400. Справочники — редакции рецепта (без него — 2014).
     """
+    recipe = body.get("recipe")
+    r = editions.of_recipe(recipe if isinstance(recipe, dict) else {})
     try:
-        return inventory.edit(refs(), body)
+        return inventory.edit(r, body)
     except inventory.ItemsError as e:
         raise HTTPException(400, str(e))
 
@@ -610,18 +774,19 @@ def items_catalog(body: dict = Body(...)):
     if not isinstance(recipe, dict):
         raise HTTPException(400, "тело — {recipe, items?}: рецепт полем recipe")
     items, = _rows(body, "items")
-    return gear_catalog.catalog(recipe, refs(), items)
+    return gear_catalog.catalog(recipe, editions.of_recipe(recipe), items)
 
 
 @app.get("/api/items/texts")
-def items_texts(books: str = ""):
+def items_texts(books: str = "", edition: str = ""):
     """
-    Тексты окна «Добавить вещь» по книгам `books` (через запятую, без них — PHB; `chargen.catalog.texts`): `tips` —
+    Тексты окна «Добавить вещь» редакции `edition` (нет — `editions.default`) по книгам `books` (через запятую, без
+    них — книги редакции по умолчанию; `chargen.catalog.texts`): `tips` —
     `{id: текст}` подсказок строк каталога и их разновидностей, `lines` — `{id: {what, price, weight}}` столбцов таблицы, `names` — `{запись: {основа: название}}` новой вещи на
     основе, `spells` — `{разновидность: [заклинания]}`: что можно записать в свиток или татуировку заклинания по этим
     книгам (`itemref.spell_options`), `coins` — `[{id, label, name, copper, in_change}]` монет курса (цена своей вещи, окно «Монеты»), `purse` — `{per_pound, start_gold}` окна «Монеты» (`chargen.catalog._purse`). От героя не зависят — страница просит их один раз на набор книг, каталог (`/api/items/catalog`) их не возит.
     """
-    return gear_catalog.texts(refs(), _books(books))
+    return gear_catalog.texts(*_refs_books(books, edition))
 
 
 @app.post("/api/hero")
@@ -632,9 +797,10 @@ def hero_at(body: dict = Body(...)):
     `levelup` — страница режима: у героя с рецептом ещё `raised` —
     {class, recipe}: рецепт уровнем выше (`chargen.levelup.raised`, им же повышает `dm char levelup`) в классе `cls`,
     без него — в классе, в котором герой повышается без вопроса (`levelup.own_class`); такого нет — class None и рецепт
-    как есть.
+    как есть. Справочники — редакции рецепта папки (без него — 2014).
     """
-    hero = _hero(_folder(body.get("folder")))
+    folder = _folder(body.get("folder"))
+    hero = _hero(folder)
     if body.get("levelup") and hero["recipe"] is not None:
         raised_class = body.get("cls") or own_class(hero["recipe"])
         hero["raised"] = {"class": raised_class,
@@ -678,12 +844,12 @@ def save_hero(body: dict = Body(...)):
         # страница шлёт список после сборки, а сборка переводит старую форму (`_converted`): сюда доходит испорченное
         raise HTTPException(400, "%s — лист не сохранён: убери эти строки целиком и положи вещи заново."
                                  % old_rows_words(bad))
-    r = refs()
-    result = build(recipe, r, items=items)
+    r = editions.of_recipe(recipe)
+    result = build(recipe, r, items=items, prepare_all=True)
     mode_ = body.get("mode")
     # при повышении несделанное — без запертого (`levelup.review`: стартовое снаряжение ответа не ждёт); нарушения —
     # того же разбора
-    breakdown = levelup_review(_levelup_recipe(chosen), recipe, r) if mode_ == "levelup" else None
+    breakdown = _levelup_review(chosen, recipe, r) if mode_ == "levelup" else None
     opened_choices = breakdown["open"] if breakdown else result["open"]
     if opened_choices or result["errors"]:
         raise HTTPException(400, "сначала все выборы и без ошибок")
@@ -695,6 +861,9 @@ def save_hero(body: dict = Body(...)):
         return {"need": need}
     read_data = _read(folder)
     present = read_data[2]
+    if mode_ == "update" and not _same_rules(recipe, read_data):
+        raise HTTPException(400, "в папке герой правил %s, а на странице — %s: лист можно только перезаписать"
+                                 % (edition_of(read_data[0]), edition_of(recipe)))
     update_doc = _as_update(recipe, r, read_data, items)
     changed = save.class_change(folder, recipe, _class_ids(r, r.records))
     if (present or changed) and not mode_:
@@ -734,6 +903,16 @@ def _update_files(folder, recipe, updated):
     return _sheet_files(folder, updated["sheet"], recipe)
 
 
+def _levelup_review(folder, recipe, r, **how):
+    """
+    Разбор повышения (`chargen.levelup.review`) героя папки `folder` до рецепта страницы `recipe` (справочники `r`):
+    прежний рецепт собирается справочниками своих книг (`editions.of_recipe`) — книгу наследия на странице сняли, а `r`
+    её уже не знает; снятая книга — нарушение разбора, а не отказ сборки. Подготовка у конструктора обязательна.
+    """
+    old = _levelup_recipe(folder)
+    return levelup_review(old, recipe, r, old_refs=editions.of_recipe(old), prepare_all=True, **how)
+
+
 def _levelup_recipe(folder):
     """
     Рецепт `build.json` героя, которого повышают, из снимка его папки `folder` (или её `sheet/`); без него —
@@ -758,6 +937,23 @@ def _save_levelup(folder, recipe, r, items, violations):
     return _written(folder, "", _update_files(folder, recipe, _as_update(recipe, r, _read(folder), items)), "levelup")
 
 
+@app.post("/api/zip")
+def zip_hero(body: dict = Body(...)):
+    """
+    `{files}` — что записать (`files` ответа `/api/save`) → архив ZIP с ними: хранилище «архив» страницы (браузер без
+    выбора папки) скачивает его вместо записи. В архиве — файлы папки героя без папки над ними: распакованный «Извлечь
+    всё» ложится в папку с именем архива. Пути — только рецепт и блоки листа (`save.writable`), пусто — 400.
+    """
+    files = body.get("files")
+    if not files or not save.writable(files):
+        raise HTTPException(400, save.WRITABLE_SAID)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as packed:
+        for rel, text in files.items():
+            packed.writestr(rel, text.encode("utf-8"))
+    return Response(out.getvalue(), media_type="application/zip")
+
+
 @app.middleware("http")
 async def body_limit(request, call_next):
     """
@@ -774,14 +970,16 @@ async def body_limit(request, call_next):
 
 
 @app.middleware("http")
-async def no_stale_page(request, call_next):
+async def page_headers(request, call_next):
     """
-    Страницу браузер не кэширует: после пересборки обновление должно брать новую — иначе он
-    показывал старую `index.html` со ссылкой на старую сборку. Сборка (`assets/`) — с хешем в
-    имени, её кэшировать можно.
+    Заголовки ответа: безопасности — по виду пути (`pages.headers_for`: страница или данные `/api/`); кеш — страницу
+    браузер не кэширует: после пересборки обновление должно брать новую — иначе он показывал старую `index.html` со
+    ссылкой на старую сборку. Сборка (`assets/`) — с хешем в имени, её кэшировать можно.
     """
     response = await call_next(request)
-    if not request.url.path.startswith(("/api/", "/assets/")):
+    path = request.url.path
+    response.headers.update(headers_for(path, response.headers.get("content-type", "")))
+    if not path.startswith(("/api/", "/assets/")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 

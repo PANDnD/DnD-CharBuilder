@@ -45,9 +45,11 @@ class SpellNumbers:
         `dc`/`attackMod` и боевых свойств карточки (`_fight_props`). `a` None — вещь у героя без заклинательства
         (`_source_numbers`): модификатор +0 и бонус мастерства не применяется — СЛ 8, атака +0 (русская DMG, гл. 7
         «Сокровища», «Активация», заклинания: «ваш бонус мастерства при этом не будет применяться»; слово игрока
-        14.11.2026); бонусы вещей — как у всех.
+        14.11.2026); бонусы вещей — как у всех. У редакции с `Edition.item_spell_proficiency` (DMG 2024: «ваш бонус
+        мастерства применяется») — модификатор +0 и бонус мастерства: СЛ 8 + БМ, атака +БМ.
         """
-        ability_mod, prof = spell_mod(modifier, a), pb if a else 0
+        ability_mod = spell_mod(modifier, a)
+        prof = pb if a or self.refs.edition_rules.item_spell_proficiency else 0
         return (self._dc_base() + prof + ability_mod + self._items_sum('dc_bonus', class_),
                 prof + ability_mod + self._items_sum('attack', class_))
 
@@ -89,37 +91,42 @@ class SpellNumbers:
         все строки чисел (классов по порядку взятия, особенностей, вещей), потом все фокусировки, потом книга.
         Числа для боя — полями той строки, что называет характеристику источника (`_number_fields`);
         `of` строки — источники, чьи числа в ней: у строки «Характеристика» класса — все без своей строки
-        (`_not_from_class`), у строки особенности — её записи. Карточка, её способы в `casts` и блоки находят
+        (`_not_from_class`), у строки особенности — её записи (особенностей с одинаковыми числами строка одна, подписи
+        через запятую: «Высший эльф (эльф), Посвящённый в магию»). Карточка, её способы в `casts` и блоки находят
         свою строку по своему `of`.
         """
         # характеристика — подписью бланка, как везде в листе: «ХАР +3»
         captions = ability_captions(self.refs)
-        lines, focus_rows, book_rows = [], [], []
+        lines, focus_rows, prepare_rows = [], [], []
         classes = self._caster_classes()
         for cls, _rid, sc in classes:
-            numbers, focus_row, spellbook = self._class_rows(cls, len(classes) > 1, sc, modifier, pb, captions)
+            numbers, focus_row, prepare_row = self._class_rows(cls, len(classes) > 1, sc, modifier, pb, captions)
             lines += numbers
             focus_rows += focus_row
-            book_rows += spellbook
-        # Умения класса без его заклинательства (практики монаха, ритуалы тотемного воина) —
-        # одной строкой на класс и характеристику: «Монах — МДР +3, СЛ 13, атака +5».
+            prepare_rows += prepare_row
+        # Особенности со своей характеристикой — одной строкой на одинаковые числа (характеристика, СЛ, атака и окно
+        # бонусов): умения класса без его заклинательства — «Монах — МДР +3, СЛ 13, атака +5»; вид и черта с теми же
+        # числами — «Высший эльф (эльф), Посвящённый в магию — МДР +3, СЛ 13, атака +5».
         before = {}
         for rid in self.innate:
             a = self._not_from_class(rid)
             if not a:
                 continue
             whose = self.refs.records[rid].get('class')
-            if whose and (whose, a) in before:
-                before[(whose, a)]['of'].append(rid)
-                continue
             dc, attack = self._numbers(a, modifier, pb, whose)
             line = {'k': whose or self._spell_whose(rid),
                       'v': '%s %s, СЛ %d, атака %s' % (captions[a], signed(modifier[a]), dc, signed(attack)),
                       **self._number_fields(a, modifier, pb, whose), 'of': [rid], **self._spell_row_window(dc, attack, whose)}
-            if whose:
-                before[(whose, a)] = line
+            same = (line['v'], str(line.get('hint')))
+            if same in before:
+                kept = before[same]
+                kept['of'].append(rid)
+                if line['k'] not in kept['k'].split(', '):
+                    kept['k'] += ', ' + line['k']
+                continue
+            before[same] = line
             lines.append(line)
-        lines += self._item_number_rows(modifier, pb, captions) + focus_rows + book_rows
+        lines += self._item_number_rows(modifier, pb, captions) + focus_rows + prepare_rows
         self._mark_same([line for line in lines if 'classTitle' in line], 'v', 'hint')
         sources = [s for s in self._spell_sources() if not self._own_number_row(s)]
         for line in lines:
@@ -130,7 +137,7 @@ class SpellNumbers:
     def _class_rows(self, class_, several, sc, modifier, pb, captions):
         """
         Строки «Заклинательства» класса героя `class_` с заклинательством `sc` (PHB, гл. 6, мультикласс: у каждого класса
-        своя характеристика, СЛ и атака) по видам: (строки чисел, фокусировка, книга). Заклинатель один (`several`
+        своя характеристика, СЛ и атака) по видам: (строки чисел, фокусировка, строки подготовки). Заклинатель один (`several`
         ложно) — «Характеристика» (`CLASS_ROW`), «СЛ спасброска», «Атака заклинанием», фокусировка, у волшебника — сколько
         в книге. Двое и больше — строка класса «Жрец — МДР +3, СЛ 13, атака +5» (как у умения без заклинательства) и его
         «Фокусировка (Жрец)», «В книге (Волшебник)»; у каждой — `classTitle`, подпись класса, и ключ показа `same`
@@ -157,9 +164,14 @@ class SpellNumbers:
         # Фокусировки у следопыта нет — нет и строки. Кто готовит — «Подготовлено X / Y» стол считает сам
         # (`spells.prepare`); у волшебника — сколько в книге.
         focus_row = [dict({'k': 'Фокусировка' + hint, 'v': to_html(sc['focus'])}, **whose)] if sc.get('focus') else []
-        spellbook = [dict({'k': 'В книге' + hint, 'v': str(len(self.spellbook))}, **whose)] \
+        # строки подготовки: сколько в книге (волшебник) и сколько подготовленных сменить после Долгого отдыха
+        # (`prepare_change` 2024: паладин, следопыт — одно; меняет в игре `dm char prepare`)
+        prepare_row = [dict({'k': 'В книге' + hint, 'v': str(len(self.spellbook))}, **whose)] \
             if sc.get('prepare') == 'prepared' and sc.get('spellbook') else []
-        return out, focus_row, spellbook
+        if sc.get('prepare_change'):
+            prepare_row.append(dict({'k': 'Смена подготовленных' + hint,
+                                     'v': '%d после Долгого отдыха' % sc['prepare_change']}, **whose))
+        return out, focus_row, prepare_row
 
     def _caster_classes(self):
         """[(класс, запись, `spellcasting`)] заклинательств классов героя по порядку взятия (`spellcasting`)."""
@@ -259,29 +271,47 @@ class SpellNumbers:
         """Основа СЛ спасброска от заклинаний — `build.save_dc.base` правила `SPELL_DC` (PHB: 8); нет — `RefError`."""
         return self.refs.field(SPELL_DC, 'build.save_dc', ('base',))['base']
 
-    def _dc_formula(self, rid, dc):
+    def _dc_formula(self, rid, dc, field='save_dc'):
         """
         Формула СЛ умения `rid` (`build.save_dc` `dc`) для `_number` — одна для табло и скобок у умения: с бонусом
         мастерства; `spell_ability` — базовая характеристика заклинаний записи (`_feature_ability`: у Телекинетика —
-        увеличенная чертой) вместо `abilities`; у записи без заклинаний (`build.spells`) — `RefError` с её id.
+        увеличенная чертой) вместо `abilities`; у записи без своих заклинаний (`build.spells`: «Проведение энергии»
+        2024) — характеристика заклинательства её класса; нет и его — `RefError` с её id.
         """
-        save_dc = dict(dc, proficiency=True)
+        save_dc = self._ability_from(rid, dict(dc, proficiency=True))
         if save_dc.get('spell_ability'):
-            if rid not in self.innate:
-                raise RefError('у записи «%s» save_dc.spell_ability, а своих заклинаний (build.spells) нет' % rid)
-            save_dc['abilities'] = [self._feature_ability(rid)]
+            ability = self._feature_ability(rid) if rid in self.innate else self._class_ability(self.record_class(rid))
+            if not ability:
+                raise RefError('у записи «%s» %s.spell_ability, а ни своих заклинаний (build.spells), ни '
+                               'заклинательства класса нет' % (rid, field))
+            save_dc['abilities'] = [ability]
         return save_dc
 
-    def _feature_dc(self, rid, modifier, pb):
+    def _ability_from(self, rid, formula):
+        """
+        Формула числа записи `rid` с характеристикой из ответа её выбора (`ability_from: "choices/N"` у `save_dc`,
+        `mark_value`: «Отравитель», «Вдохновляющий лидер» 2024) — `abilities` выбранной; выбор без ответа — его варианты
+        (лучшая из них, как «на ваш выбор»; ответ ждёт сборка). Без `ability_from` — как есть.
+        """
+        where = formula.get('ability_from')
+        if not where:
+            return formula
+        picked = [a for r, (p, a) in self.granted.get('ability_choice') or [] if r == rid and p == where][-1:]
+        if not picked:
+            picked = (self.refs.build(rid).get('choices') or [])[int(where.rsplit('/', 1)[1])].get('abilities') or []
+        return dict(formula, abilities=picked)
+
+    def _feature_dc(self, rid, modifier, pb, field='save_dc'):
         """
         СЛ умения `rid` при его строке (`build.save_dc`) числом: у умения со своей костью (дыхание) и с `in_feature`
         («Пугающее присутствие»), с уровня персонажа `level` (эффекты «Фейского шага» эладрина — с 3-го); прочие — в
         табло. Одно число у названия строки («(СЛ 14)», `sheet_dice._with_die`) и поля `dc` строки умения — его читает бой
-        (`dmlib.commands.savedamage._sheet_dc`). Нет — None.
+        (`dmlib.commands.savedamage._sheet_dc`). `field` — `check_dc`: СЛ проверки той же формы («Актёр»: СЛ
+        подражания). Нет — None.
         """
-        dc = self.refs.build(rid).get('save_dc')
+        dc = self.refs.build(rid).get(field)
         if dc and (self._die(rid) or dc.get('in_feature')) and dc.get('level', 1) <= self.sheet_axis_level(rid):
-            return self._number(self._dc_formula(rid, dc), modifier, pb, rid)
+            return self._number(self._dc_formula(rid, dc, field), modifier, pb, rid)
         return None
 
     def _feature_ability(self, rid):

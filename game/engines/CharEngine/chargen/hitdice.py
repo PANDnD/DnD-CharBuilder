@@ -41,8 +41,9 @@ def hit_dice_row(refs, blank, dice):
     Строка костей хитов листа: бланк `blank` (ресурс `HIT_DICE`), части по костям уровней героя `dice`
     (`dice_parts`), остаток и всего — суммы (`with_sums`); восполнение — по правилу длинного отдыха `REST_LONG`
     (`build.regain` с этим ресурсом: доля всего запаса `fraction`, не меньше `min`) элементом `regain`, словами
-    `restoreAmount` и подписью «длинный отдых: половина, с округлением вниз, не меньше 1»; движок возвращает её по
-    частям, от большей кости (`dmlib.hitdice`). Правила нет — `RefError`.
+    `restoreAmount` и подписью «длинный отдых: половина, с округлением вниз, не меньше 1» (2024 — «длинный отдых: все»,
+    `refs.regain_amount_words`); движок возвращает её по частям, от большей кости (`dmlib.hitdice`). Правила нет —
+    `RefError`.
     """
     x = next((x for x in refs.field(REST_LONG, 'build.regain') if x.get('resource') == blank['id']), None)
     if x is None or not x.get('fraction'):

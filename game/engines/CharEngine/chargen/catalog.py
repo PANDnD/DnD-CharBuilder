@@ -12,8 +12,9 @@
 разновидности (`base`) — не отдельно, а списком `variants` у основы (как `dm char item --ref` отказывает основе):
 основы, поля и вердикт основы разновидностей — по её разновидностям (`_options`).
 Книга записи вещи — первый код её `source` (`book`): шапка конструктора прячет вещь, только если эта книга — её
-переключатель (`BOOKS`) и выключена; прочие коды (DMG, коды приключений) видны всегда (`Refs.books` у вещей пуст —
-его читает сборка, он не трогается).
+переключатель (`Refs.selectable` — книги редакции на выбор) и выключена; прочие коды (у 2014 — DMG, коды приключений)
+видны всегда. Сборка вещь по книгам проверяет сама (`Refs.hidden`): у 2014 книги вещей не проверяются (снаряжение,
+инструменты и магические предметы — не `Edition.by_book`), у 2024 — проверяются.
 """
 import re
 
@@ -21,7 +22,7 @@ from . import info, kinds
 from .build import assembled
 from .gearrow import is_weapon, table_cell
 from .itemref import base_options, default_name, held_spell_level, spell_options, stock_roll
-from .refs import BOOKS, COINS
+from .refs import COINS
 from .slots import GEAR_FILES, TOOLS_FILE, found_resources, kind_label, kit_contents, magic_build, place_of
 
 # Разделы `equipment.json`, записи которых (с ценой) — вещи сумки; еда, товары, постой, пропитание — нет.
@@ -232,12 +233,12 @@ def _names(refs, x):
 
 def entries(refs, books):
     """Строки окна по порядку справочников: снаряжение, инструменты, магические; без вещей выключенных книг шапки."""
-    groups, variants = _groups(refs), _variants(refs)
+    groups, variants, switches = _groups(refs), _variants(refs), refs.selectable
     out = []
     for file_ in ('equipment', TOOLS_FILE, 'magic-items'):
         for rid in refs.records:
             if refs.file.get(rid) == file_ and _listed(refs, rid, groups, variants) \
-                    and not (book(refs, rid) in BOOKS and book(refs, rid) not in books):
+                    and not (book(refs, rid) in switches and book(refs, rid) not in books):
                 out.append(entry(refs, rid, variants.get(rid, ())))
     return out
 
@@ -271,7 +272,8 @@ def texts(refs, books):
 def _purse(refs):
     """
     Окно «Монеты» по записи «Монеты»: {per_pound — монет в фунте, start_gold — стартовое золото по уровню героя (DMG):
-    [{levels, gold, die, times, magic_items: [{rarity, label — подпись редкости `form.rarity`, count}]}]}.
+    [{levels, gold, die, times, magic_items: [{rarity, label — подпись редкости `form.rarity`, count}]}]}. Строка без
+    золота (2024, уровни 2–4: нет `gold`, `die`, `times`) — только предметы, отдаётся как есть.
     """
     rid = refs.by_code(COINS)
     rarity = (refs.get('form.rarity') or {}).get('values') or {}

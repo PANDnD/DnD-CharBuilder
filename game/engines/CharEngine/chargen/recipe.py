@@ -7,11 +7,12 @@ import heapq
 from itertools import zip_longest
 
 from . import fields
-from .kinds import class_feature, subclass_feature
+from .kinds import class_feature, is_tome, subclass_feature
+from .legacy import open_books, selectable
 from .levelscale import MAX_LEVEL, default_order, hero_level_at, recipe_order
 from .nostack import no_stack_repeat
 from .recipeform import FIELD_TITLES, recipe_field
-from .refs import DEFAULT_BOOKS, RefError
+from .refs import DEFAULT_EDITION, EDITIONS, RefError, book_edition
 from .sheet_html import name_fault
 
 # Виды событий сборки (`_push_event`); число — и порядок на одном уровне и месте: умение,
@@ -90,9 +91,54 @@ def without_changed_rolls(was, recipe):
     return out, [i + 1 for i in gone if i < len(after)]
 
 
+def edition_of(recipe):
+    """
+    Редакция правил рецепта — поле `edition` (код `refs.EDITIONS` строкой: «2024»); без поля или не того вида (ошибку
+    вида называет сборка) — 2014. Хозяин ключей рецепта `edition` и `books` — этот модуль (`books_of`).
+    """
+    return recipe_field(recipe, 'edition') or DEFAULT_EDITION
+
+
 def books_of(recipe):
-    """Книги рецепта: поле `books`, без него (и пустое) — книга игрока."""
-    return list(recipe_field(recipe, 'books') or DEFAULT_BOOKS)
+    """
+    Книги рецепта: поле `books`, без него (и пустое) — книги его редакции по умолчанию (`edition_of`,
+    `Edition.default_books`: у 2014 — PHB, у 2024 — PHB24).
+    """
+    return list(recipe_field(recipe, 'books') or EDITIONS[edition_of(recipe)].default_books)
+
+
+def edition_refusal(recipe, edition):
+    """
+    Почему рецепт не читается справочниками редакции `edition`; читается — ''. Редакция рецепта (`edition_of`) не та —
+    текст с обеими: так движок, чьи справочники пока только 2014, отказывает герою 2024, перенесённому с сайта (план
+    «Правила 2024», шаг Е2 заменит отказ выбором справочников по кампании). Книги рецепта не своей редакции — текст с
+    ними, а не молча скрытые записи; кроме книг наследия (`legacy.selectable`: книги 2014 в рецепте 2024). Одно
+    правило у сборки (`check_edition`) и движка (`dmlib.hero.sheet_recipe`: рецепт героя из файла).
+    """
+    own = edition_of(recipe)
+    if own != edition:
+        return 'рецепт редакции %s, справочники редакции %s: редакция 2024 пока только в конструкторе' % (own, edition)
+    foreign = [b for b in recipe_field(recipe, 'books') or [] if book_edition(b) != own]
+    legacy = selectable(own) if foreign else {}
+    foreign = [b for b in foreign if b not in legacy]
+    if foreign:
+        return ('книги %s — не книги редакции %s рецепта%s' % (
+            ', '.join(foreign), own, ' и не книги наследия (%s)' % ', '.join(legacy) if legacy else ''))
+    return ''
+
+
+def check_edition(recipe, refs):
+    """
+    Рецепт собирается справочниками своей редакции (`Refs.edition`) и с наследием его книг (`Refs.legacy_books`: книга
+    2014 рецепта, которой у справочников нет, — запись молча не пропадает): нет — `RefError` с причиной
+    (`edition_refusal`). Одна проверка на сборку (`Builder`): через неё идут `build`, `assembled`, повышение уровня.
+    """
+    why = edition_refusal(recipe, refs.edition)
+    if why:
+        raise RefError(why)
+    missing = [b for b in open_books(refs.edition, books_of(recipe)) if b not in refs.legacy_books]
+    if missing:
+        raise RefError('справочники собраны без книг наследия %s рецепта' % ', '.join(missing))
 
 
 def class_levels(recipe):
@@ -109,6 +155,16 @@ def classes_text(classes, subclass_title):
     """
     return ', '.join('%s%s%s' % (kk, ' (%s)' % subclass_title(pp) if pp else '', ' %s ур.' % n if n else '')
                      for kk, pp, n in classes)
+
+
+def subclass_from(refs, class_id):
+    """
+    Умение класса `class_id`, которое даёт подкласс, — (id, запись) записи с `subclasses` в справочниках `refs` — или
+    None: у класса подкласс не размечен. Уровень записи — с какого уровня класса подкласс выбирается. Одна на сборку
+    (`Recipe._subclass`), карточку класса сервера конструктора и рецепт до уровня (`levelup.upto`).
+    """
+    return next(((rid, rec) for rid, rec in refs.where('classes', {'class': class_id})
+                 if refs.build(rid).get('subclasses')), None)
 
 
 def classes_of(recipe):
@@ -170,6 +226,9 @@ class Recipe:
             if feature in self.refs.records:
                 self.feature(feature, origin=background.lower())
             self.starting_kit(background)
+        # правила создания персонажа редакции — источником каждого героя (2024: «Языки персонажа»)
+        for rid in self.refs.edition_rules.hero_sources:
+            self.source(rid)
         places = {}
         for cls in dict.fromkeys(self.level_order):
             level = self.level_order.count(cls)
@@ -193,6 +252,7 @@ class Recipe:
         self._check_conditions()
         self._check_expertise()
         self._check_weapon_choices()
+        self._check_known_spells()
         self.check_line_marks()
         self.stale = sorted(set(self.choices) - self.used_paths)
         for path in self.stale:
@@ -379,8 +439,7 @@ class Recipe:
         `classes/<index>/subclass` (`kind: subclass`): путь — место ответа в рецепте, он же — у ошибок подкласса.
         """
         path = 'classes/%d/subclass' % index
-        feature = next(((rid, rec) for rid, rec in self.refs.where('classes', {'class': class_id})
-                       if self.refs.build(rid).get('subclasses')), None)
+        feature = subclass_from(self.refs, class_id)
         if not feature:
             if chosen:
                 self.fault('у класса «%s» подкласс не размечен' % class_id, path, where='')
@@ -418,14 +477,15 @@ class Recipe:
     def _tomes(self):
         """
         Прочитанные тома и руководства (рецепт `tomes`: `[{id, level}]`, повторять можно) — записи
-        `magic-items` с `asi_max_raise`; уровень прочтения — уровень героя (целое; не назван — 1), не выше нынешнего, по
-        рецепту (`character_level`). Неверное — ошибкой, такой том не применяется.
+        `magic-items`, которые читаются (`kinds.is_tome`: 2014 — с `asi_max_raise`, 2024 — с `asi_max: 30`); уровень
+        прочтения — уровень героя (целое; не назван — 1), не выше нынешнего, по рецепту (`character_level`). Неверное —
+        ошибкой, такой том не применяется.
         """
         out, lvl = [], character_level(self.r)
         for i, t in enumerate(self.r.get('tomes') or []):
             rid, n = t.get('id'), t.get('level')
             n = 1 if n is None else n
-            if self.refs.file.get(rid) != 'magic-items' or not self.refs.build(rid).get('asi_max_raise'):
+            if self.refs.file.get(rid) != 'magic-items' or not is_tome(self.refs.build(rid)):
                 self.fault('«%s» — не том и не руководство справочника магических предметов' % rid, 'tomes/%d' % i)
             elif type(n) is not int:
                 self.fault('«%s» — уровень прочтения %r: нужно число от 1 до %d (уровень героя)' % (rid, n, lvl), 'tomes/%d' % i)

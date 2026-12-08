@@ -7,7 +7,7 @@ from .common import key
 from .shown import key_label
 from .sheet_html import name_html, to_html
 from .spells import top_circle
-from .spellprops import (RITUAL, cast_fields, conc_fields, damage_words, prop_rows, range_words, reaction_when,
+from .spellprops import (RITUAL, cast_fields, component_fields, conc_fields, damage_words, prop_rows, range_words, reaction_when,
                          strike_props)
 
 # Строка «Заклинательства» с числами заклинательства класса у героя с одним заклинателем: код (`id`) и подпись. Хозяин —
@@ -222,7 +222,8 @@ class SheetSpells:
                             self._view_props(views[s], common), [] if one_attack else strikes[s],
                             [] if same_targets else targets[s])
                 for s in sources], 'cast', 'tags', 'props')
-        tags = common['letters'] + ([RITUAL] if rec.get('ritual') else []) + source_tags
+        letters, codes = component_fields(common['letters'])
+        tags = letters + ([RITUAL] if rec.get('ritual') else []) + source_tags
         if x in self.spell_list_add and origin in [r for r, _sc, _s in self.spellcasting] \
                 and self.record_class(origin) == self.record_class(self.spell_list_add[x]):
             # из расширенного списка покровителя
@@ -241,7 +242,7 @@ class SheetSpells:
         if rec.get('higher_levels'):
             text += '<br><b>%s.</b> %s' % (to_html(higher_levels),
                                             to_html(rec['higher_levels']))
-        out = {'name': self.refs.title(x), 'of': origin, **cast_fields(self.refs, cast_costs), 'tags': tags,
+        out = {'name': self.refs.title(x), 'of': origin, **cast_fields(self.refs, cast_costs), 'tags': tags, **codes,
                'props': prop_rows(props), 'text': text}
         if source:
             out['source'] = name_html(source)

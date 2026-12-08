@@ -7,6 +7,13 @@
 своего кода. Страница `404.html` сборки — только браузеру (запрос страницы, `Accept: text/html`) на адрес файла
 (`/x.php`, `/old.png`) и неизвестный `/api/…` и `/assets/…`, с `<base>` на папку конструктора; запрос кода страницы и
 прочие получают 404 как есть, текстом ошибки.
+
+Заголовки безопасности (`headers_for`) ставит сам сервер, а не прокси: так они едут во все места конструктора — `/char/`
+сервера движка, сайт и локальную установку. Страница рисует лист `{@html}` (через `safeHtml` фронтенда), а лист бывает из
+чужого архива кампании, и под `/char/` у страницы сессия «Моих кампаний»: `PAGE_CSP` пускает скрипты только свои, без
+встроенных, и не даёт встроить страницу в чужую. Стили — и встроенные: `style=` разметки Svelte и `<style>` у `404.html`;
+`base-uri 'self'` — `<base>` у `404.html` ставит сам сервер. Ответы `/api/` — данные: `DATA_CSP` не даёт им исполниться,
+даже открытым отдельно.
 """
 from pathlib import Path, PurePosixPath
 
@@ -18,6 +25,24 @@ from starlette.responses import HTMLResponse, RedirectResponse
 
 # первые слова пути, которые страницей не бывают: ручки сервера и файлы сборки
 NOT_PAGES = ("api", "assets")
+
+PAGE_CSP = ("default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+            "connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+DATA_CSP = "default-src 'none'; sandbox"
+# Referrer-Policy — `same-origin`, а не `no-referrer`: при `no-referrer` браузер шлёт на POST `fetch` того же адреса
+# `Origin: null` (Fetch, «append a request Origin header»), а запись героя в кампанию из `/char/` (POST `/mine/api/…`)
+# сервер движка проверяет по `Origin` (`dmserver/browser.post_refusal`); чужим сайтам адрес страницы не уходит и так
+COMMON = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"}
+# заголовки ответа по виду: данные ручек `/api/` и всё прочее — страница, сборка, картинки, `404.html`
+HEADERS = {"api": dict(COMMON, **{"Content-Security-Policy": DATA_CSP}),
+           "page": dict(COMMON, **{"Content-Security-Policy": PAGE_CSP})}
+
+
+def headers_for(path, content_type):
+    """Заголовки безопасности ответа на путь `path` с типом `content_type` (докстринг модуля): ответ ручки `/api/` —
+    `api`, прочее — `page`; страница `404.html` на неизвестный `/api/…` — тоже `page`, иначе её стиль не применится."""
+    api = path.startswith("/api/") and not content_type.startswith("text/html")
+    return HEADERS["api" if api else "page"]
 
 
 def up(raw_path):

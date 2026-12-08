@@ -9,7 +9,6 @@ from .abilities import ABILITIES, GENERATION, ability_titles
 from .dice import plain_dice
 from .kinds import class_head, is_background, is_race, is_subrace
 from .recipeform import FIELD_TITLES, recipe_field
-from .refs import BOOKS, DEFAULT_BOOKS
 
 # Поле рецепта → (справочник, вид записи `kinds`: (id, запись) → да или нет).
 KINDS = {
@@ -94,7 +93,8 @@ def _options(refs, field, recipe, books):
         return _ability_methods(refs), ('scores: %s' % ', '.join('%s — %s' % (a, titles[a]) for a in ABILITIES),
                                         'значения — до прибавок расы, их добавит движок')
     if field == 'books':
-        return [{'id': k, 'title': v} for k, v in BOOKS.items()], ('без поля — %s' % ', '.join(DEFAULT_BOOKS),)
+        return [{'id': k, 'title': v} for k, v in refs.selectable.items()], (
+            'без поля — %s' % ', '.join(refs.default_books),)
     if field == 'alignment':
         return [{'id': rid} for rid, _rec in refs.alignments()], ()
     return None, ()
@@ -103,12 +103,13 @@ def _options(refs, field, recipe, books):
 def choice(refs, recipe, field):
     """
     Выбор поля рецепта `field` (`FORMS`) в виде выбора сборки: {path, place, pick, options, form, notes}.
-    Книги — рецепта (без поля — `DEFAULT_BOOKS`, как собирает ядро); `pick` None — сколько угодно (книги). Разновидность
+    Книги — рецепта (без поля — книги редакции справочников `Refs.default_books`, как собирает ядро); `pick` None —
+    сколько угодно (книги). Разновидность
     без расы в рецепте и поле без вариантов (имя: в `FORMS` — только вид значения) — None.
     """
     if field not in FORMS or (field == 'subrace' and not recipe_field(recipe, 'race')):
         return None
-    books = list(recipe_field(recipe, 'books') or DEFAULT_BOOKS)
+    books = list(recipe_field(recipe, 'books') or refs.default_books)
     options, notes = _options(refs, field, recipe, books)
     if options is None:
         return None

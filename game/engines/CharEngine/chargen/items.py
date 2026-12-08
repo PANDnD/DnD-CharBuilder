@@ -49,7 +49,7 @@ GEAR_BUILD_READ = {
         'asi': 'abilities._item_parts (с вещами)',
         'asi_max': 'abilities._item_parts (с вещами)',
         'ability_set': 'abilities._item_parts (с вещами)',
-        'asi_max_raise': 'recipe (тома), sources',
+        'asi_max_raise': 'sources',
         'proficiency_plus': 'abilities._proficiency',
         'save_bonus': 'sheet_rolls._bonus_rows (через _standing_mech)',
         'check_bonus': 'sheet_rolls._bonus_rows (через _standing_mech)',
@@ -57,6 +57,9 @@ GEAR_BUILD_READ = {
         'senses': 'items._magic_items_in_play',
         'senses_add': 'items._magic_items_in_play',
         'weapons': 'items._magic_items_in_play (владение — только в листе)',
+        'tools': 'items._magic_items_in_play (владение инструментом — только в листе, как оружие)',
+        'heavy_armor_speed': 'items._magic_items_in_play (штраф скорости тяжёлого доспеха — как у умения, '
+                             'given.heavy_armor_given)',
         'languages': 'items._magic_items_in_play (языки вещей)',
         'marks': 'items._magic_items_in_play (пометки к языку, который дала вещь, и к её скорости: ownedline.line_marks; '
                  'скорость — окно «Скорости», sheet._provisos)',
@@ -96,6 +99,9 @@ GEAR_BUILD_READ = {
         'heavy_armor_speed': 'sheet_gear (штраф скорости при нехватке Силы — у группы тяжёлого доспеха)',
         'heavy': 'gearrow.property_flag (флаг свойства оружия «Тяжёлое»), gearrow.heavy_hinders (размеры с помехой — '
                  'sizes; лист и бой)',
+        'heavy_abilities': 'gearrow.heavy_ability_hinders («Тяжёлое» 2024: помеха по порогу характеристики)',
+        'marks': 'gearrow.item_text (пометки вещи к себе — строкой вещи листа; у свойств и мастерства оружия строка '
+                 'атаки их пока не показывает)',
         'proficient': 'sheet_attacks (владение без выбора: безоружный удар)',
         'attack_ability': 'sheet_weapon_filter (характеристика атаки)',
         'unarmed': 'sheet_attacks, sheet_unarmed (безоружный удар)',
@@ -230,8 +236,25 @@ class MagicItems:
         for rid, rows in by_record.items():
             self.item_spells[rid] = self._item_spell_source(rid, rows)
             self.innate[rid] = sp = dict(item_spell_build(self.refs, rid))
+            sp['spells'] = self._held_spells(sp['spells'], rows)
             for x in sp['spells']:
                 self._innate_spell(rid, x)
+
+    @staticmethod
+    def _held_spells(spells, rows):
+        """
+        Заклинания вещи (`build.spells.spells[]`) с записанным в копию при создании (`held_spell`: «Зачарованное
+        оружие» 2024 — заклинания в записи нет): строка `held_spell` — по одной на заклинание, названное строками
+        снаряжения этой вещи (`ref.spell`, `dm char item --spell`, окно «Добавить вещь»); не названо — заклинания нет.
+        """
+        if not any(x.get('held_spell') for x in spells):
+            return spells
+        # строка листа вещи (`sheet_row`) есть только у вещей из листа и снаряжения; у прочих заклинание не названо
+        named = list(dict.fromkeys(s for v in rows if (s := ((v.get('sheet_row') or {}).get('ref') or {}).get('spell'))))
+        out = []
+        for x in spells:
+            out += [dict(x, spell=s) for s in named] if x.get('held_spell') else [x]
+        return out
 
     def _item_spell_source(self, rid, rows):
         """
@@ -282,9 +305,13 @@ class MagicItems:
                     self._grant(field, rid, (k, n))
             # владение от вещи — только в листе и строке атаки: без `origin`, иначе надетая вещь
             # меняла бы выборы владения рецепта («есть и без этого выбора»)
-            for x in b.get('weapons') or []:
-                if x not in self.proficiencies['weapons']:
-                    self.proficiencies['weapons'].append(x)
+            for kind, given_ in (('weapons', b.get('weapons')), ('tools', b.get('tools'))):
+                for x in given_ or []:
+                    if x not in self.proficiencies[kind]:
+                        self.proficiencies[kind].append(x)
+            # штраф скорости тяжёлого доспеха (2024: «Сапоги ходьбы и прыжков» — 0) — как от умения (`heavy_armor_given`)
+            if 'heavy_armor_speed' in b:
+                self._grant('heavy_armor_speed', rid, b['heavy_armor_speed'])
             # язык от вещи («Пояс дварфов» — дварфский) — только во «Владении снаряжением», не во
             # владениях героя: строку «Языки» черт `update` сверяет со сборкой без вещей листа, и
             # язык снятой вещи остался бы там навсегда

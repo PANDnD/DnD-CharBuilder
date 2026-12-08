@@ -13,6 +13,9 @@ STOPPABLE = "CHARGEN_STOPPABLE"
 # переменная окружения сервера сайта: «campaign» — конструктор на сервере движка (`/char/` под входом «Моих кампаний»):
 # героя страница читает и пишет в кампании аккаунта, режим «только повышение» есть (`core.stores`); иначе — сайт
 STORES = "CHARGEN_STORES"
+# переменная окружения сервера: редакции правил, которые сервер собирает, — коды `chargen.refs.EDITIONS` через запятую
+# («2014,2024»: сайт, `deploy/synology/charbuilder.sh`); нет — только 2014 (`server.editions.enabled`)
+EDITIONS_ENV = "CHARGEN_EDITIONS"
 
 
 def first():

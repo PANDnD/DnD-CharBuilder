@@ -1,0 +1,132 @@
+{
+ "purpose": "темы листа героя: пары цветов «тёмная/светлая» по id. Рецепт называет тему полем `theme`, сборка конструктора кладёт тёмную в `meta.theme` листа (стол тёмный), страница конструктора при светлой схеме показывает светлую. Тёмная первой темы — тема бланка `sheet/meta.json`, здесь её нет. Контраст `text`, `dim`, `accent` к `panel` — не ниже 4,5",
+ "themes": [
+  {
+   "id": "brown",
+   "name": "Пергамент и золото",
+   "light": {"bg": "#f4eee2", "bg2": "#ebe2cf", "panel": "#fbf7ee", "panel2": "#f2ead9", "border": "#cbbb98",
+             "accent": "#7c5310", "accent2": "#a07a3c", "gold": "#7c5310", "text": "#2a2219", "dim": "#6a5c47",
+             "good": "#3b6f2c", "bad": "#a63a2c", "hp1": "#b04646", "hp2": "#d06a6a"}
+  },
+  {
+   "id": "teal",
+   "name": "Морская волна",
+   "dark": {"bg": "#0c1718", "bg2": "#132527", "panel": "#122022", "panel2": "#182a2c", "border": "#2c5154",
+            "accent": "#72c2b8", "accent2": "#3f7f78", "gold": "#c9a35a", "text": "#dfeeec", "dim": "#98b8b4",
+            "good": "#6fbf8f", "bad": "#dc7f72", "hp1": "#2f7f86", "hp2": "#55aab0"},
+   "light": {"bg": "#ebf2f2", "bg2": "#dde9ea", "panel": "#f7fbfb", "panel2": "#e9f2f3", "border": "#b3c8cc",
+             "accent": "#1d5f6e", "accent2": "#4f8794", "gold": "#7c5310", "text": "#14202a", "dim": "#4e6470",
+             "good": "#2c6e46", "bad": "#a63a2c", "hp1": "#2f6a91", "hp2": "#5f9ac4"}
+  },
+  {
+   "id": "forest",
+   "name": "Лес",
+   "dark": {"bg": "#121812", "bg2": "#1b241a", "panel": "#182117", "panel2": "#1f2a1d", "border": "#3a4a33",
+            "accent": "#9cc27a", "accent2": "#5f7f45", "gold": "#c9b25a", "text": "#e4ead9", "dim": "#a7b39a",
+            "good": "#7fbf6a", "bad": "#d07a64", "hp1": "#8a3d34", "hp2": "#b85a4c"},
+   "light": {"bg": "#eef1e6", "bg2": "#e2e8d6", "panel": "#f9fbf4", "panel2": "#eef2e4", "border": "#b9c4a4",
+             "accent": "#3d6420", "accent2": "#6c8a4e", "gold": "#6b5a12", "text": "#1f2619", "dim": "#56624a",
+             "good": "#2f6d2a", "bad": "#a63a2c", "hp1": "#b04646", "hp2": "#d06a6a"}
+  },
+  {
+   "id": "crimson",
+   "name": "Багрянец",
+   "dark": {"bg": "#1a1214", "bg2": "#26181b", "panel": "#21161a", "panel2": "#2a1c20", "border": "#4d3036",
+            "accent": "#d98a8a", "accent2": "#8f4a4f", "gold": "#d0a860", "text": "#f0e2e0", "dim": "#bfa3a3",
+            "good": "#7fae6a", "bad": "#e07a6a", "hp1": "#a13d3d", "hp2": "#c65858"},
+   "light": {"bg": "#f5ecea", "bg2": "#ecdcd8", "panel": "#fcf6f4", "panel2": "#f3e6e3", "border": "#d3b4ae",
+             "accent": "#8c2a2e", "accent2": "#b0585b", "gold": "#7c5310", "text": "#2a1a1b", "dim": "#6e5152",
+             "good": "#3b6f2c", "bad": "#a63a2c", "hp1": "#b04646", "hp2": "#d06a6a"}
+  },
+  {
+   "id": "violet",
+   "name": "Сумерки",
+   "dark": {"bg": "#15131c", "bg2": "#201c2b", "panel": "#1c1925", "panel2": "#241f30", "border": "#3f3754",
+            "accent": "#b39ddb", "accent2": "#6c5a94", "gold": "#c9a35a", "text": "#e8e3f2", "dim": "#aba3c0",
+            "good": "#7fbf8f", "bad": "#dc7f72", "hp1": "#7a3d8a", "hp2": "#a35fc0"},
+   "light": {"bg": "#f0edf5", "bg2": "#e4def0", "panel": "#faf8fd", "panel2": "#efebf6", "border": "#c3b8d8",
+             "accent": "#5b3d8f", "accent2": "#7f66a8", "gold": "#7c5310", "text": "#1f1a2a", "dim": "#5d5470",
+             "good": "#2f6d3a", "bad": "#a63a2c", "hp1": "#9a4fae", "hp2": "#bf7fd0"}
+  },
+  {
+   "id": "mono",
+   "name": "Графит",
+   "dark": {"bg": "#121212", "bg2": "#1c1c1c", "panel": "#181818", "panel2": "#222222", "border": "#3a3a3a",
+            "accent": "#d6d6d6", "accent2": "#7a7a7a", "gold": "#c9c9c9", "text": "#f0f0f0", "dim": "#a8a8a8",
+            "good": "#8fbf8f", "bad": "#e08a80", "hp1": "#6a6a6a", "hp2": "#9a9a9a"},
+   "light": {"bg": "#f2f2f2", "bg2": "#e6e6e6", "panel": "#fcfcfc", "panel2": "#f0f0f0", "border": "#c4c4c4",
+             "accent": "#2b2b2b", "accent2": "#6a6a6a", "gold": "#3a3a3a", "text": "#161616", "dim": "#5a5a5a",
+             "good": "#2f6d3a", "bad": "#a63a2c", "hp1": "#7a7a7a", "hp2": "#a0a0a0"}
+  },
+  {
+   "id": "noir",
+   "name": "Чёрное золото",
+   "dark": {"bg": "#0d0c0a", "bg2": "#17150f", "panel": "#13120e", "panel2": "#1b1913", "border": "#4a3f22",
+            "accent": "#e0b84a", "accent2": "#8f7330", "gold": "#f0c95a", "text": "#f3ead2", "dim": "#b8ab88",
+            "good": "#8fbf6a", "bad": "#e0806a", "hp1": "#a8862e", "hp2": "#d8b04a"},
+   "light": {"bg": "#f6f1e2", "bg2": "#ece3c8", "panel": "#fdfaf0", "panel2": "#f4edd8", "border": "#d4c08a",
+             "accent": "#6e5208", "accent2": "#a08030", "gold": "#6e5208", "text": "#1c1810", "dim": "#63593f",
+             "good": "#3b6f2c", "bad": "#a63a2c", "hp1": "#b08a2a", "hp2": "#d4b050"}
+  },
+  {
+   "id": "amber",
+   "name": "Янтарь",
+   "dark": {"bg": "#1a120c", "bg2": "#26190f", "panel": "#20160e", "panel2": "#2a1d12", "border": "#5a3a1e",
+            "accent": "#f0954a", "accent2": "#9a5a28", "gold": "#e8b45a", "text": "#f5e6d6", "dim": "#c4a68a",
+            "good": "#8fbf6a", "bad": "#e8786a", "hp1": "#b0502a", "hp2": "#e07a40"},
+   "light": {"bg": "#fbefe4", "bg2": "#f3e0cc", "panel": "#fff8f1", "panel2": "#f8eadc", "border": "#e0bc98",
+             "accent": "#9a4210", "accent2": "#c06a30", "gold": "#7c5310", "text": "#2a1a10", "dim": "#6e5040",
+             "good": "#3b6f2c", "bad": "#a63a2c", "hp1": "#c05a30", "hp2": "#e08a5a"}
+  },
+  {
+   "id": "sky",
+   "name": "Небо",
+   "dark": {"bg": "#0d1420", "bg2": "#142033", "panel": "#111b2b", "panel2": "#172437", "border": "#2c4566",
+            "accent": "#7cc0f0", "accent2": "#3d6f9c", "gold": "#c9a35a", "text": "#e3eefa", "dim": "#9fb6cf",
+            "good": "#6fbf8f", "bad": "#e08070", "hp1": "#3d6fa8", "hp2": "#62a0e0"},
+   "light": {"bg": "#ecf3fb", "bg2": "#dde9f6", "panel": "#f8fbff", "panel2": "#eaf2fb", "border": "#b4cbe4",
+             "accent": "#1d5a96", "accent2": "#4f82b8", "gold": "#7c5310", "text": "#121c28", "dim": "#4c5f74",
+             "good": "#2c6e46", "bad": "#a63a2c", "hp1": "#2f6a91", "hp2": "#5f9ac4"}
+  },
+  {
+   "id": "meadow",
+   "name": "Луг",
+   "dark": {"bg": "#0f1a0f", "bg2": "#162616", "panel": "#132113", "panel2": "#1a2b19", "border": "#2f5a2c",
+            "accent": "#8ee07a", "accent2": "#4c9a40", "gold": "#d8c85a", "text": "#e6f5e0", "dim": "#a6c49e",
+            "good": "#8ee07a", "bad": "#e08070", "hp1": "#3a8a3a", "hp2": "#6ac060"},
+   "light": {"bg": "#eef8ea", "bg2": "#dff0d8", "panel": "#f9fdf6", "panel2": "#ebf6e5", "border": "#b0d6a4",
+             "accent": "#2a7020", "accent2": "#5a9a48", "gold": "#6b5a12", "text": "#142212", "dim": "#4d6648",
+             "good": "#2a7020", "bad": "#a63a2c", "hp1": "#3a8a3a", "hp2": "#6ac060"}
+  },
+  {
+   "id": "midnight",
+   "name": "Полночь",
+   "dark": {"bg": "#0e141a", "bg2": "#15212c", "panel": "#152029", "panel2": "#1b2935", "border": "#31495e",
+            "accent": "#6fb0d6", "accent2": "#456f8f", "gold": "#c9a35a", "text": "#e2ebf2", "dim": "#9cb0c0",
+            "good": "#6fbf8f", "bad": "#dc7f72", "hp1": "#3d6ea1", "hp2": "#5f9ed6"},
+   "light": {"bg": "#edf1f5", "bg2": "#dfe6ee", "panel": "#f9fbfd", "panel2": "#ecf1f6", "border": "#b9c6d4",
+             "accent": "#1e4f78", "accent2": "#4f7699", "gold": "#7c5310", "text": "#131b24", "dim": "#4f5e6e",
+             "good": "#2c6e46", "bad": "#a63a2c", "hp1": "#2f5f91", "hp2": "#5f8fc4"}
+  },
+  {
+   "id": "copper",
+   "name": "Сталь и медь",
+   "dark": {"bg": "#121518", "bg2": "#1b2026", "panel": "#171b20", "panel2": "#1f242b", "border": "#3b4450",
+            "accent": "#e0925a", "accent2": "#9a5f38", "gold": "#e0b070", "text": "#e8ecf0", "dim": "#a7b0ba",
+            "good": "#7fbf8f", "bad": "#e07a6a", "hp1": "#a85a34", "hp2": "#d8844e"},
+   "light": {"bg": "#eef1f4", "bg2": "#e1e6eb", "panel": "#fafbfc", "panel2": "#eef1f4", "border": "#bcc6d0",
+             "accent": "#8f4a1e", "accent2": "#b0703f", "gold": "#7c5310", "text": "#161b21", "dim": "#505b66",
+             "good": "#2c6e46", "bad": "#a63a2c", "hp1": "#b06030", "hp2": "#d8885a"}
+  },
+  {
+   "id": "rose",
+   "name": "Пыльная роза",
+   "dark": {"bg": "#1a1317", "bg2": "#261b22", "panel": "#21171d", "panel2": "#2a1e26", "border": "#503646",
+            "accent": "#e8a0bc", "accent2": "#9a5a74", "gold": "#d8b070", "text": "#f5e6ee", "dim": "#c4a6b6",
+            "good": "#8fbf8f", "bad": "#e88070", "hp1": "#a8446a", "hp2": "#d0708f"},
+   "light": {"bg": "#f9eef2", "bg2": "#f1dfe6", "panel": "#fef8fa", "panel2": "#f7eaf0", "border": "#dcb8c6",
+             "accent": "#943058", "accent2": "#b8607e", "gold": "#7c5310", "text": "#2a1820", "dim": "#6e5060",
+             "good": "#3b6f2c", "bad": "#a63a2c", "hp1": "#b04670", "hp2": "#d07090"}
+  }
+ ]
+}

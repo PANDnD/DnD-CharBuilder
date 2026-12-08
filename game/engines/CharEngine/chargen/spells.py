@@ -41,6 +41,18 @@ def replace_levels(replace, lvl, insert_at=0, asi_levels=()):
     return [n for n in levels if insert_at < n <= lvl]
 
 
+def spell_fits(rec, want):
+    """
+    Заклинание `rec` — такое, как названо в `want`: `attack` — с броском атаки (`mech.strike.attack`), `damage` — с
+    уроном (`mech.deals` или урон удара). Одно правило у выбора заклинаний (`Spells._spells`: «Заговор Колдуна, наносящий
+    урон») и требования известного заговора (`sources_requires._knows_cantrip`).
+    """
+    mech = rec.get('mech') or {}
+    strike = mech.get('strike') or {}
+    return not ((want.get('attack') and not strike.get('attack'))
+                or (want.get('damage') and not (mech.get('deals') or strike.get('damage'))))
+
+
 def top_circle(slots):
     """Высший круг, для которого в ячейках [1-го круга, 2-го, …] (`_table_slots`) есть хоть одна; нет — 0."""
     return max((i + 1 for i, n in enumerate(slots) if n), default=0)
@@ -156,6 +168,27 @@ class Spells:
                                  extra={'spell': x, 'grant': sp})
                 continue
             self._innate_spell(rid, x)
+        if sp.get('cantrip_replace'):
+            self._innate_cantrip_swap(rid, sp)
+
+    def _innate_cantrip_swap(self, rid, sp):
+        """
+        Заговор, данный записью `rid` (`build.spells`: «Фокусы» высшего эльфа 2024), меняется после отдыха на
+        заговор списков `cantrip_replace.spell_list`: выбор по желанию `<запись>#cantrip_replace`, меняется в игре
+        (`in_game`); ответ — вместо данного, тем же источником (характеристика и способ — записи). По желанию — в
+        несделанное не идёт (`to_open=False`, как замены класса `_offer_replace`): без ответа героя можно сохранить.
+        """
+        given = [x['spell'] for x in sp.get('spells') or [] if x.get('spell') in self.known_ones
+                 and not int(self.refs.records[x['spell']].get('spell_level') or 0)]
+        if not given:
+            return
+        cr = sp['cantrip_replace']
+        ch = {'title': cr.get('title') or 'Заменить заговор', 'pick': 1, 'spell_list': cr['spell_list'],
+              'spell_levels': ['cantrip'], 'in_game': True}
+        for y in self.choice('%s#cantrip_replace' % rid, ch, list(self.known_ones), to_open=False,
+                             extra_={'optional': True, 'replaces': given[0]}) or []:
+            self._forget_source(given[0], rid)
+            self._learn(y, rid, False)
 
     def _innate_spell(self, rid, x):
         """
@@ -349,10 +382,10 @@ class Spells:
         for rid, rec in self.refs.records.items():
             if self.refs.file[rid] != 'spells' or not self.in_spell_lists(rid, rec, lists):
                 continue
-            # только ритуалы (ритуальная книга), только с броском атаки (Меткие заклинания),
-            # только этих школ (мистический рыцарь)
+            # только ритуалы (ритуальная книга), только с броском атаки (Меткие заклинания), только с уроном
+            # (`spell_filter.damage`: воззвания 2024), только этих школ (мистический рыцарь)
             if (ch.get('ritual') and not rec.get('ritual')) or \
-                    (ch.get('attack') and not ((rec.get('mech') or {}).get('strike') or {}).get('attack')) or \
+                    not spell_fits(rec, {'attack': ch.get('attack'), **(ch.get('spell_filter') or {})}) or \
                     (ch.get('schools') and rec.get('school') not in ch['schools']):
                 continue
             n = int(rec.get('spell_level') or 0)
@@ -442,7 +475,10 @@ class Spells:
                 return at_level(table, lvl).get('count', 0) - (at_level(table, lvl - 1).get('count', 0) if lvl > from_lvl else 0)
 
             any_ = progression(sc.get('any_school'))
-            for kind, n, ch in (('cantrips', progression(sc.get('cantrips')), self._class_spell_list(sc, ['cantrip'], title='Заговоры')),
+            # заговоры, заменяемые после отдыха (волшебник 2024: `cantrip_replace.rest`), меняются в игре (`in_game`)
+            rest_swap = {'in_game': True} if (sc.get('cantrip_replace') or {}).get('rest') else {}
+            for kind, n, ch in (('cantrips', progression(sc.get('cantrips')),
+                                 self._class_spell_list(sc, ['cantrip'], title='Заговоры', **rest_swap)),
                                ('spells', progression(sc.get('spells_known')) - self.magical_secrets.get((cls, lvl), 0) - any_,
                                 self._own_schools(sc)),
                                ('any_school', any_, self._class_spell_list(sc, title='Заклинание любой школы'))):
@@ -461,6 +497,11 @@ class Spells:
                     self.spellbook[x] = rid
             if lvl - from_lvl + 1 in replace_levels(sc.get('replace'), lvl):   # уровень в классе
                 self._replacement(rid, sc, lvl)
+            # замена заговора по уровням класса (2024: `cantrip_replace.from`); после отдыха (`rest`) — не по уровню,
+            # а выбором заговоров, который меняется в игре (`in_game`, выше)
+            by_level = sc.get('cantrip_replace') if not (sc.get('cantrip_replace') or {}).get('rest') else None
+            if lvl - from_lvl + 1 in replace_levels(by_level, lvl):
+                self._replacement(rid, sc, lvl, cantrips=True)
 
     def _copied_events(self, order):
         """
@@ -529,6 +570,8 @@ class Spells:
         Всегда подготовленные своим классом (домен, фирменные) — не в счёт и не среди вариантов; другим классом — среди
         них: заклинание домена жреца волшебник готовит сам. Чего среди вариантов уже нет (уровень снизили), —
         убирается с заметкой, где назван класс. Итог — `prepared_by` {запись заклинательства: [подготовленные]}.
+        `to_prepare` выбора — сколько подготовить, чтобы было «сделано»: столько, сколько можно (не больше вариантов); при
+        обязательной подготовке (`prepare_all`: страница конструктора) недобор — в несделанном (`open`).
         """
         for rid, sc in self._preparers():
             self.lvl = self.hero_level()
@@ -540,9 +583,14 @@ class Spells:
                 self.remarks.append('подготовлено (%s): %s — уже не среди доступных, сняты'
                                     % (cls, ', '.join(self.refs.title(x) for x in before if x not in options)))
                 self.choices = dict(self.choices, **{path: [x for x in before if x in options]})
-            value = self.choice(path, {'title': 'Подготовленные заклинания', 'pick': self._prepare_count(rid, sc),
-                                          'spells': options}, to_open=False,
-                                  extra_={'optional': True, 'up_to': True, 'prepared': True})
+            pick = self._prepare_count(rid, sc)
+            need = min(pick, len(options))
+            value = self.choice(path, {'title': 'Подготовленные заклинания', 'pick': pick, 'spells': options},
+                                to_open=False,
+                                extra_={'optional': True, 'up_to': True, 'prepared': True, 'to_prepare': need})
+            # обязательная подготовка (`prepare_all`): недобор — несделанное; ответ с ошибкой (лишнее) — только ошибка
+            if self.prepare_all and len(value or []) < need and (value is not None or self.choices.get(path) is None):
+                self.opened_choices.append(self.all_choices[-1])
             self.prepared_by[rid] = list(value or [])
             self.lvl = 1
 
@@ -573,7 +621,10 @@ class Spells:
     def _prepare_count(self, rid, sc):
         """
         Модификатор базовой характеристики + уровень класса заклинательства `sc` записи `rid`, не меньше одного;
-        `prepare_max` — другая доля уровня (`{axis: class, fraction: half}` — половина вниз, паладин).
+        `prepare_max` — другая доля уровня (`{axis: class, fraction: half}` — половина вниз, паладин). Столбец таблицы
+        класса (`prepare_count` {level, count}, 2024) — вместо формулы: число на уровне класса записи.
         """
+        if sc.get('prepare_count'):
+            return at_level(sc['prepare_count'], self.sheet_axis_level(rid)).get('count', 0)
         part = sc.get('prepare_max') or {'axis': 'class'}
         return self._number({'ability': sc['ability'], 'min': 1, 'level_part': part}, self._mod(), 0, rid)

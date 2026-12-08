@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Коды книг: перечень кодов с названиями (`TITLES`) и разрезка поля `source` записи справочника на коды (`split`).
-Хозяин — этот модуль: книги, которые можно выбрать в конструкторе (`refs.BOOKS`), — его подмножество; движок и
+Хозяин — этот модуль: книги, которые можно выбрать в конструкторе (`refs.EDITIONS`, `Edition.books`), — его подмножество; движок и
 сторожа справочников берут его через `chargen_module('books')` (`CharEngine` движок не импортирует).
 """
 
@@ -13,7 +13,10 @@ TITLES = {'PHB': "Player's Handbook", 'DMG': "Dungeon Master's Guide", 'MM': 'Mo
           'BGDA': "Baldur's Gate: Descent into Avernus", 'IDRF': 'Icewind Dale: Rime of the Frostmaiden',
           'JRC': 'Journeys through the Radiant Citadel', 'RMR': 'Dungeons & Dragons vs. Rick and Morty',
           'SDQ': 'Dragonlance: Shadow of the Dragon Queen', 'TOA': 'Tomb of Annihilation',
-          'WDH': 'Waterdeep: Dragon Heist', 'WDMM': 'Waterdeep: Dungeon of the Mad Mage'}
+          'WDH': 'Waterdeep: Dragon Heist', 'WDMM': 'Waterdeep: Dungeon of the Mad Mage',
+          # книги редакции 2024 (`refs.EDITIONS`): свои коды, у 2014 коды прежние
+          'PHB24': "Player's Handbook (2024)", 'DMG24': "Dungeon Master's Guide (2024)",
+          'MM24': 'Monster Manual (2024)'}
 
 
 def split(source):

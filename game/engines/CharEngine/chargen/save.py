@@ -29,6 +29,15 @@ from .refs import BLOCKS
 RECIPE_FILE = 'build.json'
 SHEET_FILES = tuple(b + '.json' for b in BLOCKS) + (RECIPE_FILE,)
 NESTED = 'sheet'
+# что хранилище может записать в папку героя: рецепт и блоки листа — в неё или в её `sheet/` (`write`)
+WRITABLE = frozenset(SHEET_FILES) | {NESTED + '/' + f for f in SHEET_FILES}
+# отказ хранилища, когда `writable` ложно
+WRITABLE_SAID = 'files — {файл листа или рецепта: текст}: ' + ', '.join(sorted(WRITABLE))
+
+
+def writable(files):
+    """Можно ли хранилищу записать `files` — {путь из `WRITABLE`: текст} (ответ `write`)."""
+    return isinstance(files, dict) and all(k in WRITABLE and isinstance(v, str) for k, v in files.items())
 # ключ блока `meta`: дата и время сборки конструктора, что записал лист, `ГГГГММДДЧЧММ` UTC (`write`)
 BUILDER = 'builder'
 
@@ -111,8 +120,18 @@ def existing(folder):
     return [b + '.json' for b in BLOCKS if _at(d, b + '.json') in folder['files']]
 
 
+class FolderError(ValueError):
+    """Файл листа или рецепта в папке героя — не JSON: текстом для страницы (сервер — 400) и окна запуска."""
+
+
 def _load(folder, f):
-    return json.loads(folder['files'][_at(sheet_dir(folder), f)])
+    """Файл `f` папки листа снимка `folder` разобранным JSON; не JSON — `FolderError` с именем файла и папки."""
+    path = _at(sheet_dir(folder), f)
+    try:
+        return json.loads(folder['files'][path])
+    except json.JSONDecodeError as e:
+        raise FolderError("%s в папке %s — не JSON (строка %d, знак %d): файл испорчен, герой не открыт"
+                          % (path, folder['name'], e.lineno, e.colno)) from e
 
 
 def read_sheet(folder):
