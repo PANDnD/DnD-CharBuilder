@@ -26,7 +26,8 @@ FORMS = {
     'subrace': ID,
     'background': ID,
     'classes': '[{"class": "<id>", "level": N}]',
-    'abilities': '{"method": "<способ>", "scores": {%s}}' % ', '.join('"%s": N' % a for a in ABILITIES),
+    'abilities': '{"method": "<способ>", "scores": {%s}}; у покупки можно "budget": N — свои очки вместо правил'
+                 % ', '.join('"%s": N' % a for a in ABILITIES),
     'books': '["<код>", …]',
     'alignment': ID,
 }

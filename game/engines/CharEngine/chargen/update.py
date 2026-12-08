@@ -39,6 +39,7 @@
 рецепта (игра их не меняла), — берутся из нового.
 """
 import copy
+import re
 
 from . import sheetthemes
 from .build import build
@@ -706,6 +707,37 @@ def _brief(v):
     return v if len(v) <= 60 else v[:57] + '…'
 
 
+_CLASS_PART = re.compile(r'^(.+?) (\d+) ур\.$')
+
+
+def class_change(was, now):
+    """
+    Строка «Класс» биографии (`recipe.classes_text`: «Друид (Круг луны) 2 ур., Плут 6 ур.») — что поменялось, только
+    в изменившихся классах (слово игрока 08.12.2026): «Друид (Круг луны) 2 → 3 ур.», новый — «Плут 1 ур. (новый)»,
+    убранный — «… (убран)», сменился подкласс — «Друид 1 ур. → Друид (Круг луны) 2 ур.». Строка не разбирается
+    (бланк «—», своя запись) — None: тогда пишется целиком.
+    """
+    def parts(text):
+        got = [_CLASS_PART.match(x) for x in str(from_html(text)).split(', ')]
+        if not all(got):
+            return None
+        return {m.group(1).split(' (')[0]: (m.group(1), int(m.group(2)), m.group(0)) for m in got}
+
+    old, new = parts(was), parts(now)
+    if old is None or new is None:
+        return None
+    out = []
+    for k, (title, n, whole) in new.items():
+        if k not in old:
+            out.append('%s (новый)' % whole)
+        elif old[k][0] != title:
+            out.append('%s → %s' % (old[k][2], whole))
+        elif old[k][1] != n:
+            out.append('%s %d → %d ур.' % (title, old[k][1], n))
+    out += ['%s (убран)' % whole for k, (_t, _n, whole) in old.items() if k not in new]
+    return ', '.join(out) or None
+
+
 def _biography(out, before, new_sheet, sheet_blank):
     """
     «Черты и биография» — из листа; но то, что собрал конструктор и игрок не правил (в листе —
@@ -762,7 +794,8 @@ def _biography_rows(old, new, own, blank):
         fresh = new_.get(i.get('id'))
         if fresh and _same_text(i.get(v), before_.get(i['id']), blank_.get(i['id'])):
             if not _same_text(i.get(v), fresh[v]):
-                changes.append('%s: %s → %s' % (i.get(label), _brief(i.get(v)), _brief(fresh[v])))
+                was_now = class_change(i.get(v), fresh[v]) if i['id'] == 'class' else None
+                changes.append('%s: %s' % (i.get(label), was_now or '%s → %s' % (_brief(i.get(v)), _brief(fresh[v]))))
             i[v] = fresh[v]
     if new['type'] == 'kv':
         # «Характеристики» и «Хиты» конструктор больше не пишет (слово игрока); в старых

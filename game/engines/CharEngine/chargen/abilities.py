@@ -9,6 +9,9 @@ from .dice import plain_dice
 
 
 ABILITIES = ('str', 'dex', 'con', 'int', 'wis', 'cha')
+# Вид несделанного поля `abilities` (`kind` в `open`): покупка с неистраченными очками — требуется только у нового героя,
+# при повышении характеристики сохранённого заперты (`levelup.review`, слово игрока 08.12)
+UNSPENT_POINTS = 'unspent_points'
 # Инициатива — проверка Ловкости (PHB, гл. 9): её число, окно и пометки проверки характеристики.
 INITIATIVE_ABILITY = 'dex'
 # Где лежат правила, которые ядро применяет.
@@ -287,27 +290,59 @@ class AbilityScores:
         return formula_number(formula, modifier, pb, self._level_part(formula.get('level_part'), rid))
 
     def scores(self):
-        """{характеристика: значение до прибавок} из рецепта, проверенные способом."""
+        """
+        {характеристика: значение до прибавок} из рецепта, проверенные способом. Покупка, на которой очки остались, —
+        несделанное поле (слово игрока 08.12: «всё по 8» — не готово), значения при этом в счёт.
+        """
         method, val = (self.r.get('abilities') or {}).get('method'), self._recipe_scores()
         if not method or sorted(val) != sorted(ABILITIES):
             self.open_field('abilities', 'значения')
             return None
-        why = self._wrong_scores(method, [val[a] for a in ABILITIES])
+        v = [val[a] for a in ABILITIES]
+        budget = self._point_budget() if method == 'point_buy' else None
+        if budget is None and 'budget' in self.r['abilities']:
+            self.fault('свои очки (budget) — только у покупки значений (point_buy)', 'abilities', where='')
+        why = self._wrong_scores(method, v, budget)
         if why:
             self.fault(why, 'abilities', where='')
+        elif budget is not None and budget > self._points_spent(v):
+            self.open_field('abilities', 'очки покупки: осталось %d' % (budget - self._points_spent(v)), UNSPENT_POINTS)
         return val
 
-    def _wrong_scores(self, method, v):
-        """Почему значения `v` (по порядку `ABILITIES`) не по способу `method` (правило `GENERATION`) или None."""
+    def _point_budget(self):
+        """
+        Очки покупки значений: свои — поле рецепта `abilities.budget` (слово игрока 08.12), целое от 1 до цены шести самых
+        дорогих значений; нет — правила `GENERATION` (27). Своё не такое — ошибка и очки правила.
+        """
+        rule = self.refs.build(GENERATION)['point_buy']
+        own = (self.r.get('abilities') or {}).get('budget')
+        if own is None:
+            return rule['budget']
+        top = 6 * max(rule['cost'].values())
+        if type(own) is int and 1 <= own <= top:
+            return own
+        self.fault('покупка: свои очки — целое от 1 до %d, а в рецепте %r' % (top, own), 'abilities', where='')
+        return rule['budget']
+
+    def _points_spent(self, v):
+        """Очки покупки, потраченные на значения `v` (все — из цен правила `GENERATION`)."""
+        cost = self.refs.build(GENERATION)['point_buy']['cost']
+        return sum(cost[str(x)] for x in v)
+
+    def _wrong_scores(self, method, v, budget):
+        """
+        Почему значения `v` (по порядку `ABILITIES`) не по способу `method` (правило `GENERATION`; `budget` — очки
+        покупки, `_point_budget`) или None.
+        """
         g = self.refs.build(GENERATION)
         if method == 'standard':
             if sorted(v) != sorted(g['standard']):
                 return 'стандартный набор — %s, а в рецепте %s' % (g['standard'], v)
         elif method == 'point_buy':
-            cost, budget = g['point_buy']['cost'], g['point_buy']['budget']
+            cost = g['point_buy']['cost']
             if any(str(x) not in cost for x in v):
                 return 'покупка: значения только %s' % ', '.join(cost)
-            spent = sum(cost[str(x)] for x in v)
+            spent = self._points_spent(v)
             if spent > budget:
                 return 'покупка: потрачено %d очков из %d' % (spent, budget)
         elif method == 'roll':

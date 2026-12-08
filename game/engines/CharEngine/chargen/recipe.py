@@ -263,12 +263,12 @@ class Recipe:
         self._join_no_stack()
         return self.sheet_doc()
 
-    def open_field(self, field, title=''):
+    def open_field(self, field, title='', kind=''):
         """
-        Несделанное поле рецепта `field` — в `open`: {path, kind, place — поле словом (`FIELD_TITLES`), title — что в
-        нём выбрать; пусто — само поле}.
+        Несделанное поле рецепта `field` — в `open`: {path, kind — вид несделанного (нет — само поле), place — поле
+        словом (`FIELD_TITLES`), title — что в нём выбрать; пусто — само поле}.
         """
-        self.opened_choices.append({'path': field, 'kind': field, 'place': FIELD_TITLES[field], 'title': title})
+        self.opened_choices.append({'path': field, 'kind': kind or field, 'place': FIELD_TITLES[field], 'title': title})
 
     def _build_order(self, classes):
         """

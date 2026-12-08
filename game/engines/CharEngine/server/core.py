@@ -12,14 +12,12 @@
 запись). Готовый лист перезаписывается только с явным подтверждением.
 """
 import copy
-import io
 import os
 import signal
 import sys
 import threading
 import unicodedata
 import weakref
-import zipfile
 
 from fastapi import BackgroundTasks, Body, FastAPI, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
@@ -605,7 +603,8 @@ def build_sheet(body: dict = Body(...), levelup: bool = False):
     Тело без `recipe`, `items` не списком или `was` не рецептом — 400.
     Шапка печати героя нескольких классов (`recipe.classes_line`, `part`): `first_class_line` — первый класс без
     подкласса («Колдун 4 ур.», клетка «класс»), `other_classes_line` — классы без первого (строка «Мультикласс: …»; у
-    одного класса — пустая).
+    одного класса — пустая). `folder_name` — имя папки героя «Имя (Класс)» (`save.folder_name`): им же сайт называет
+    файл листа.
     `folder` — снимок папки открытого героя (`_folder`), папка героя в ней — как у сохранения (`_hero_folder`: её
     «Имя (Класс)» не прочитана — ответ только `{need}`): лежит в ней готовый лист с рецептом — лист ответа тот, что
     запишет «Обновить» (снятый в игре доспех снят, хиты и памятка из игры); выборы, несделанное
@@ -713,6 +712,7 @@ def build_sheet(body: dict = Body(...), levelup: bool = False):
                              for k, ids in result["proficiencies"].items()}
     result["first_class_line"] = classes_line(r, recipe, part="first")
     result["other_classes_line"] = classes_line(r, recipe, part="rest")
+    result["folder_name"] = save.folder_name(recipe)
     # доли набора (`kit` сборки) страница не держит: по рецепту ответа (`was` следующей сборки) их строит сервер; условие
     # настройки (`attunement` сборки) у неё — в `equip`; ошибки — её вид записи (`Fault.record`)
     return {**{k: v for k, v in result.items() if k not in ("kit", "attunement")},
@@ -935,23 +935,6 @@ def _save_levelup(folder, recipe, r, items, violations):
     if violations:
         raise HTTPException(400, "повышение: %s" % "; ".join(violations))
     return _written(folder, "", _update_files(folder, recipe, _as_update(recipe, r, _read(folder), items)), "levelup")
-
-
-@app.post("/api/zip")
-def zip_hero(body: dict = Body(...)):
-    """
-    `{files}` — что записать (`files` ответа `/api/save`) → архив ZIP с ними: хранилище «архив» страницы (браузер без
-    выбора папки) скачивает его вместо записи. В архиве — файлы папки героя без папки над ними: распакованный «Извлечь
-    всё» ложится в папку с именем архива. Пути — только рецепт и блоки листа (`save.writable`), пусто — 400.
-    """
-    files = body.get("files")
-    if not files or not save.writable(files):
-        raise HTTPException(400, save.WRITABLE_SAID)
-    out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as packed:
-        for rel, text in files.items():
-            packed.writestr(rel, text.encode("utf-8"))
-    return Response(out.getvalue(), media_type="application/zip")
 
 
 @app.middleware("http")

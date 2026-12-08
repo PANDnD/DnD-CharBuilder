@@ -33,6 +33,7 @@
 """
 from collections import Counter
 
+from .abilities import UNSPENT_POINTS
 from .build import build, build_without_stale
 from .levelscale import MAX_LEVEL
 from .recipe import books_of, can_raise, character_level, classes_of, edition_of, hero_order, hp_rolls, subclass_from
@@ -172,7 +173,8 @@ def review(old, new, refs=None, with_offers=False, built=None, old_refs=None, pr
     'fields': запертые поля рецепта (`race`, `subrace`, `background`, `abilities`, `tomes`, `spellbook_copied`,
     `class` — первый класс, `classes/<i>/subclass` — выбранный подкласс строки `i` — что было решено или сделано в
     игре), 'books': книги, которые не убрать, 'violations': что в `new` нарушает повышение, 'open': несделанные выборы
-    сборки `new` без запертых (неотвеченный выбор стартового снаряжения заперт и не ждёт ответа) — по ним страница,
+    сборки `new` без запертых (неотвеченный выбор стартового снаряжения заперт и не ждёт ответа; неистраченные очки
+    покупки сохранённого героя — тоже: характеристики заперты) — по ним страница,
     сервер и `dm char levelup` решают, всё ли выбрано, 'new': пути выборов и несделанного нового уровня (`_new_paths`),
     'prepared': сколько заклинаний можно подготовить [{class, pick: [было, стало]}] — классы, где число сменилось (0 —
     готовить начал)}; с `with_offers` — и 'offers': какие классы можно взять впервые этим повышением (`offers` по книгам `new`, из той же сборки старого рецепта) и 'offer_scores': характеристики, по
@@ -191,7 +193,9 @@ def review(old, new, refs=None, with_offers=False, built=None, old_refs=None, pr
     new = booked
     old, result = _past(old, old_refs or refs, books_of(new) if with_offers else False)
     fixed = _fixed(result)
-    waiting = {c['path'] for c in result['open']}
+    # неистраченные очки покупки у сохранённого героя повышения не ждут: характеристики решены раньше и заперты
+    # (слово игрока 08.12; у нового героя — несделанное поле)
+    waiting = {c['path'] for c in result['open'] if c['kind'] != UNSPENT_POINTS}
     # и пустое в старом рецепте стоит (томов не было — при повышении не прочитать)
     fields = sorted((set(FIELD_TITLES) | set(old)) - set(FREE_FIELDS) - set(OWN_RULES) - waiting)
     fields += ['class'] + ['classes/%d/subclass' % i for i, c in enumerate(recipe_field(old, 'classes') or [])
@@ -201,7 +205,8 @@ def review(old, new, refs=None, with_offers=False, built=None, old_refs=None, pr
     was = character_level(old)
     out = {'level': [was, min(MAX_LEVEL, was + 1)], 'can_raise': can_raise(old), 'raised': _raised_class(old, new),
            'locked': sorted(fixed), 'fields': fields, 'books': books_of(old),
-           'open': [c for c in total['open'] if c['path'] not in fixed],
+           'open': [c for c in total['open'] if c['path'] not in fixed
+                    and not (c['kind'] == UNSPENT_POINTS and c['path'] in fields)],
            'new': _new_paths(old, result, total), 'prepared': _prepared_growth(result, total)}
     if with_offers:
         out['offers'], out['offer_scores'] = result['class_offers'], result['offer_scores']
