@@ -29,12 +29,31 @@ http://{$CHAR_DOMAIN} {
 	# предела тела здесь нет: его держит сервер сайта (`BODY_LIMIT`), см. `deploy/Caddyfile`
 	encode zstd gzip
 	header -Server
+	# Картинки сборки (`static/`, Caddy запущен из папки конструктора) отдаёт сам Caddy, мимо сервера: страница при
+	# открытии берёт их разом два десятка, и сервер с его местами (`--limit-concurrency`) отвечал части из них 503. Только
+	# существующие растровые файлы — ненайденное и SVG (в нём бывает скрипт, ему нужна CSP сервера) идут серверу.
+	# Заголовки — как у сервера (`server/pages.py`): `nosniff`, `Referrer-Policy`, вне `assets/` — `no-cache`.
+	@image {
+		path *.webp *.png *.jpg
+		file {
+			root static
+		}
+	}
+	@fresh not path /assets/*
+	handle @image {
+		root * static
+		header X-Content-Type-Options nosniff
+		header Referrer-Policy same-origin
+		header @fresh Cache-Control no-cache
+		file_server
+	}
 	# Соединений к серверу — меньше его мест: `CHAR_UPSTREAM`, три четверти `CHAR_CONCURRENCY` того же запуска
-	# `charbuilder.sh` (нет — 12, под 16 мест); лишние запросы ждут здесь, а не получают 503 от uvicorn. Страница при
-	# открытии берёт разом дюжину картинок классов и свои запросы к `/api/`.
-	reverse_proxy 127.0.0.1:8000 {
-		transport http {
-			max_conns_per_host {$CHAR_UPSTREAM:12}
+	# `charbuilder.sh` (нет — 12, под 16 мест); лишние запросы ждут здесь, а не получают 503 от uvicorn.
+	handle {
+		reverse_proxy 127.0.0.1:8000 {
+			transport http {
+				max_conns_per_host {$CHAR_UPSTREAM:12}
+			}
 		}
 	}
 	# журнал запросов (без тел)
