@@ -13,9 +13,9 @@
 # «Выполнить»: та же команда с `restart` (сервер и Caddy выходят, циклы запускают их снова) или `stop` (циклы, сторож
 # и процессы; затем задача «при загрузке» — «Выполнить»). Настройки — /volume1/charbuilder/env: `CHAR_DOMAIN` (имя
 # сайта; нет — Caddy не запускается), `CHAR_DATA` (сертификаты и журнал Caddy), `CHAR_WORKERS=1`,
-# `CHAR_CONCURRENCY=32` (один воркер — под 512 МБ памяти; мест больше, чем Caddy держит соединений к серверу, —
-# `max_conns_per_host` в `Caddyfile`),`CHARGEN_EDITIONS` — редакции правил, которые собирает
-# сервер (по умолчанию `2014,2024`: на странице переключатель «Правила»; `2014` — только 2014, переключателя нет),
+# `CHAR_CONCURRENCY=32` (один воркер — под 512 МБ памяти; Caddy держит к серверу соединений меньше мест —
+# `CHAR_UPSTREAM`, три четверти), `CHARGEN_EDITIONS` — редакции правил, которые собирает сервер
+# (по умолчанию `2014,2024`: на странице переключатель «Правила»; `2014` — только 2014, переключателя нет),
 # `CHARGEN_RATE_LIMIT` — предел запросов с одного адреса «<разом>/<в минуту>» (по умолчанию `6/300`, `server.ratelimit`;
 # пусто — без предела), `CHARGEN_STATS` — папка счёта активности (по умолчанию `$CHAR_DATA/stats`, `server.stats`;
 # пусто — не считать; итог — батник разработки `Site stats.bat`).
@@ -30,7 +30,10 @@ CHARGEN_EDITIONS=2014,2024
 CHARGEN_RATE_LIMIT=6/300
 [ -f "$ROOT/env" ] && . "$ROOT/env"
 CHARGEN_STATS=${CHARGEN_STATS-$CHAR_DATA/stats}
-export CHAR_DOMAIN CHAR_DATA CHARGEN_EDITIONS CHARGEN_RATE_LIMIT CHARGEN_STATS
+# соединений Caddy к серверу — три четверти его мест (`Caddyfile`): лишние запросы ждут у Caddy, а не получают 503.
+# Из того же `CHAR_CONCURRENCY` этого запуска: Caddy, перезапущенный сторожем с новым Caddyfile, не разойдётся с сервером
+CHAR_UPSTREAM=$((CHAR_CONCURRENCY * 3 / 4))
+export CHAR_DOMAIN CHAR_DATA CHARGEN_EDITIONS CHARGEN_RATE_LIMIT CHARGEN_STATS CHAR_UPSTREAM
 
 alive() {
 	# pid из файла /tmp/charbuilder-<имя>[.loop].pid жив и это наш процесс: после перезагрузки номер мог достаться

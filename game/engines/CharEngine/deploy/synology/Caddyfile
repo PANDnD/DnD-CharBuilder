@@ -29,11 +29,12 @@ http://{$CHAR_DOMAIN} {
 	# предела тела здесь нет: его держит сервер сайта (`BODY_LIMIT`), см. `deploy/Caddyfile`
 	encode zstd gzip
 	header -Server
-	# Соединений к серверу — меньше его мест (`CHAR_CONCURRENCY` в `charbuilder.sh`): лишние запросы ждут здесь, а не
-	# получают 503 от uvicorn. Страница при открытии берёт разом дюжину картинок классов и свои запросы к `/api/`.
+	# Соединений к серверу — меньше его мест: `CHAR_UPSTREAM`, три четверти `CHAR_CONCURRENCY` того же запуска
+	# `charbuilder.sh` (нет — 12, под 16 мест); лишние запросы ждут здесь, а не получают 503 от uvicorn. Страница при
+	# открытии берёт разом дюжину картинок классов и свои запросы к `/api/`.
 	reverse_proxy 127.0.0.1:8000 {
 		transport http {
-			max_conns_per_host 24
+			max_conns_per_host {$CHAR_UPSTREAM:12}
 		}
 	}
 	# журнал запросов (без тел)
