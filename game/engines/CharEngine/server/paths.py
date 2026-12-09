@@ -16,6 +16,9 @@ STORES = "CHARGEN_STORES"
 # переменная окружения сервера сайта: предел запросов к `/api/` с одного адреса — «<разом>/<в минуту>» («4/300»,
 # `server.ratelimit`); ставят развёртывания сайта, нет — предела нет
 RATE_LIMIT = "CHARGEN_RATE_LIMIT"
+# переменная окружения сервера сайта: папка счёта активности (`server.stats`); ставит `deploy/synology/charbuilder.sh`,
+# нет — не считается
+STATS = "CHARGEN_STATS"
 # переменная окружения сервера: редакции правил, которые сервер собирает, — коды `chargen.refs.EDITIONS` через запятую
 # («2014,2024»: сайт, `deploy/synology/charbuilder.sh`); нет — только 2014 (`server.editions.enabled`)
 EDITIONS_ENV = "CHARGEN_EDITIONS"

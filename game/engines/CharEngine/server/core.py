@@ -51,6 +51,7 @@ from update import versions  # noqa: E402
 from . import editions, inventory  # noqa: E402
 from .pages import Pages, headers_for  # noqa: E402
 from .ratelimit import RateLimit  # noqa: E402
+from .stats import Stats, said  # noqa: E402
 
 STATIC_DIR = ROOT / "static"
 # предел тела запроса: снимок папки героя — рецепт, пять блоков листа и столько же у подпапки «Имя (Класс)», с запасом
@@ -801,6 +802,8 @@ def hero_at(body: dict = Body(...)):
     """
     folder = _folder(body.get("folder"))
     hero = _hero(folder)
+    if not body.get("cls"):   # выбор класса повышения — тот же герой
+        said("open")
     if body.get("levelup") and hero["recipe"] is not None:
         raised_class = body.get("cls") or own_class(hero["recipe"])
         hero["raised"] = {"class": raised_class,
@@ -888,8 +891,10 @@ def _written(folder, dir_, files, mode_):
     """
     Ответ записи: что записать — `files` ({путь внутри папки героя: текст}, `save.write`) в подпапку `dir_` выбранной
     ('' — в неё саму), `mode`, сведения `_hero` по снимку папки героя после записи (`sheetDir` — где лист внутри папки
-    героя). Самого снимка в ответе нет: перед следующим запросом страница перечитывает папку хранилищем.
+    героя). Самого снимка в ответе нет: перед следующим запросом страница перечитывает папку хранилищем. Запись — событие
+    счёта активности `mode`.
     """
+    said(mode_)
     return {**_hero(dict(folder, files={**folder["files"], **files})), "dir": dir_, "files": files, "mode": mode_}
 
 
@@ -952,6 +957,8 @@ async def body_limit(request, call_next):
     return await call_next(request)
 
 
+# счёт активности — только допущенные пределом запросы
+app.middleware("http")(Stats())
 # предел запросов с одного адреса — раньше предела тела, но внутри заголовков: отказ 429 уходит с ними
 app.middleware("http")(RateLimit())
 

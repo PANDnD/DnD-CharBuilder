@@ -236,6 +236,13 @@ nginx DSM и отвечает на них своим входом по любо�
    `charbuilder.sh`, на странице переключатель «Правила» в шапке). Только 2014 — строка `CHARGEN_EDITIONS=2014` в
    `/volume1/charbuilder/env`, затем перезагрузить NAS или выполнить `charbuilder.sh stop` и у задачи `charbuilder` —
    «Выполнить» (`restart` файл настроек заново не читает).
+7. **Счёт активности**: сервер считает по дням, сколько разных людей и сколько раз открыли страницу, открыли, создали,
+   перезаписали, обновили и повысили героя (`server/stats.py`), в папку `CHARGEN_STATS` (по умолчанию
+   `charbuilder-data/stats`). Кто — не хранится: человек дня — хеш адреса и браузера с солью дня, соль стирается с
+   концом дня, в итоге прошедших дней — только числа. Не считать — строка `CHARGEN_STATS=` в `/volume1/charbuilder/env`
+   (перезапуск — как у правил). Итог таблицей:
+
+       cd /volume1/charbuilder/app/game/engines/CharEngine && .venv/bin/python -m server.stats /volume1/charbuilder-data/stats
 
 Обновление — от администратора по SSH, из дома:
 
