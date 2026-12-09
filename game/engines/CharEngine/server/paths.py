@@ -20,7 +20,8 @@ RATE_LIMIT = "CHARGEN_RATE_LIMIT"
 # нет — не считается
 STATS = "CHARGEN_STATS"
 # переменная окружения сервера: редакции правил, которые сервер собирает, — коды `chargen.refs.EDITIONS` через запятую
-# («2014,2024»: сайт, `deploy/synology/charbuilder.sh`); нет — только 2014 (`server.editions.enabled`)
+# («2014,2024»: сайт, `deploy/synology/charbuilder.sh`; локальная установка — редакции её справочников,
+# `start.start`); нет — только 2014 (`server.editions.enabled`: сервер движка)
 EDITIONS_ENV = "CHARGEN_EDITIONS"
 
 

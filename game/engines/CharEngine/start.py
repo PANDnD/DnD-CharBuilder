@@ -221,11 +221,16 @@ def stop(proc=None, say=print):
 def start(say=print, stoppable=False) -> bool:
     """
     Поднимает сервер отдельным процессом и ждёт, пока он ответит. `stoppable` — окна, которое его гасит, нет: страница
-    покажет кнопку «Выключить конструктор» (`server.paths.STOPPABLE`).
+    покажет кнопку «Выключить конструктор» (`server.paths.STOPPABLE`). Сервер собирает героев тех редакций ядра, чьи
+    справочники есть в установке (`server.paths.EDITIONS_ENV`; набора 2024 нет в выпуске игры — только в срезе
+    конструктора), если окружение не называет свои.
     """
-    from server.paths import STOPPABLE
+    from chargen.refs import EDITIONS, reference_dir
+    from server.paths import EDITIONS_ENV, STOPPABLE
     cmd = [sys.executable, "-m", "uvicorn", "server.app:app", "--host", "127.0.0.1", "--port", str(PORT)]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    if not env.get(EDITIONS_ENV, "").strip():
+        env[EDITIONS_ENV] = ",".join(e for e in EDITIONS if os.path.isdir(reference_dir(e)))
     env.pop(STOPPABLE, None)
     if stoppable:
         env[STOPPABLE] = "1"
