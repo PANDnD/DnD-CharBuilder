@@ -221,7 +221,7 @@ nginx DSM и отвечает на них своим входом по любо�
         cd /tmp && curl -LsSfO https://github.com/caddyserver/caddy/releases/download/v$V/caddy_${V}_linux_$ARCH.tar.gz
         curl -LsSf https://github.com/caddyserver/caddy/releases/download/v$V/caddy_${V}_checksums.txt |
             grep " caddy_${V}_linux_$ARCH.tar.gz$" | sha512sum -c - && tar -xzf caddy_${V}_linux_$ARCH.tar.gz -C $R/bin caddy
-        printf 'CHAR_DOMAIN=\nCHAR_DATA=/volume1/charbuilder-data\nCHAR_WORKERS=1\nCHAR_CONCURRENCY=16\n' >$R/env
+        printf 'CHAR_DOMAIN=\nCHAR_DATA=/volume1/charbuilder-data\nCHAR_WORKERS=1\nCHAR_CONCURRENCY=32\n' >$R/env
 
 3. **Задачи DSM** («Планировщик задач → Создать → Задача по событию → Пользовательский сценарий», пользователь
    `charbuilder`): `charbuilder` — событие «Загрузка», команда

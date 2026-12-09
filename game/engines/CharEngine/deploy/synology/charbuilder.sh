@@ -13,20 +13,21 @@
 # «Выполнить»: та же команда с `restart` (сервер и Caddy выходят, циклы запускают их снова) или `stop` (циклы, сторож
 # и процессы; затем задача «при загрузке» — «Выполнить»). Настройки — /volume1/charbuilder/env: `CHAR_DOMAIN` (имя
 # сайта; нет — Caddy не запускается), `CHAR_DATA` (сертификаты и журнал Caddy), `CHAR_WORKERS=1`,
-# `CHAR_CONCURRENCY=16` (один воркер — под 512 МБ памяти), `CHARGEN_EDITIONS` — редакции правил, которые собирает
+# `CHAR_CONCURRENCY=32` (один воркер — под 512 МБ памяти; мест больше, чем Caddy держит соединений к серверу, —
+# `max_conns_per_host` в `Caddyfile`),`CHARGEN_EDITIONS` — редакции правил, которые собирает
 # сервер (по умолчанию `2014,2024`: на странице переключатель «Правила»; `2014` — только 2014, переключателя нет),
-# `CHARGEN_RATE_LIMIT` — предел запросов с одного адреса «<разом>/<в минуту>» (по умолчанию `4/300`, `server.ratelimit`;
+# `CHARGEN_RATE_LIMIT` — предел запросов с одного адреса «<разом>/<в минуту>» (по умолчанию `6/300`, `server.ratelimit`;
 # пусто — без предела), `CHARGEN_STATS` — папка счёта активности (по умолчанию `$CHAR_DATA/stats`, `server.stats`;
 # пусто — не считать; итог — батник разработки `Site stats.bat`).
 ROOT=/volume1/charbuilder
 APP=$ROOT/app/game/engines/CharEngine
 LOG=/tmp/charbuilder.log
 CHAR_WORKERS=1
-CHAR_CONCURRENCY=16
+CHAR_CONCURRENCY=32
 CHAR_DOMAIN=
 CHAR_DATA=/volume1/charbuilder-data
 CHARGEN_EDITIONS=2014,2024
-CHARGEN_RATE_LIMIT=4/300
+CHARGEN_RATE_LIMIT=6/300
 [ -f "$ROOT/env" ] && . "$ROOT/env"
 CHARGEN_STATS=${CHARGEN_STATS-$CHAR_DATA/stats}
 export CHAR_DOMAIN CHAR_DATA CHARGEN_EDITIONS CHARGEN_RATE_LIMIT CHARGEN_STATS
