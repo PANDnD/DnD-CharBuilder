@@ -35,6 +35,7 @@ from chargen import fields, sheetthemes  # noqa: E402
 from chargen.kinds import class_feature, class_head, is_tome, subclass_feature  # noqa: E402
 from chargen.legacy import selectable as legacy_selectable  # noqa: E402
 from chargen.refs import speed_kinds  # noqa: E402
+from chargen.spellfacets import facets, spell_filters  # noqa: E402
 from chargen.recipe import classes_line, edition_of, hero_order, subclass_from, without_changed_rolls  # noqa: E402
 from chargen.multiclass import multiclass_text  # noqa: E402
 from chargen.ownedline import line_marks, marks_by_name, owned_name  # noqa: E402
@@ -444,7 +445,7 @@ def _spells(r):
     Уровень, школа, классы, текст — из записи; школа — подписью перечня `form.schools` (в записи — код); «На больших
     уровнях» — после текста, под подписью ключа (`shown.key_label`). Время, метки, концентрация и свойства — той же
     формы, что у карточки листа (`cast`, `tags`, `conc`, `props` с ключами), книжной частью без героя
-    (`spellprops.book_view`).
+    (`spellprops.book_view`); коды фильтров окна «Фильтры» — `facets` (`spellfacets.facets`).
     """
     out = {}
     schools = form_values("schools", r.records.get)
@@ -458,7 +459,7 @@ def _spells(r):
             text += "\n\n%s: %s" % (caption, rec["higher_levels"])
         out[x] = dict(book_view(r, rec), name=r.title(x), level=int(rec.get("spell_level") or 0),
                       school=schools.get(rec.get("school"), rec.get("school") or ""),
-                      classes=rec.get("classes") or [], text=text)
+                      classes=rec.get("classes") or [], text=text, facets=facets(rec))
     return out
 
 
@@ -524,11 +525,13 @@ def _catalog(r, books):
                      for x in all_skills(r)),
                     key=lambda s: key(s["title"]))
     alignments, alignment_axes = alignment_table(r)
+    spells = _spells(r)
     return {"races": races, "classes": classes, "alignments": alignments, "alignment_axes": alignment_axes,
             "legend": info.legend(r),
             # пол: `id` — код рецепта, `label` — слово строки «Пол» листа
             "genders": [{"id": code, "label": row} for code, (row, _head) in GENDERS.items()],
-            "skills": skills, "spells": _spells(r),
+            # фильтры выбора заклинаний (`spellfacets.spell_filters`): подписи значений, коды — `facets` заклинаний
+            "skills": skills, "spells": spells, "spell_filters": spell_filters(r, spells),
             # группа инструмента книги (`category` записи: ремесленника, музыкальный, игровой набор; нет — пусто) —
             # блок «Инструменты» шага «Навыки» раскладывает по ней
             "tool_groups": {x: rec.get("category") or "" for x, rec in r.records.items() if r.file[x] == "tools"},

@@ -20,6 +20,7 @@ import re
 
 from . import info, kinds
 from .build import assembled
+from .common import capital
 from .gearrow import is_weapon, table_cell
 from .itemref import base_options, default_name, held_spell_level, spell_options, stock_roll
 from .refs import COINS
@@ -307,12 +308,8 @@ def filters(refs, rows):
         if key != 'kind' and form:
             seen = [v for v in form if v in seen] + [v for v in seen if v not in form]
         name = label.get(key) or (lambda v, f=form: f.get(v, v))
-        out[key] = {'title': title, 'values': [{'id': v, 'label': _capital(name(v))} for v in seen]}
+        out[key] = {'title': title, 'values': [{'id': v, 'label': capital(name(v))} for v in seen]}
     return out
-
-
-def _capital(text):
-    return text[:1].upper() + text[1:]
 
 
 def fits(builder, rid, variants=()):
