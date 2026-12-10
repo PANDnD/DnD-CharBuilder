@@ -107,7 +107,8 @@
     "Язык Грунгов": {"category": "Языки чудовищ", "english": "Grung", "source": "VGM", "tags": ["языки", "Языки чудовищ"]},
     "Язык Вегепигмеев": {"category": "Языки чудовищ", "english": "Vegepygmy", "source": "VGM", "tags": ["языки", "Языки чудовищ"]},
     "Язык Тлинкалли": {"category": "Языки чудовищ", "english": "Tlincalli", "source": "VGM", "tags": ["языки", "Языки чудовищ"]},
-    "Крутик": {"category": "Языки чудовищ", "english": "Kruthik", "source": "MToF", "tags": ["языки", "Языки чудовищ"]}
+    "Крутик": {"category": "Языки чудовищ", "english": "Kruthik", "source": "MToF", "tags": ["языки", "Языки чудовищ"]},
+    "Язык Ааракокр": {"category": "Языки чудовищ", "english": "Aarakocra", "source": "POTA", "tags": ["языки", "Языки чудовищ"]}
    }
   }
  }

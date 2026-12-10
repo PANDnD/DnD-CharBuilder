@@ -11,7 +11,7 @@ TITLES = {'PHB': "Player's Handbook", 'DMG': "Dungeon Master's Guide", 'MM': 'Mo
           'MToF': "Mordenkainen's Tome of Foes", 'TCE': "Tasha's Cauldron of Everything",
           'FTD': "Fizban's Treasury of Dragons", 'EGW': "Explorer's Guide to Wildemount",
           'BGDA': "Baldur's Gate: Descent into Avernus", 'IDRF': 'Icewind Dale: Rime of the Frostmaiden',
-          'JRC': 'Journeys through the Radiant Citadel', 'RMR': 'Dungeons & Dragons vs. Rick and Morty',
+          'JRC': 'Journeys through the Radiant Citadel', 'POTA': 'Princes of the Apocalypse', 'RMR': 'Dungeons & Dragons vs. Rick and Morty',
           'SDQ': 'Dragonlance: Shadow of the Dragon Queen', 'TOA': 'Tomb of Annihilation',
           'WDH': 'Waterdeep: Dragon Heist', 'WDMM': 'Waterdeep: Dungeon of the Mad Mage',
           # книги редакции 2024 (`refs.EDITIONS`): свои коды, у 2014 коды прежние
