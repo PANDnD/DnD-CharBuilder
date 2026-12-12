@@ -121,7 +121,10 @@
       "снаряжение",
       "пояснение"
      ],
-     "english": "Artisan’s Tools"
+     "english": "Artisan’s Tools",
+     "build": {
+      "slot": "held"
+     }
     },
     "Инструменты алхимика": {
      "price": "50 зм",
@@ -655,7 +658,10 @@
       "цена",
       "инструменты"
      ],
-     "english": "Thieves’ Tools"
+     "english": "Thieves’ Tools",
+     "build": {
+      "slot": "held"
+     }
     },
     "Инструменты навигатора": {
      "price": "25 зм",
@@ -722,7 +728,11 @@
       "цена",
       "инструменты"
      ],
-     "english": "Musical Instrument"
+     "english": "Musical Instrument",
+     "build": {
+      "slot": "held",
+      "focus": {"classes": ["Бард"]}
+     }
     },
     "Барабан": {
      "price": "6 зм",

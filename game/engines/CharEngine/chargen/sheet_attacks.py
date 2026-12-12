@@ -325,6 +325,11 @@ class Attacks:
             # хоть одна её копия: по `held` бой отказывает атаке оружием не в руках, стол помечает строку
             line['item'] = wpn.v['first']
             line['held'] = bool(wpn.v['worn'])
+            # универсальное оружие в руках — каким хватом бьёт (слово игрока 11.12): в руках только оно — двумя
+            # (`hands: 2`), во второй руке что-то есть (оружие, щит, фокусировка, факел, инструмент — `_busy_hands`) — одной; бой
+            # берёт по нему кости и переброс режима «Двумя руками», `--one-hand` — одной
+            if wpn.v['worn'] and wpn.w.get('versatile'):
+                line['hands'] = 2 if self._busy_hands() == 1 else 1
         # заряды вещи (посох) — ссылкой на её ресурс (`resourceIds`, то же поле, что у умения листа): стол рисует остаток
         # строкой под оружием таблицы атак, `dm sheet` — «заряды», бой списывает с этой строки бросок за заряд
         charges = self._item_resource(wpn.v) if magic_item_of(wpn.v) else None
@@ -337,6 +342,11 @@ class Attacks:
         if wpn.from_feature.get('feature'):
             # оружие умения (договора) — машинной пометкой: его ищут умения шага 8.3 (+1, «Жаждущий клинок»)
             line['feature'] = wpn.from_feature['feature']
+        focus = list(dict.fromkeys(c for _rid, wb in wpn.bonuses for c in (wb.get('focus') or {}).get('classes') or ()))
+        if focus:
+            # оружие — заклинательная фокусировка этих классов (`weapon_bonus.focus`: оружие договора) — машинной
+            # пометкой: строка «Материал» листа по ней и отметке `held` знает фокусировку в руке (`castparts.parts`)
+            line['focus'] = focus
         if wpn.unarmed:
             # безоружный удар и природное оружие — машинной пометкой: бой по ней знает, что это не оружие-предмет
             # (`attackwith._item_weapon`: «Меч мести» — помеха другим оружием)
@@ -500,7 +510,7 @@ class Attacks:
         props атаки второй рукой (бонусным действием, PHB «Сражение двумя оружиями») — только у
         оружия в руках и у вещи снаряжения (`_attack_items`), годной во вторую руку (`_offhand_ok`):
         в руках два таких оружия — у строк вещей, что в руках; в руках одно такое, вторая рука свободна
-        (щит не надет) — у таких вещей, у которых есть копия вне рук (её можно взять в ход: «Кинжал ×3»,
+        (`_busy_hands`: ни щита, ни фокусировки, факела, инструмента) — у таких вещей, у которых есть копия вне рук (её можно взять в ход: «Кинжал ×3»,
         один в руке, — и у него), не у вещи, чья единственная копия в руке.
         «Второй рукой (бонусное действие)» — атака и урон режима `OFFHAND` (`_weapon_mode_bonuses`:
         модификатор к урону — по правилу), у рукопашного метательного — ещё «Метнуть второй рукой», у дальнобойного
@@ -512,8 +522,8 @@ class Attacks:
         if len(hands_needed) == 2 and len(weapon) == 2:
             show = bool(wpn.v.get('worn')) and all(self._offhand_ok(x) for x in weapon)
         else:
-            show = (len(hands_needed) == 1 and len(weapon) == 1 and not self.worn_state['shield']
-                        and wpn.v['spare'] > 0 and self._offhand_ok(weapon[0]))
+            show = (self._busy_hands() == 1 and len(weapon) == 1 and wpn.v['spare'] > 0
+                    and self._offhand_ok(weapon[0]))
         if not show:
             return []
         props = []

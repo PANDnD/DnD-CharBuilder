@@ -10,7 +10,7 @@ from .common import signed
 from .ifform import unchecked
 from .refs import SIZES, RefError
 from .sheet_html import name_html, to_html
-from .slots import held_hands, record_text, worn_marked
+from .slots import TOOLS_FILE, held_hands, record_text, sheet_item, worn_marked
 
 
 # Правило КД без доспехов (PHB, гл. 1; пометка записи `code`): `build.ac` — основа и характеристики (10 + ЛОВ), обе
@@ -297,11 +297,15 @@ class Gear:
     def _busy_hands(self):
         """
         Сколько рук занято (зовётся после `_ac`): сумма `slots.held_hands` по вещам листа — оружие в руках по своим
-        рукам (двуручное — две), щит — одна; щит, который сборка выбрала листу без отметок, — тоже одна. Читатели:
-        оружие умения в свободной руке («Психический клинок», `build.attack_row.free_hand`) — строка и её бонусный режим.
+        рукам (двуручное — две), щит — одна, фокусировка, факел — одна; инструменты (лютня, воровские — фокусировка
+        барда и изобретателя) в вещах боя не идут (`GEAR_FILES`), их строки листа — тоже здесь, как у окна «Экипировка»;
+        щит, который сборка выбрала листу без отметок, — тоже одна. Читатели: оружие умения в свободной руке
+        («Психический клинок», `build.attack_row.free_hand`) — строка и её бонусный режим; хват универсального оружия
+        (`hands` строки, `sheet_attacks`).
         """
         rows = [v.get('sheet_row') or {'name': v['id'], 'ref': {'id': v['id'], 'of': v.get('of')}, 'worn': v.get('worn')}
                 for v in self.combat_items]
+        rows += [x for x in self.on_hand or [] if self.refs.file.get(sheet_item(x)[0]) == TOOLS_FILE]
         return max(sum(n for _name, n in held_hands(self.refs, rows)), int(bool(self.worn_state['shield'])))
 
     def _carry(self, val):

@@ -5,9 +5,11 @@
 """
 from .common import signed, at_level
 from .abilities import ability_captions
+from .castparts import material_replaced, material_words, parts
 from .refs import RefError
 from .sheet_html import name_html, to_html
 from .sheet_spells import CLASS_ROW, CLASS_ROW_ID, SPELL_DC, spell_mod
+from .spellprops import MATERIAL_LETTER
 
 
 def best_ability(abilities, mods):
@@ -83,12 +85,14 @@ class SpellNumbers:
         """Класс заклинаний из источника `origin` (поле `class` записи умения) или None — у особенности расы."""
         return (self.refs.records.get(origin) or {}).get('class')
 
-    def _spellcasting_rows(self, modifier, pb):
+    def _spellcasting_rows(self, modifier, pb, equipment, weapons):
         """
         Строки «Заклинательство»: у заклинателя — характеристика, СЛ, атака, фокусировка, у волшебника — сколько в
         книге; у особенности с заклинаниями (`build.spells`) не от характеристики класса — своя строка: «Дьявольское
-        наследие (тифлинг) — ХАР +3, СЛ 13, атака +5» (`_not_from_class`). Порядок — по видам (слово игрока 20.11): сперва
-        все строки чисел (классов по порядку взятия, особенностей, вещей), потом все фокусировки, потом книга.
+        наследие (тифлинг) — ХАР +3, СЛ 13, атака +5» (`_not_from_class`); чем сейчас заменить материал — строки
+        «Материал» по вещам листа `equipment` и строкам оружия `weapons` (`_material_rows`). Порядок — по видам (слово
+        игрока 20.11): сперва все строки чисел (классов по порядку взятия, особенностей, вещей), потом все фокусировки,
+        потом «Материал», потом книга.
         Числа для боя — полями той строки, что называет характеристику источника (`_number_fields`);
         `of` строки — источники, чьи числа в ней: у строки «Характеристика» класса — все без своей строки
         (`_not_from_class`), у строки особенности — её записи (особенностей с одинаковыми числами строка одна, подписи
@@ -126,7 +130,8 @@ class SpellNumbers:
                 continue
             before[same] = line
             lines.append(line)
-        lines += self._item_number_rows(modifier, pb, captions) + focus_rows + prepare_rows
+        lines += (self._item_number_rows(modifier, pb, captions) + focus_rows
+                  + self._material_rows(classes, equipment, weapons) + prepare_rows)
         self._mark_same([line for line in lines if 'classTitle' in line], 'v', 'hint')
         sources = [s for s in self._spell_sources() if not self._own_number_row(s)]
         for line in lines:
@@ -158,8 +163,7 @@ class SpellNumbers:
             out = [{'k': self.refs.title(class_), 'v': '%s %s, СЛ %d, атака %s' % (captions[a], signed(modifier[a]), dc, signed(attack)),
                     **self._number_fields(a, modifier, pb, class_), 'class': class_,
                     **self._spell_row_window(dc, attack, class_)}]
-        whose = {'classTitle': self.refs.title(class_)} if several else {}
-        hint = ' (%s)' % self.refs.title(class_) if several else ''
+        whose, hint = self._whose(class_, several), self._hint(class_, several)
         out[0].update(whose)
         # Фокусировки у следопыта нет — нет и строки. Кто готовит — «Подготовлено X / Y» стол считает сам
         # (`spells.prepare`); у волшебника — сколько в книге.
@@ -172,6 +176,45 @@ class SpellNumbers:
             prepare_row.append(dict({'k': 'Смена подготовленных' + hint,
                                      'v': '%d после Долгого отдыха' % sc['prepare_change']}, **whose))
         return out, focus_row, prepare_row
+
+    def _whose(self, class_, several):
+        """Подпись класса строки заклинательства (`classTitle`) — у нескольких заклинателей, у одного — нет."""
+        return {'classTitle': self.refs.title(class_)} if several else {}
+
+    def _hint(self, class_, several):
+        """Хвост названия строки — класс в скобках («Фокусировка (Жрец)») у нескольких заклинателей, у одного — ''."""
+        return ' (%s)' % self.refs.title(class_) if several else ''
+
+    def _material_rows(self, classes, equipment, weapons):
+        """
+        Строки «Материал»: чем сейчас заменить материальный компонент без стоимости (`castparts`: фокусировка класса на
+        своём месте, мешочек при свободной руке) по вещам листа `equipment` и строкам оружия `weapons`. У каждого класса-заклинателя `classes` (`_caster_classes`) — «Материал», у нескольких —
+        «Материал (Жрец)»; класс без фокусировки в заклинательстве (`focus`: следопыт, мистический рыцарь 2014) — только
+        мешочек; правила фокусировки класса — его заклинательство `sc` (изобретатель — только в руках). У заклинаний
+        прочих источников — раса, черта, умение класса без заклинательства — тоже только мешочек (фокусировку даёт
+        заклинательство класса; слово игрока 12.12): строка на класс источника («Материал (Монах)»; без
+        класса — с источниками: «Материал (Дьявольское наследие (тифлинг))»), только если у известного от него
+        (`known_ones`; всегда подготовленные и способы — только у заклинателей и известных) есть материал, который
+        заменяется (`castparts.material_replaced`) и способ не снимает (`no_components`: «М»); вещи (их способы без
+        компонентов) строки не дают.
+        """
+        several = len(classes) > 1
+        out = [dict(self._whose(cls, several), k='Материал' + self._hint(cls, several),
+                    v=material_words(parts(self.refs, equipment, weapons, cls if sc.get('focus') else None, sc)))
+               for cls, _rid, sc in classes]
+        casters, others = {cls for cls, _rid, _sc in classes}, {}
+        for x, given in self.known_ones.items():
+            for origin in [v['from'] for v in given]:
+                cls = self.record_class(origin)
+                if cls in casters or origin in self.item_spells or not material_replaced(self.refs, self.refs.records[x]) \
+                        or MATERIAL_LETTER in (self._source_way(x, origin).get('no_components') or ()):
+                    continue
+                others.setdefault(cls, []).append(origin)
+        for cls, origins in others.items():
+            whose = self.refs.title(cls) if cls else ', '.join(dict.fromkeys(self._spell_whose(r) for r in origins))
+            out.append({'k': 'Материал (%s)' % whose,
+                        'v': material_words(parts(self.refs, equipment, weapons, None))})
+        return out
 
     def _caster_classes(self):
         """[(класс, запись, `spellcasting`)] заклинательств классов героя по порядку взятия (`spellcasting`)."""

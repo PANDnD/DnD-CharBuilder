@@ -6,6 +6,7 @@
 import copy
 
 from . import sheetthemes
+from .attach import settle
 from .auraform import carrier_mech
 from .common import MINUS, signed, key, at_level, attacks_word, check_bonuses, timed
 from .dice import die_faces
@@ -37,13 +38,20 @@ DEFENSES = (('immune', 'Иммунитет к урону'), ('resist', 'Сопр
 
 
 # Пометки `mech.rolls` строк листа: преимущество, помеха и нижние границы проверки (`FLOOR_EFFECTS`: число — `min`;
-# хозяин — этот модуль, сверка формы `dmlib.formcheck.rolls_effect_faults` и `dm check` берут отсюда). Порядок
+# хозяин — этот модуль, сверка формы `dmlib.rollscheck.rolls_effect_faults` и `dm check` берут отсюда). Порядок
 # `FLOOR_EFFECTS` — порядок применения в `dm check resolve`: сначала кость, потом итог.
 FLOOR_EFFECTS = ('d20_min', 'total_min')
 # Компетентность по условию (`mech.rolls` `effect`: «Знание камня») — бонус мастерства удвоен; хозяин — этот модуль,
-# сверка формы (`dmlib.formcheck._expertise_faults`), `dm check` и `dm sheet` берут отсюда. Пометка только у навыка, с
+# сверка формы (`dmlib.rollscheck._expertise_faults`), `dm check` и `dm sheet` берут отсюда. Пометка только у навыка, с
 # прибавкой `add` к итогу (`Sheet._expertise_bonus`).
 EXPERTISE = 'expertise'
+# Кости только крита (`mech.rolls` `effect`: «Свирепые атаки», «Сильный критический удар», «Пронзатель») — пометка
+# строки оружия с числом костей `count` (`SheetRolls._row_mark`); хозяин — этот модуль, сверка формы
+# (`dmlib.rollscheck._crit_extra_faults`; таблицы эффектов `EFFECT_ROLLS` — литералом, как у `EXPERTISE`: импорт chargen
+# при импорте модуля движка нельзя) и `dm sheet` берут отсюда.
+CRIT_EXTRA = 'crit_extra'
+# «кость» при числе — у подписи умения (`SheetRolls.crit_labels`) и `dm sheet` (`dmlib.sheetview.crit_extra_words`)
+DICE_FORMS = ('кость', 'кости', 'костей')
 # Признаки условия, которые решает строка оружия: атака монашеским оружием — пометка только у таких строк; атака этой
 # характеристикой — у строк, где характеристика атаки из названных; атака своей строкой записи-владельца (`own_row`:
 # да — только её строки, нет — все, кроме них; строка — по своему `from`) (`sheet_weapon_marks._own_row_marks`).
@@ -119,7 +127,7 @@ class Sheet:
         s['coverIgnore'] = self._cover_ignore_rows()
         self._sheet_items(s, val)
         bl['spells'] = self._sheet_spells(bl['spells'], modifier, pb, self.sheet_axis_level(), slots, blades,
-                                             weapon_spells, rolls)
+                                             weapon_spells, rolls, s['equipment'])
         self._sheet_spent(s, bl['spells'], superseded)
         self._regain_rows(s)
         self._sheet_header(bl['meta'])
@@ -249,7 +257,7 @@ class Sheet:
         (бонус мастерства, половина без владения — «Мастер на все руки»); удвоение уже в числе (●●) — пометки нет.
         Удвоение одно (PHB, гл. 1): несколько таких пометок на навыке (дварф-следопыт у Истории: «Знание камня» и
         «Исследователь природы») — одной, на месте первой, условия через « или »; условие у таких пометок всегда
-        (`dmlib.formcheck._expertise_faults`), слитая — тоже условная.
+        (`dmlib.rollscheck._expertise_faults`), слитая — тоже условная.
         """
         out, one = [], None
         for mark_entry in marks_list:
@@ -458,6 +466,8 @@ class Sheet:
                                    **({'infusion': True} if v.get('copy') else {}),
                                    **({'ref': {'id': v['id']}} if v['id'] else {}),
                                    **self.refs.tables_field(v['id'])), v['name'], v['count']) for v in self.gear_items]
+            # эмблема набора — на щите набора (`attach.settle`): строкой листа она не остаётся
+            s['equipment'] = settle(self.refs, s['equipment'])[0]
         s['attunement'] = self._attunement()
         s['coins'] = sheet_coins(self._held_coins(), self.refs.field(self.refs.by_code(COINS), 'coins'))
         # подпись блока «Снаряжение и ресурсы»: грузоподъёмность, расчёт — в окне
@@ -483,9 +493,10 @@ class Sheet:
         окно «Монеты» конструктора называет их и возвращает к ним."""
         return sheet_coins(self.coins, self.refs.field(self.refs.by_code(COINS), 'coins'))
 
-    def _sheet_spells(self, blank, modifier, pb, level, slots, blades, weapon_spells, rolls):
+    def _sheet_spells(self, blank, modifier, pb, level, slots, blades, weapon_spells, rolls, equipment):
         """
-        Вкладка заклинаний (`spells`): заклинательство, строки оружия, заклинания по уровням,
+        Вкладка заклинаний (`spells`): заклинательство (строка «Материал» — по вещам листа `equipment` и строкам оружия:
+        `castparts`), строки оружия, заклинания по уровням,
         владение снаряжением, легенда бланка (`blank` — блок `spells` бланка), сколько можно
         подготовить; без заклинаний — только оружие и владения. Пометки атаки (`rolls`) — у
         каждой строки оружия (пометки проверок с владением — у инструментов списка `tools`, `tool_rows`). `level` — уровень героя
@@ -501,8 +512,9 @@ class Sheet:
             # Только заклинания расы (воин-тифлинг) или выученные выбором умения (заговор
             # «Мистического лучника») — та же вкладка, без ячеек; у выученного выбором без
             # заклинательства класса и особенностей нет и строк «Заклинательства».
-            rows = self._spellcasting_rows(modifier, pb)
-            tab = {'casting': rows, 'weapons': self._weapons(modifier, pb, blades, weapon_spells, rolls['row']),
+            weapons = self._weapons(modifier, pb, blades, weapon_spells, rolls['row'])
+            rows = self._spellcasting_rows(modifier, pb, equipment, weapons)
+            tab = {'casting': rows, 'weapons': weapons,
                        'levels': self._by_levels(slots, modifier, level, rows), 'extra': [proficiency_block],
                        'legend': blank.get('legend', '')}
             # Кто готовит — по классу (PHB, гл. 6: у каждого готовящего класса свой счёт): сколько можно

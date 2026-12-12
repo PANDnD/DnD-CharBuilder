@@ -3,10 +3,11 @@
 Лист героя: пометки на броски (`mech.rolls`: по месту листа и по строке оружия), бонусы ко всем проверкам и
 спасброскам (`build.check_bonus`, `build.save_bonus`) и ауры носителя. Примесь `Builder`, данные у неё общие.
 """
-from .common import at_level
+from .common import at_level, word
+from .damage import KINDS
 from .ifform import unchecked
-from .sheet import (ATTACK_ABILITY_CHECKED, EXPERTISE, FLOOR_EFFECTS, MONK_WEAPON_CHECKED, OWN_ROW_CHECKED,
-                    PROFICIENT_CHECKED)
+from .sheet import (ATTACK_ABILITY_CHECKED, CRIT_EXTRA, DICE_FORMS, EXPERTISE, FLOOR_EFFECTS, MONK_WEAPON_CHECKED,
+                    OWN_ROW_CHECKED, PROFICIENT_CHECKED)
 
 
 MARK_EFFECTS = ('advantage', 'disadvantage') + FLOOR_EFFECTS
@@ -14,11 +15,12 @@ MARK_EFFECTS = ('advantage', 'disadvantage') + FLOOR_EFFECTS
 # свет); у атак её нет («Дикие чувства» решает бой); компетентность по условию.
 CHECK_MARK_EFFECTS = MARK_EFFECTS + ('no_disadvantage', EXPERTISE)
 # Пометки, что ставятся по строке оружия (`sheet_weapon_marks._own_row_marks`), — {бросок: эффекты}: свой урон — по
-# режиму (переброс малых костей «Сражение большим оружием», число — `up_to`), своя атака — по оружию (переброс промаха
-# «Безошибочная точность», только монашеским оружием — `MONK_WEAPON_CHECKED`). По строке ставится и ▲▼ атаки с
-# условием «атакой этой характеристикой» (`ATTACK_ABILITY_CHECKED`: доспех без владения — Силой или Ловкостью) и
-# «своей строкой» записи (`OWN_ROW_CHECKED`: «Меч мести» — помеха другим оружием).
-ROW_MARK_EFFECTS = {'damage': ('reroll_below',), 'attack': ('reroll',)}
+# режиму (переброс малых костей «Сражение большим оружием», число — `up_to`; кости только крита «Свирепые атаки», число
+# — `count` на уровне героя), своя атака — по оружию (переброс промаха «Безошибочная точность», только монашеским
+# оружием — `MONK_WEAPON_CHECKED`). По строке ставится и ▲▼ атаки с условием «атакой этой характеристикой»
+# (`ATTACK_ABILITY_CHECKED`: доспех без владения — Силой или Ловкостью) и «своей строкой» записи (`OWN_ROW_CHECKED`:
+# «Меч мести» — помеха другим оружием).
+ROW_MARK_EFFECTS = {'damage': ('reroll_below', CRIT_EXTRA), 'attack': ('reroll',)}
 ROW_CHECKED = dict(MONK_WEAPON_CHECKED, **ATTACK_ABILITY_CHECKED, **OWN_ROW_CHECKED)
 # Ключи правила, которые пометка строки несёт бою: граница кости, режим, когда, сколько раз.
 ROW_MARK_KEYS = ('up_to', 'mode', 'when', 'times')
@@ -103,12 +105,15 @@ class SheetRolls:
         атака с `if.attack_ability`: «Доспех без владения») — {'roll', 'effect', 'name', 'text'} и ключи правила для боя
         (`ROW_MARK_KEYS`). Признаки строки (`ROW_CHECKED`) решает строка — `monk_weapon: True`, `attack_ability`: [коды],
         `own_row` с id записи-владельца `rid` (`of`), `sheet_weapon_marks._own_row_marks`; прочее условие — бою
-        (`if`: «в свой ход») и в тексте с `conditional`, как у прочих пометок.
+        (`if`: «в свой ход») и в тексте с `conditional`, как у прочих пометок. У костей только крита (`CRIT_EXTRA`) —
+        `count`: число костей на уровне класса записи (`levels`, иначе `count` правила, иначе одна).
         """
         condition = unchecked(r.get('if'), ROW_CHECKED)
         mark = dict({k: r[k] for k in ROW_MARK_KEYS if r.get(k) is not None},
                        roll=r['roll'], effect=r['effect'], name=name,
                        text='%s (%s)' % (self.refs.if_words(condition), name) if condition else name)
+        if r['effect'] == CRIT_EXTRA:
+            mark['count'] = self.crit_count(r, rid)
         if (r.get('if') or {}).get('monk_weapon'):
             mark['monk_weapon'] = True
         if (r.get('if') or {}).get('attack_ability'):
@@ -119,6 +124,37 @@ class SheetRolls:
             mark['if'] = condition
             mark['conditional'] = True
         return mark
+
+    def crit_count(self, r, rid):
+        """
+        Число костей только крита правила `r` (`CRIT_EXTRA`) записи `rid` на уровне класса записи (`sheet_axis_level`):
+        `levels`, иначе `count` правила, иначе одна. Одно число у пометки строки оружия (`_row_mark`) и подписи умения
+        (`crit_labels`).
+        """
+        return at_level(r.get('levels'), self.sheet_axis_level(rid)).get('count') or r.get('count') or 1
+
+    def crit_labels(self, rid):
+        """
+        Подписи костей только крита записи `rid` (`mech.rolls`, `CRIT_EXTRA`) у названия умения (`sheet_dice._with_die`):
+        «+2 кости на крите» («Сильный критический удар»); условие сверх атаки оружием-предметом —
+        через тире: вид урона — «+1 кость на крите — колющий урон» («Пронзатель»), прочее — словами формы `if`.
+        """
+        out = []
+        for r in ((self.refs.records.get(rid) or {}).get('mech') or {}).get('rolls') or []:
+            if r.get('effect') != CRIT_EXTRA or r.get('whose') != 'self':
+                continue
+            n = self.crit_count(r, rid)
+            cond = dict(r.get('if') or {})
+            cond['from'] = [x for x in cond.get('from') or [] if x != 'item_weapon_attack']
+            cond = {k: v for k, v in cond.items() if v}
+            # только вид урона — его подписью: «колющий урон»; прочее условие — словами формы `if`
+            kinds = (self.refs.records.get(KINDS) or {}).get('values') or {}
+            only_kinds = list(cond) == ['from'] and all(x in kinds for x in cond['from'])
+            said = ('%s урон' % ', '.join(kinds[x] for x in cond['from']) if only_kinds
+                    else self.refs.if_words(cond) if cond else '')
+            # режим («рукопашной атакой») — не здесь: его говорит текст умения и пометка строки оружия
+            out.append('+%d %s на крите%s' % (n, word(n, DICE_FORMS), ' — %s' % said if said else ''))
+        return out
 
     @staticmethod
     def _roll_floor(r, val):

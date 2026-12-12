@@ -85,9 +85,25 @@
      "only_if": {
       "material": true
      }
+    },
+    "costly": {
+     "label": "материал со стоимостью",
+     "kind": "bool",
+     "when": "later",
+     "only_if": {
+      "material": true
+     }
+    },
+    "consumed": {
+     "label": "материал исчезает",
+     "kind": "bool",
+     "when": "later",
+     "only_if": {
+      "material": true
+     }
     }
    },
-   "note": "raw — для чтения, флаги — для отбора, material_text — текст материального компонента (скобки raw)"
+   "note": "raw — для чтения, флаги — для отбора, material_text — текст материального компонента (скобки raw); costly и consumed — только `true`, по тексту материала (стоимость в монетах; «расходуется», «исчезает», «сжигается»): такой материал мешочек с компонентами и фокусировка не заменяют (2014 — только со стоимостью, 2024 — и исчезающий)"
   },
   "classes": {
    "label": "классы",
@@ -207,7 +223,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "для цели заклинания один гиацинт не дешевле 1 000 ЗМ и один серебряный слиток не дешевле 100 ЗМ, всё исчезает при сотворении"
+      "material_text": "для цели заклинания один гиацинт не дешевле 1 000 ЗМ и один серебряный слиток не дешевле 100 ЗМ, всё исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник",
@@ -303,7 +321,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "маленький реликварий не дешевле 1 000 ЗМ"
+      "material_text": "маленький реликварий не дешевле 1 000 ЗМ",
+      "costly": true
      },
      "classes": [
       "Жрец"
@@ -488,7 +507,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "символ религии стоимостью не меньше 5 ЗМ"
+      "material_text": "символ религии стоимостью не меньше 5 ЗМ",
+      "costly": true
      },
      "classes": [
       "Жрец",
@@ -761,7 +781,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "позолоченная ложка для варева не дешевле 500 ЗМ"
+      "material_text": "позолоченная ложка для варева не дешевле 500 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -821,7 +842,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "Колчан для стрел не дешевле 1 ЗМ"
+      "material_text": "Колчан для стрел не дешевле 1 ЗМ",
+      "costly": true
      },
      "classes": [
       "Следопыт"
@@ -886,7 +908,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "миниатюрная дверца не дешевле 15 ЗМ"
+      "material_text": "миниатюрная дверца не дешевле 15 ЗМ",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -979,7 +1002,8 @@
       "verbal": false,
       "somatic": true,
       "material": true,
-      "material_text": "оружие, в обращении с которым вы умелы, стоимостью не дешевле 1 ММ"
+      "material_text": "оружие, в обращении с которым вы умелы, стоимостью не дешевле 1 ММ",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -1014,7 +1038,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "рубиновая пыль не дешевле 50 ЗМ, исчезает при сотворении"
+      "material_text": "рубиновая пыль не дешевле 50 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник",
@@ -1114,7 +1140,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "бриллиант не дешевле 500 ЗМ, исчезает при сотворении"
+      "material_text": "бриллиант не дешевле 500 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -1146,7 +1174,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмаз не дешевле 300 ЗМ, исчезает при сотворении"
+      "material_text": "алмаз не дешевле 300 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Друид",
@@ -1369,7 +1399,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "золотая пыль не дешевле 25 ЗМ, исчезает при сотворении"
+      "material_text": "золотая пыль не дешевле 25 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник"
@@ -1428,7 +1460,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "нефритовый порошок не дешевле 10 ЗМ, исчезает при сотворении"
+      "material_text": "нефритовый порошок не дешевле 10 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -1459,7 +1493,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмаз стоимостью не дешевле 1 000 ЗМ, исчезает при сотворении"
+      "material_text": "алмаз стоимостью не дешевле 1 000 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -1489,7 +1525,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмаз не дешевле 5 000 ЗМ"
+      "material_text": "алмаз не дешевле 5 000 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -1648,7 +1685,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмазная пыль не дешевле 100 ЗМ, исчезает при сотворении"
+      "material_text": "алмазная пыль не дешевле 100 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -1721,7 +1760,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "специальные помеченные палочки, кости, карты или иные предметы для гадания стоимостью не меньше 25 ЗМ"
+      "material_text": "специальные помеченные палочки, кости, карты или иные предметы для гадания стоимостью не меньше 25 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -2879,7 +2919,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "изображающая вас статуэтка, украшенная самоцветами не дешевле 1 500 ЗМ"
+      "material_text": "изображающая вас статуэтка, украшенная самоцветами не дешевле 1 500 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник"
@@ -2907,7 +2948,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "изображающая цель статуэтка не дешевле 5 000 ЗМ"
+      "material_text": "изображающая цель статуэтка не дешевле 5 000 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -3037,7 +3079,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "рубиновая пыль не дешевле 1 000 ЗМ"
+      "material_text": "рубиновая пыль не дешевле 1 000 ЗМ",
+      "costly": true
      },
      "classes": [
       "Жрец"
@@ -3098,7 +3141,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "склянка Святой воды не дешевле 25 ЗМ, исчезает при сотворении"
+      "material_text": "склянка Святой воды не дешевле 25 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник",
@@ -3233,7 +3278,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "пара платиновых колец не дешевле 50 ЗМ каждое; вы и ваша цель должны носить их до конца длительности"
+      "material_text": "пара платиновых колец не дешевле 50 ЗМ каждое; вы и ваша цель должны носить их до конца длительности",
+      "costly": true
      },
      "classes": [
       "Жрец",
@@ -3425,7 +3471,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "благовония не дешевле 250 ЗМ, исчезают при сотворении, и четыре палочки из слоновой кости не дешевле 50 ЗМ каждая"
+      "material_text": "благовония не дешевле 250 ЗМ, исчезают при сотворении, и четыре палочки из слоновой кости не дешевле 50 ЗМ каждая",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -3617,7 +3665,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "самоцветная пыль не дешевле 5 000 ЗМ, исчезает при сотворении"
+      "material_text": "самоцветная пыль не дешевле 5 000 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник"
@@ -3679,7 +3729,9 @@
       "verbal": false,
       "somatic": true,
       "material": true,
-      "material_text": "чернила не дешевле 10 ЗМ, исчезают при сотворении"
+      "material_text": "чернила не дешевле 10 ЗМ, исчезают при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -3742,7 +3794,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "толчёные грибы не дешевле 25 ЗМ, исчезают при сотворении"
+      "material_text": "толчёные грибы не дешевле 25 ЗМ, исчезают при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -3778,7 +3832,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмазы не дешевле 25 000 ЗМ, исчезают при сотворении"
+      "material_text": "алмазы не дешевле 25 000 ЗМ, исчезают при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Друид",
@@ -3946,7 +4002,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмазная пыль не дешевле 100 ЗМ, исчезает при сотворении"
+      "material_text": "алмазная пыль не дешевле 100 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник",
@@ -4081,7 +4139,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмаз не дешевле 1 000 ЗМ, исчезает при сотворении, и герметичный сосуд не дешевле 2 000 ЗМ, достаточно большой, чтобы вместить клонируемое существо"
+      "material_text": "алмаз не дешевле 1 000 ЗМ, исчезает при сотворении, и герметичный сосуд не дешевле 2 000 ЗМ, достаточно большой, чтобы вместить клонируемое существо",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник"
@@ -4109,7 +4169,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "самоцвет, кристалл или реликварий не дешевле 500 ЗМ"
+      "material_text": "самоцвет, кристалл или реликварий не дешевле 500 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник"
@@ -4273,7 +4334,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "истолчённая в порошок чёрная жемчужина не дешевле 500 ЗМ"
+      "material_text": "истолчённая в порошок чёрная жемчужина не дешевле 500 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -4309,7 +4371,9 @@
       "verbal": true,
       "somatic": false,
       "material": true,
-      "material_text": "редкие чернила не дешевле 50 ЗМ, исчезают при сотворении"
+      "material_text": "редкие чернила не дешевле 50 ЗМ, исчезают при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -4848,7 +4912,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "соль и порошок из серебра не дешевле 100 ЗМ, исчезают при сотворении"
+      "material_text": "соль и порошок из серебра не дешевле 100 ЗМ, исчезают при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник",
@@ -5112,7 +5178,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "сапфир не дешевле 1 000 ЗМ"
+      "material_text": "сапфир не дешевле 1 000 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник"
@@ -5235,7 +5302,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "нефритовая диадема не дешевле 1 500 ЗМ"
+      "material_text": "нефритовая диадема не дешевле 1 500 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -5328,7 +5396,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "миниатюрный меч не дешевле 250 ЗМ"
+      "material_text": "миниатюрный меч не дешевле 250 ЗМ",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -5616,7 +5685,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "щепотка алмазной пыли не дешевле 25 ЗМ, исчезает при сотворении"
+      "material_text": "щепотка алмазной пыли не дешевле 25 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -6478,7 +6549,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "жемчужина не дешевле 100 ЗМ"
+      "material_text": "жемчужина не дешевле 100 ЗМ",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -6572,7 +6644,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "благовония не дешевле 1 000 ЗМ, исчезают при сотворении"
+      "material_text": "благовония не дешевле 1 000 ЗМ, исчезают при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Жрец"
@@ -6695,7 +6769,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "серебряный стержень не дешевле 10 ЗМ"
+      "material_text": "серебряный стержень не дешевле 10 ЗМ",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -7025,7 +7100,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "кубок, украшенный самоцветами, не дешевле 1 000 ЗМ, исчезает при сотворении"
+      "material_text": "кубок, украшенный самоцветами, не дешевле 1 000 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -7089,7 +7166,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "раздвоенный металлический стержень не дешевле 250 ЗМ, настроенный на определённый план бытия"
+      "material_text": "раздвоенный металлический стержень не дешевле 250 ЗМ, настроенный на определённый план бытия",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -7125,7 +7203,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "драгоценность не дешевле 1 000 ЗМ, исчезает при сотворении"
+      "material_text": "драгоценность не дешевле 1 000 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -7495,7 +7575,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "набор инструментов прорицателя — карты или вырезанные руны — не дешевле 100 ЗМ"
+      "material_text": "набор инструментов прорицателя — карты или вырезанные руны — не дешевле 100 ЗМ",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -7920,7 +8001,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "2 Медные монеты, исчезают при сотворении"
+      "material_text": "2 Медные монеты, исчезают при сотворении",
+      "consumed": true
      },
      "classes": [
       "Волшебник",
@@ -8255,7 +8337,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "оружие Ближнего боя или Дистанционное не дешевле 1 СМ"
+      "material_text": "оружие Ближнего боя или Дистанционное не дешевле 1 СМ",
+      "costly": true
      },
      "classes": [
       "Следопыт"
@@ -8287,7 +8370,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "солёное щупальце и глазное яблоко в инкрустированном платиной пузырьке не дешевле 400 ЗМ"
+      "material_text": "солёное щупальце и глазное яблоко в инкрустированном платиной пузырьке не дешевле 400 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -8370,7 +8454,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "пузырёк с кровью не дешевле 600 ЗМ"
+      "material_text": "пузырёк с кровью не дешевле 600 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -8453,7 +8538,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "предмет с выгравированным на нём изображением дракона не дешевле 500 ЗМ"
+      "material_text": "предмет с выгравированным на нём изображением дракона не дешевле 500 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник"
@@ -8534,7 +8620,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "перо, клок меха и рыбий хвост внутри позолоченного жёлудя не дешевле 200 ЗМ"
+      "material_text": "перо, клок меха и рыбий хвост внутри позолоченного жёлудя не дешевле 200 ЗМ",
+      "costly": true
      },
      "classes": [
       "Друид",
@@ -8617,7 +8704,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "маленький реликварий не дешевле 500 ЗМ"
+      "material_text": "маленький реликварий не дешевле 500 ЗМ",
+      "costly": true
      },
      "classes": [
       "Жрец",
@@ -8700,7 +8788,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "шкатулка не дешевле 400 ЗМ"
+      "material_text": "шкатулка не дешевле 400 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник"
@@ -8781,7 +8870,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "позолоченный череп не дешевле 300 ЗМ"
+      "material_text": "позолоченный череп не дешевле 300 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -8864,7 +8954,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "позолоченный цветок не дешевле 300 ЗМ"
+      "material_text": "позолоченный цветок не дешевле 300 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -8951,7 +9042,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "воздух, камешек, пепел и вода в инкрустированном золотом пузырьке не дешевле 400 ЗМ"
+      "material_text": "воздух, камешек, пепел и вода в инкрустированном золотом пузырьке не дешевле 400 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -9070,7 +9162,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "оружие Ближнего боя или Дистанционное не дешевле 1 СМ"
+      "material_text": "оружие Ближнего боя или Дистанционное не дешевле 1 СМ",
+      "costly": true
      },
      "classes": [
       "Следопыт"
@@ -9279,7 +9372,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "курящиеся благовония не дешевле 10 ЗМ, исчезает при сотворении"
+      "material_text": "курящиеся благовония не дешевле 10 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник"
@@ -9436,7 +9531,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "агат не дешевле 1 000 ЗМ, исчезает при сотворении"
+      "material_text": "агат не дешевле 1 000 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -9466,7 +9563,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "нефритовый порошок не дешевле 25 ЗМ"
+      "material_text": "нефритовый порошок не дешевле 25 ЗМ",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -9496,7 +9594,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "изображающая вас статуэтка не дешевле 5 ЗМ"
+      "material_text": "изображающая вас статуэтка не дешевле 5 ЗМ",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -9563,7 +9662,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "благовония не дешевле 25 ЗМ, исчезают при сотворении"
+      "material_text": "благовония не дешевле 25 ЗМ, исчезают при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник",
@@ -10315,7 +10416,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "редкие масла не дешевле 1 000 ЗМ, исчезают при сотворении"
+      "material_text": "редкие масла не дешевле 1 000 ЗМ, исчезают при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Друид"
@@ -10782,7 +10885,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "рубиновая пыль не дешевле 1 500 ЗМ, исчезает при сотворении"
+      "material_text": "рубиновая пыль не дешевле 1 500 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -10875,7 +10980,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмазная пыль не дешевле 1 000 ЗМ, исчезает при сотворении"
+      "material_text": "алмазная пыль не дешевле 1 000 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -10911,7 +11018,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "толчёный рубин не дешевле 1 500 ЗМ, исчезает при сотворении"
+      "material_text": "толчёный рубин не дешевле 1 500 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Волшебник"
@@ -11522,7 +11631,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "один чёрный оникс стоимостью не меньше 150 ЗМ на каждый труп"
+      "material_text": "один чёрный оникс стоимостью не меньше 150 ЗМ на каждый труп",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -12006,7 +12116,9 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмазная пыль не дешевле 200 ЗМ, исчезает при сотворении"
+      "material_text": "алмазная пыль не дешевле 200 ЗМ, исчезает при сотворении",
+      "costly": true,
+      "consumed": true
      },
      "classes": [
       "Бард",
@@ -12193,7 +12305,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "фокусирующий предмет не дешевле 1000 ЗМ, например хрустальный шар, зеркало или чаша, наполненная водой"
+      "material_text": "фокусирующий предмет не дешевле 1000 ЗМ, например хрустальный шар, зеркало или чаша, наполненная водой",
+      "costly": true
      },
      "classes": [
       "Бард",
@@ -12274,7 +12387,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "сундук размерами 3 на 2 на 2 фута, сделанный из редких материалов не дешевле 5 000 ЗМ, и его Маленькая модель, сделанная из тех же материалов, не дешевле 50 ЗМ"
+      "material_text": "сундук размерами 3 на 2 на 2 фута, сделанный из редких материалов не дешевле 5 000 ЗМ, и его Маленькая модель, сделанная из тех же материалов, не дешевле 50 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник"
@@ -12910,7 +13024,8 @@
       "verbal": false,
       "somatic": true,
       "material": true,
-      "material_text": "оружие Ближнего боя не дешевле 1 СМ"
+      "material_text": "оружие Ближнего боя не дешевле 1 СМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -13435,7 +13550,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "алмаз стоимостью не мене 50 ЗМ"
+      "material_text": "алмаз стоимостью не мене 50 ЗМ",
+      "costly": true
      },
      "classes": [
       "Волшебник",
@@ -13869,7 +13985,8 @@
       "verbal": true,
       "somatic": true,
       "material": true,
-      "material_text": "фокусирующий предмет не дешевле 100 ЗМ, либо инкрустированный слуховой рожок для слуха, либо стеклянный глаз для зрения"
+      "material_text": "фокусирующий предмет не дешевле 100 ЗМ, либо инкрустированный слуховой рожок для слуха, либо стеклянный глаз для зрения",
+      "costly": true
      },
      "classes": [
       "Бард",

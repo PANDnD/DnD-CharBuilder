@@ -16,7 +16,8 @@ from chargen.recipe import edition_of
 from chargen.recipeform import recipe_field
 from chargen.refs import COINS
 from chargen.sheet_html import from_html, name_fault, to_html
-from chargen.slots import add_to_stack, item_base, own_text, take_away
+from chargen.attach import add_item
+from chargen.slots import item_base, own_text, take_away
 from chargen.stackcount import (ItemsError, StackError, item_words, rows, stack_count, tail_words, typed_count,
                                  with_count)
 
@@ -59,8 +60,8 @@ def follow(r, items, was, recipe, result):
 def tips(r, items):
     """
     Подсказки строк списка [{short, line, tip}] по порядку: запись (`record_ref`) — плашка и подсказка `info.item`;
-    своё описание (не текст записи, `slots.own_text`) — первым абзацем, подсказка записи — после («Священный
-    символ» Прислужника); без записи — своё описание. Вещь на основе (`ref.of`: «Доспех моряка» на кольчуге; без него —
+    своё описание (не текст записи, `slots.own_text`) — первым абзацем, подсказка записи — после (своя вещь со
+    ссылкой на запись); без записи — своё описание. Вещь на основе (`ref.of`: «Доспех моряка» на кольчуге; без него —
     основа в записи — `slots.item_base`: «Щит, +1») — плашка
     основы (урон, КД), за ней плашка записи («КД 16 · КД +1»), и подсказка основы последним абзацем: «Основа —
     Кольчуга: …»; основа доспеха без недостатков (`armor_no_drawbacks`: «Мифрильный доспех») — без требования Силы и
@@ -136,8 +137,8 @@ def _add(r, items, body):
     подсказкой про поле, как у `dm char item --add`); основа без записи — отказ; `stock` — запас, который мастер задал при находке (поле «запас»: число, по
     видам — {id ресурса: число}; `itemref.item_stock`, отказ — словами страницы); `spell` — заклинание в свитке или
     татуировке (как `--spell`: `itemref.item_spell` по книгам рецепта `recipe`, без рецепта — отказ). Строки —
-    `itemref.new_items` (набор снаряжения — его вещами), в список — правилом стопки `slots.add_to_stack`: такая же
-    складывается в число строки (`count`). Описание — `text` (`_own_words`: у своей вещи — с ценой `price`/`coin` и весом `weight`), без него
+    `itemref.new_items` (набор снаряжения — его вещами), в список — правилом стопки и прикреплений `attach.add_item`:
+    такая же складывается в число строки (`count`), эмблема ложится на щит. Описание — `text` (`_own_words`: у своей вещи — с ценой `price`/`coin` и весом `weight`), без него
     — записи; `about` (галка «добавить основное», без поля — да) — за своим ещё и описание записи; `quest` — сюжетная (★).
     `added` — что положено, названием со счётом видом модели (`stackcount.item_words`: «Свиток заклинания (Полёт) [2 шт.]»). Своя вещь без
     записи — ещё `hint`: близкие записи (`itemref.nearest_records`, «Стрелы» — «Стрелы (20)»), пусто — нет таких.
@@ -158,7 +159,7 @@ def _add(r, items, body):
                                    quest=bool(body.get("quest")), stock=body.get("stock"), spell=body.get("spell"),
                                    books=books, about_too=body.get("about") is not False, count=count)
     for row in rows:
-        items = add_to_stack(r, items, row)[0]
+        items = add_item(r, items, row)[0]
     out = {"items": items, "added": item_words(with_count({}, name, count))}
     if not body.get("ref"):
         out["hint"] = nearest_records(r, name)

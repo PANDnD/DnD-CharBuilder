@@ -20,7 +20,8 @@ class SheetDice:
         («Парирование (к8, …)» — кость превосходства мастера, иначе черты «Воинский адепт», иначе
         стиля); ни одного нет — без кости. За костью через пробел — пометки других записей
         (`marks`: вид урона, форма, спасбросок от наследия драконов) и радиус ауры (`aura` — из
-        `_aura`: «Аура защиты (10 фт)»); дальше через запятую — затрата (`spend`: «1 кость
+        `_aura`: «Аура защиты (10 фт)»); дальше через запятую — кости только крита из механики (`crit_labels`: «+2 кости
+        на крите»), затрата (`spend`: «1 кость
         превосходства») и числа (`mark_value`), за ними СЛ умения со своей костью (`save_dc`):
         «Оружие дыхания (драконорождённый) (2к6 огонь, конус 15 фт, спасбросок Ловкости, СЛ 13)»;
         без кости — только с `save_dc.in_feature`: «Пугающее присутствие (СЛ 14)».
@@ -38,7 +39,7 @@ class SheetDice:
         radius = [self.refs.measure(aura['feet'], 'aura', ['levels', 'feet'])] if aura else []
         damage = self.pact_damage_mark(rid, self.sheet_axis_level())   # «Мистическая кара (+4к8 силовое поле к попаданию оружием)»
         die_extras = (self.marks_list.get(rid) or []) + [x for x in level_mark_texts if x] + ([damage] if damage else []) + radius
-        marks_list = []
+        marks_list = self.crit_labels(rid)    # «Сильный критический удар (+2 кости на крите)»
         if b.get('spend'):
             marks_list.append(self._spend(b['spend']))       # «Шаг тени (2 ци)»
         for i, mv in enumerate(b.get('mark_value') or []):

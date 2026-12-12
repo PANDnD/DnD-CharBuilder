@@ -114,7 +114,9 @@ class Edition:
     инструмента — `ownedline.tool_rows`); `light_any_weapon` — атака второй рукой «Лёгким» любым оружием, и
     дальнобойным (2024: «Ручной арбалет»; в 2014 — только рукопашным; `sheet_attacks._offhand_ok`).
     `item_spell_proficiency` — заклинание вещи у героя без заклинательства — с бонусом мастерства (DMG 2024; в 2014 — без
-    него, СЛ 8 и атака +0, `sheet_spell_numbers._numbers`).
+    него, СЛ 8 и атака +0, `sheet_spell_numbers._numbers`). `consumed_material_kept` — исчезающий при накладывании
+    материальный компонент фокусировка и мешочек не заменяют (2024, «Компоненты»; в 2014 — только материал со стоимостью;
+    `castparts.material_replaced`).
     """
     dir: str
     default_books: tuple
@@ -125,6 +127,7 @@ class Edition:
     tool_skill_advantage: bool = False
     light_any_weapon: bool = False
     item_spell_proficiency: bool = False
+    consumed_material_kept: bool = False
 
 
 # Редакции правил — хозяин имён и книг редакций: папки, книги рецепта по умолчанию и на выбор, справочники по книгам.
@@ -136,7 +139,7 @@ EDITIONS = {
     '2024': Edition('reference-2024', ('PHB24',), ('PHB24',),
                     ('classes', 'feats', 'races', 'spells', 'equipment', 'tools'),
                     ('Языки персонажа',), shield_needs_training=True, tool_skill_advantage=True,
-                    light_any_weapon=True, item_spell_proficiency=True),
+                    light_any_weapon=True, item_spell_proficiency=True, consumed_material_kept=True),
 }
 # Редакция рецепта без поля `edition` и справочников без названной редакции.
 DEFAULT_EDITION = '2014'

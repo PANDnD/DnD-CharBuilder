@@ -37,7 +37,8 @@ def way_fields(rid, fields, rec, title, item=False, resource=None, inactive=None
     при себе не действует, `level` — закреплённый уровень у способа без ячейки (`cast_level` поля или уровень
     заклинания `rec`), `spend` (`way_price`: `resource`, `ceiling`), `also` — вторая затрата того же наложения: раз до
     отдыха у заклинания с ценой («Клинок удачи»: заряд и раз до рассвета; бой платит обе одним счётом), `self_only`,
-    `no_concentration` — без концентрации, `cost` — затрата накладывания, `needs_prepared` — способ только у подготовленного классом `prepared_by` (класс
+    `no_concentration` — без концентрации, `no_components` — без этих компонентов (буквы «В», «С», «М»: бой не требует
+    для них руки и фокусировки, `dmlib.commands.castcomponents`), `cost` — затрата накладывания, `needs_prepared` — способ только у подготовленного классом `prepared_by` (класс
     записи; из данных выбора: «Мастерство заклинателя»), `if` — условие наложения (у вещи и особенности: «Восстанавливающие реагенты»). `fields` — способ
     источника (`spells._cast_how`).
     """
@@ -58,6 +59,8 @@ def way_fields(rid, fields, rec, title, item=False, resource=None, inactive=None
     for k in ('self_only', 'no_concentration'):
         if fields.get(k):
             out[k] = True
+    if fields.get('no_components'):
+        out['no_components'] = list(fields['no_components'])
     if fields.get('needs_prepared'):
         out['needs_prepared'] = prepared_by
     if fields.get('cost'):

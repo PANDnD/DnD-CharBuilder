@@ -44,6 +44,8 @@ COMPONENT_LETTERS = (('В', 'verbal'), ('С', 'somatic'), ('М', 'material'))
 COMPONENT_CODES = {'verbal': 'v', 'somatic': 's', 'material': 'm'}
 # Буква материального компонента (`COMPONENT_LETTERS`): осталась у способа — карточка показывает материал.
 MATERIAL_LETTER = next(t for t, k in COMPONENT_LETTERS if k == 'material')
+# Буква жестового компонента: снята способом (`no_components`) — свободная рука не нужна (`castparts.gaps`).
+SOMATIC_LETTER = next(t for t, k in COMPONENT_LETTERS if k == 'somatic')
 # Книжная длительность заклинания с концентрацией начинается с этого слова; метка `conc` листа — его сокращение. Его
 # берёт сверка разработки `concentration` ↔ `duration` (`check_spell_fields.py`).
 CONCENTRATION = 'Концентрация'

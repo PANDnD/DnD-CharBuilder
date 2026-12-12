@@ -32,6 +32,7 @@ ITEMS_PATH = ('items',)
 GEAR_BUILD_READ = {
     'magic-items': {
         'slot': 'slots.place_of (место на теле)',
+        'focus': 'slots.focus_for (заклинательная фокусировка: для заклинаний каких классов)',
         'requires': 'items._attune_condition, items._attune_conditions (условие настройки)',
         'inherit_base': 'refs.record_inherited_build (разновидность берёт сборку основы: Refs.build, бой и сверки — '
                         'recordmerge.record_build, formcheck.with_base), '
@@ -113,6 +114,9 @@ GEAR_BUILD_READ = {
         'hands': 'gearrow (двуручное)',
         'contents': 'slots.kit_contents (набор — вещами в лист; через него — info.item и info.contents, плашки варианта)',
         'slot': 'slots.place_of (место на теле)',
+        'focus': 'slots.focus_for (заклинательная фокусировка: для заклинаний каких классов)',
+        'attach': 'slots.gear_field; attach.attach_place (крепится на вещь листа: эмблема — на щит)',
+        'pouch': 'slots.gear_field; castparts.pouch_of (мешочек с компонентами: материал заклинания)',
         'donning': 'slots.gear_field; engine/dmlib/commands/armortime.py (время надевания доспеха: отказ в бою, '
                    'строка вне боя — `armor_time`)',
         'doffing': 'slots.gear_field; engine/dmlib/commands/armortime.py (время снятия доспеха — `armor_time`)',
@@ -457,26 +461,36 @@ class MagicItems:
         """
         Новый герой: магические предметы стартовых вещей («Копия магического предмета»
         изобретателя) надеваются, если место на теле свободно, и настраиваются, если требуют, в
-        пределах настройки и не вторая копия того же предмета (DMG). Доспех и щит выбирает
-        `_ac`; в руки (палочка, посох) копия сама не идёт — руки заняты щитом или оружием, это
-        слово игрока. У листа из игры — никогда: надеть и настроиться — слово игрока (`dm char item`).
+        пределах настройки и не вторая копия того же предмета (DMG). Мирская вещь места — тоже надевается на свободное
+        место: амулет символа набора — на шею (слово игрока 12.12.2026); боеприпасы — нет (наготове их кладёт слово
+        игрока). Доспех и щит выбирает `_ac`; в руки (палочка, посох, фокусировка) вещь сама не идёт — руки заняты
+        щитом или оружием, это слово игрока. Из стопки («Амулет» набора класса и предыстории) надевается одна — своей
+        строкой, остальные лежат стопкой (`_worn_one`). У листа из игры — никогда: надеть и настроиться — слово игрока
+        (`dm char item`).
         """
         limits = (self.refs.dictionary().get('slot') or {}).get('limits') or {}
         occupied, attuned_list, limit = {}, [], self._attunement()['total']
-        for v in self.combat_items:
-            if v['ref'] != 'magic-items':
-                continue
+        for v in list(self.combat_items):
             item_place = self._place_of(v)
-            if item_place in ('armor', 'shield', 'held'):
+            if item_place in ('armor', 'shield', 'held') or (v['ref'] != 'magic-items' and item_place in (None, 'ammo')):
                 continue
             v['worn'] = bool(item_place) and (item_place not in limits or occupied.get(item_place, 0) < limits[item_place])
             if v['worn']:
                 occupied[item_place] = occupied.get(item_place, 0) + 1
+                self._worn_one(v)
             if needs_attunement(self.refs.records.get(v['id']) or {}):
                 v['attuned'] = len(attuned_list) < limit and v['id'] not in attuned_list \
                     and not self._attune_condition(v['id'])['refused']
                 if v['attuned']:
                     attuned_list.append(v['id'])
+
+    def _worn_one(self, v):
+        """Надетая вещь набора `v` в нескольких штуках — надета одна: остальные отдельной ненадетой строкой сразу за ней
+        (правило стопки `slots`: надетая стопка — отказ листа)."""
+        if (v.get('count') or 1) > 1:
+            rest = dict(v, count=v['count'] - 1, worn=False)
+            v['count'] = 1
+            self.combat_items.insert(self.combat_items.index(v) + 1, rest)
 
     def _attunement(self):
         """

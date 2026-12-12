@@ -8,10 +8,10 @@
 Вещи — строки листа (`equipment`: `name`, `ref`, `worn`, `attuned`, `quest`, `text`, `infusion`); набор — `equipment`
 листа, собранного из рецепта без вещей листа.
 """
-import copy
-
+from .attach import add_item, attach_lines, detached, settle
+from .castparts import parts_named
 from .gearrow import is_weapon
-from .slots import (add_to_stack, attack_groups, item_base, item_resources, item_spell_build,
+from .slots import (attack_groups, item_base, item_resources, item_spell_build,
                     own_part, record_of, stack_key, take_away, place_of)
 from .stackcount import item_words, sheet_item, title_, with_count
 
@@ -38,12 +38,13 @@ def named_in_sheet(refs, items):
     и запас при находке (`ref.stock` строк: сменился — «всего» другое);
     вещь с заклинаниями
     (`slots.item_spell_build` — то же правило, по которому лист делает её источником заклинаний и заводит строки ресурсов
-    её заклинаний по копиям) — так же. Без сборки листа: по нему
+    её заклинаний по копиям) — так же; фокусировки, мешочки с компонентами и носители закреплённого — их читает строка
+    «Материал» (`castparts.parts_named`). Без сборки листа: по нему
     `dm char item` решает, пересчитывать ли лист — набор поменялся (новая вещь оружия или со строками ресурса, вещь
     ушла, сменилось название, надетое сменило название, появилась или ушла запасная копия, сменилось число штук вещи
     со строками ресурса или заклинаниями) — пересчёт; отделить из стопки со своим описанием или звездой — набор тот же.
     """
-    out = {title_(x) for x in items if x.get('worn')}
+    out = {title_(x) for x in items if x.get('worn')} | parts_named(refs, items)
     for g in attack_groups(refs, items):
         rid, ref = sheet_item(g['rows'][0])[0], g['rows'][0].get('ref') or {}
         if any(is_weapon(refs.records.get(b) or {}) for b in (rid, item_base(refs, rid, ref.get('of'))) if b):
@@ -75,10 +76,12 @@ def follow_kit(refs, items, was, new):
       трогается.
     Два прохода: сначала все убыли (`_take`, сначала ненадетое), потом прибыли строкой нового ответа правилом стопки
     (`_give`) — доспех нового ответа видит место старого уже свободным. Копии изобретателя — своим правилом
-    (`follow_copies`). Только на странице конструктора (новый и открытый герой — «в конструкторе правила те же»,
-    слово игрока): пересчёт листа движком (`update`) и повышение уровня набор не пересчитывают.
+    (`follow_copies`). Список — без прикреплений (`attach.detached`: доли набора знают эмблему и щит разными строками),
+    в конце прикрепления заново (`attach.settle`). Только на странице конструктора (новый и открытый герой — «в
+    конструкторе правила те же», слово игрока): пересчёт листа движком (`update`) и повышение уровня набор не
+    пересчитывают.
     """
-    out = follow_copies(items, _copies(was), _copies(new))[0]
+    out = detached(refs, follow_copies(items, _copies(was), _copies(new))[0])
     near = list(items) + list(was) + list(new)
     old, fresh = _by_choice(refs, was, near), _by_choice(refs, new, near)
     changed = sorted(p for p in set(old) | set(fresh) if _counts(old.get(p, {})) != _counts(fresh.get(p, {})))
@@ -99,7 +102,7 @@ def follow_kit(refs, items, was, new):
         if want > have:
             give = next(r for p in changed for r in fresh.get(p, {}).get(key, []))
             out = _give(refs, out, give, want - have)
-    return copy.deepcopy(out)
+    return settle(refs, out)[0]
 
 
 def _by_choice(refs, shares, near):
@@ -138,13 +141,14 @@ def _take(refs, items, rows, k):
 
 def _give(refs, items, row, k):
     """
-    `k` штук вещи строки нового набора `row` в список `items` правилом стопки (`slots.add_to_stack`). Надетая в наборе
-    (доспех, щит) ложится надетой, только если её место (`slots.place_of`) в списке свободно. → новый список.
+    `k` штук вещи строки нового набора `row` в список `items` правилом стопки и прикреплений (`attach.add_item`).
+    Надетая в наборе (доспех, щит) ложится надетой, только если её место (`slots.place_of`) в списке свободно. → новый
+    список.
     """
     place = place_of(refs, row)
     worn = bool(row.get('worn')) and not any(x.get('worn') and place_of(refs, x) == place for x in items)
     row = list_row(row)
-    return add_to_stack(refs, items, dict(with_count(row, title_(row), k), worn=worn))[0]
+    return add_item(refs, items, dict(with_count(row, title_(row), k), worn=worn))[0]
 
 
 def list_row(x):
@@ -360,13 +364,15 @@ def diff_lines(refs, old, new):
     пары — вторым кругом (`_pair_groups`): то же название, другая запись или своё (`--ref`, `--text` — запись
     называется: она меняет КД и атаки); та же запись под другим названием — переименование. Третьим (`_Moves`) —
     перенос штук между строками одной вещи: переименованная надетая из стопки — «переименовано», отделённая со своим
-    описанием — «описание изменено», без строки числа. Остальное — «убрано» / «добавлено» названием строки.
+    описанием — «описание изменено», без строки числа. Остальное — «убрано» / «добавлено» названием строки. Вещи — по
+    спискам без прикреплений (`attach.detached`), прикрепления — своими строками (`attach.attach_lines`).
     """
+    lines = attach_lines(old, new)
+    old, new = detached(refs, old), detached(refs, new)
     near = list(old) + list(new)
     before, after = _groups(refs, old, near), _groups(refs, new, near)
     pairs = _pair_groups(refs, before, after)
     moves = _Moves(refs, before, after, pairs)
-    lines = []
     for k, rows in after.items():
         if k in pairs:
             was, now, counts = moves.paired(k)

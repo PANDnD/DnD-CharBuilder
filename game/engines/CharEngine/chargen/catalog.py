@@ -157,9 +157,8 @@ def _attunement(refs, rid):
 
 def _slot(refs, rid, bases):
     """Место на теле (`slots.place_of`); у магического оружия и доспеха на любой основе — место основ («в руках»,
-    «доспех»), если у всех одно; инструменты и вещи без места — `NO_SLOT`."""
-    if refs.file[rid] not in GEAR_FILES:
-        return NO_SLOT
+    «доспех»), если у всех одно; у инструментов — так же (ремесленные, музыкальные, воровские — «в руках», наборы — без
+    места); вещи без места — `NO_SLOT`."""
     slot = place_of(refs, {'name': rid})
     if not slot and bases:
         found = {place_of(refs, {'name': b}) for b in bases}

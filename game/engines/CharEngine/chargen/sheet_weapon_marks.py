@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 Лист героя, строки атаки: пометки к строке оружия — пометки героя по строке (`_own_row_marks`: переброс промаха,
-▲▼ по характеристике или своей строке, переброс урона по режиму) и «от чего» атаки (`_weapon_attack_mark`), броски строки
+▲▼ по характеристике или своей строке, переброс урона и кости только крита по режиму) и «от чего» атаки
+(`_weapon_attack_mark`), броски строки
 (`_weapon_rolls`: помеха «Тяжёлого»), props после режимов (`_weapon_marks`: описание оружия — и свойство мастерства
 2024, `_mastery`, — укрытие, которое
 атаки игнорируют, — `_cover_ignore_words` листа, «Магическое» —
@@ -13,6 +14,8 @@
 — `_granted`, `granted`; поля сборки `refs`, `size`. Константы строки атаки — у `sheet_attacks`.
 """
 from .abilities import ABILITIES, ABILITY_FORM, ability_captions
+from .damage import KINDS
+from .sheet import CRIT_EXTRA
 from .gearrow import heavy_ability_hinders, heavy_hinders, magic_item_of
 from .refs import CRIT_RULE
 from .refbuild import crit_threshold
@@ -59,10 +62,12 @@ class WeaponMarks:
         да, оружием-предметом — да, у безоружного удара и природного оружия — нет, пометки нет); с `monk_weapon` —
         только у монашеского оружия, с
         `attack_ability` — по характеристикам атаки строки (`wpn.abilities`): все из названных — безусловно, часть
-        (ничья с другой) — условной, ни одной — нет. Урон (`reroll_below` — «Сражение большим оружием») — по `mode`
-        пометки, отбором прибавок (`mode_kinds`): вид основной строки — строке целиком (двуручное —
-        `melee_two_hands`), вид режима «Двумя руками» универсального — с `prop: «Двумя руками»`; без `mode` — строке
-        целиком; без урона у строки — нет.
+        (ничья с другой) — условной, ни одной — нет. Урон (`reroll_below` — «Сражение большим оружием», `crit_extra` —
+        кости только крита) — по `mode` пометки, отбором прибавок (`mode_kinds`): вид основной строки — строке целиком
+        (двуручное — `melee_two_hands`; `melee` — у рукопашного, у дальнобойного нет), вид режима «Двумя руками»
+        универсального — с `prop: «Двумя руками»`; без `mode` — строке целиком; у костей только крита `mode` остаётся
+        в пометке (бросок метательного рукопашного — не рукопашная, решает бой); «от чего» — тоже по строке
+        (`_weapon_attack_mark`: вид урона — «Пронзатель»); без урона у строки — нет.
         """
         out = []
         for mark_entry in marks_list:
@@ -81,14 +86,19 @@ class WeaponMarks:
                                                                   if a in named_abils & wpn.abilities])
                     mark.update({'if': cond, 'conditional': True,
                                     'text': '%s (%s)' % (self.refs.if_words(cond), mark_entry['name'])})
-                mark = self._weapon_attack_mark(mark, wpn.unarmed)
+                mark = self._weapon_attack_mark(mark, wpn)
                 if mark:
                     out.append(mark)
                 continue
             if not wpn.d:
                 continue
             mode = mark_entry.get('mode')
-            mark = {k: v for k, v in mark_entry.items() if k != 'mode'}
+            # кости только крита рукопашной (`mode: melee`) — режим остаётся в пометке: строка метательного рукопашного
+            # (ручной топор) несёт её целиком, а бросок — дальнобойная атака, решает бой
+            keep = mark_entry['effect'] == CRIT_EXTRA
+            mark = self._weapon_attack_mark({k: v for k, v in mark_entry.items() if k != 'mode' or keep}, wpn)
+            if not mark:
+                continue
             if not mode or mode in mode_kinds(ONE_HAND, wpn.ranged, wpn.thrown, wpn.one_handed,
                                                  wpn.two_handed):
                 out.append(mark)
@@ -97,15 +107,20 @@ class WeaponMarks:
                 out.append(dict(mark, prop=ATTACK_PROPS['versatile']))
         return out
 
-    def _weapon_attack_mark(self, mark, unarmed):
+    def _weapon_attack_mark(self, mark, wpn):
         """
-        Пометка атаки у строки оружия или заговора-клинка по «от чего» (`if.from` — «или») — тем, что строка знает о
-        себе (`ROW_FROM_FACTS`): хоть одно значение строка выполняет — признак снят («Меч мести»: помеха другим оружием
-        у строки топора), опустело условие — пометка безусловная; все значения строка опровергает — пометки нет
-        (безоружный удар и природное оружие — не оружие-предмет); иначе — как есть. → пометка или None.
+        Пометка у строки оружия или заговора-клинка `wpn` по «от чего» (`if.from` — «или») — тем, что строка знает о
+        себе (`ROW_FROM_FACTS`; и вид урона строки — код словаря `damage.KINDS`: её — да, прочие — нет): хоть одно
+        значение строка выполняет — признак снят («Меч мести»: помеха другим оружием у строки топора; «Пронзатель» —
+        у строки колющего), опустело условие — пометка безусловная; все значения строка опровергает — пометки нет
+        (безоружный удар и природное оружие — не оружие-предмет; «Пронзатель» у строки рубящего); иначе — как есть.
+        → пометка или None.
         """
         cond = mark.get('if') or {}
-        knows = ROW_FROM_FACTS[bool(unarmed)]
+        knows = dict(ROW_FROM_FACTS[bool(wpn.unarmed)])
+        own = wpn.d and wpn.d.get('type')
+        if own:
+            knows.update({k: k == own for k in (self.refs.records.get(KINDS) or {}).get('values') or {}})
         got = [knows.get(x) for x in cond.get('from') or []]
         if got and all(x is False for x in got):
             return None
@@ -161,7 +176,7 @@ class WeaponMarks:
         for _rid, wb in wpn.bonuses:
             # оружие — фокусировка («Улучшенное оружие договора»); у строки заговора-клинка — нет
             if describe and wb.get('focus'):
-                props.append({'k': 'Фокусировка', 'v': to_html(wb['focus'])})
+                props.append({'k': 'Фокусировка', 'v': 'для заклинаний: %s' % ', '.join(wb['focus']['classes'])})
         # крит 19–20 Чемпиона — пометкой у атак оружием (слово игрока 21.10.2026); безоружный
         # удар — тоже атака оружием
         crit = self._crit_threshold()

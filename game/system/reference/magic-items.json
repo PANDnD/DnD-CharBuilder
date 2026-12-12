@@ -3239,7 +3239,7 @@
       "оружие",
       "настройка"
      ],
-     "build": {"base_item": "Цеп", "requires": {"class": ["Жрец", "Паладин"]}, "magic_weapon": {"extra": [{"dice": "1к8", "type": "radiant"}]}, "resource": {"id": "devotees_censer", "total": 1, "restore": "dawn", "label": "облако ладана", "unit": "исп."}},
+     "build": {"base_item": "Цеп", "requires": {"class": ["Жрец", "Паладин"]}, "magic_weapon": {"extra": [{"dice": "1к8", "type": "radiant"}]}, "resource": {"id": "devotees_censer", "total": 1, "restore": "dawn", "label": "облако ладана", "unit": "исп."}, "focus": {"as": "Священный символ"}},
      "mech": {"cost": {"type": "bonus"}}
     },
     "Кинжал яда": {
@@ -3306,7 +3306,7 @@
       "оружие",
       "настройка"
      ],
-     "build": {"base_item": "Серп", "requires": {"class": ["Друид", "Следопыт"]}}
+     "build": {"base_item": "Серп", "requires": {"class": ["Друид", "Следопыт"]}, "focus": {"classes": ["Друид", "Следопыт"]}}
     },
     "Лунный серп, +1": {
      "base": "Лунный серп",
@@ -4976,7 +4976,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "alchemical_compendium", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "alchemical_compendium", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "alchemical_compendium", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Преобразования", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Превращение предмета", "spend": {"resource": "alchemical_compendium", "amount": 1, "max": 3}, "text": "действием: немагический предмет, который никто не несёт и не носит, — в другой, не дороже; 1 заряд — до 1 фута в каждом измерении, каждый следующий — ещё на 2 фута", "cost": {"type": "action"}}]},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "alchemical_compendium", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "alchemical_compendium", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "alchemical_compendium", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Преобразования", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Превращение предмета", "spend": {"resource": "alchemical_compendium", "amount": 1, "max": 3}, "text": "действием: немагический предмет, который никто не несёт и не носит, — в другой, не дороже; 1 заряд — до 1 фута в каждом измерении, каждый следующий — ещё на 2 фута", "cost": {"type": "action"}}], "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "action"}]}
     },
     "Алхимический сосуд": {
@@ -5059,7 +5059,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "neck", "requires": {"class": ["Жрец", "Паладин"]}, "resource": {"id": "amulet_of_the_devout", "total": 1, "restore": "dawn", "label": "божественный канал", "unit": "исп."}}
+     "build": {"slot": "neck", "requires": {"class": ["Жрец", "Паладин"]}, "resource": {"id": "amulet_of_the_devout", "total": 1, "restore": "dawn", "label": "божественный канал", "unit": "исп."}, "focus": {"as": "Священный символ"}}
     },
     "Амулет благочестия, +1": {
      "base": "Амулет благочестия",
@@ -5251,7 +5251,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "astromancy_archive", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "astromancy_archive", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "astromancy_archive", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Прорицания", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Бросок к4", "spend": {"resource": "astromancy_archive", "amount": 1}, "text": "реакцией: существо, видимое в пределах 30 фт, совершило бросок атаки, проверку характеристики или спасбросок — к4 к броску бонусом или штрафом, на ваш выбор, после броска, до его последствий", "cost": {"type": "reaction", "trigger": "other"}}]},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "astromancy_archive", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "astromancy_archive", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "astromancy_archive", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Прорицания", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Бросок к4", "spend": {"resource": "astromancy_archive", "amount": 1}, "text": "реакцией: существо, видимое в пределах 30 фт, совершило бросок атаки, проверку характеристики или спасбросок — к4 к броску бонусом или штрафом, на ваш выбор, после броска, до его последствий", "cost": {"type": "reaction", "trigger": "other"}}], "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "reaction", "trigger": "other"}]}
     },
     "Астральный осколок": {
@@ -5268,7 +5268,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "none", "requires": {"class": ["Чародей"]}},
+     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "focus": {"any_class": true}},
      "mech": {"cost": {"type": "free", "if": {"text": "сразу после заклинания с метамагией: телепортация до 30 фт"}}}
     },
     "Атлас бесконечных горизонтов": {
@@ -5285,7 +5285,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "atlas_of_endless_horizons", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "atlas_of_endless_horizons", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "atlas_of_endless_horizons", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Вызова", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Телепортация от удара", "spend": {"resource": "atlas_of_endless_horizons", "amount": 1}, "text": "реакцией, когда по вам попадают атакой: телепортация в видимое незанятое пространство в пределах 10 фт; вне досягаемости атаки — она промахивается", "cost": {"type": "reaction", "trigger": "hit"}}]},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "atlas_of_endless_horizons", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "atlas_of_endless_horizons", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "atlas_of_endless_horizons", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Вызова", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Телепортация от удара", "spend": {"resource": "atlas_of_endless_horizons", "amount": 1}, "text": "реакцией, когда по вам попадают атакой: телепортация в видимое незанятое пространство в пределах 10 фт; вне досягаемости атаки — она промахивается", "cost": {"type": "reaction", "trigger": "hit"}}], "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "reaction", "trigger": "hit"}]}
     },
     "Барабан задающего ритм": {
@@ -5304,7 +5304,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Бард"]}, "resource": {"id": "rhythm_makers_drum", "total": 1, "restore": "dawn", "label": "бардовское вдохновение", "unit": "исп."}}
+     "build": {"slot": "held", "requires": {"class": ["Бард"]}, "resource": {"id": "rhythm_makers_drum", "total": 1, "restore": "dawn", "label": "бардовское вдохновение", "unit": "исп."}, "focus": {"as": "Музыкальные инструменты"}}
     },
     "Барабан задающего ритм, +1": {
      "base": "Барабан задающего ритм",
@@ -5484,7 +5484,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Друид", "Колдун"]}, "resource": {"id": "bell_branch", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "bell_branch", "when": "dawn", "amount": "1к3"}], "spells": {"spells": [{"spell": "Защита от добра и зла", "spend": {"resource": "bell_branch", "amount": 1}}]}, "spend": {"resource": "bell_branch", "amount": 1}},
+     "build": {"slot": "held", "requires": {"class": ["Друид", "Колдун"]}, "resource": {"id": "bell_branch", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "bell_branch", "when": "dawn", "amount": "1к3"}], "spells": {"spells": [{"spell": "Защита от добра и зла", "spend": {"resource": "bell_branch", "amount": 1}}]}, "spend": {"resource": "bell_branch", "amount": 1}, "focus": {"any_class": true}},
      "mech": {"cost": {"type": "bonus"}}
     },
     "Вечнодымящаяся бутылка": {
@@ -5529,7 +5529,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "fulminating_treatise", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "fulminating_treatise", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "fulminating_treatise", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Воплощения", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Силовой удар", "spend": {"resource": "fulminating_treatise", "amount": 1}, "text": "реакцией, когда видимое существо получает урон от вашего заклинания школы Воплощения: ему ещё 2к6 урона силовым полем, Большое или меньше — сбито с ног", "cost": {"type": "reaction", "trigger": "off_strike"}}]},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "fulminating_treatise", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "fulminating_treatise", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "fulminating_treatise", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Воплощения", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Силовой удар", "spend": {"resource": "fulminating_treatise", "amount": 1}, "text": "реакцией, когда видимое существо получает урон от вашего заклинания школы Воплощения: ему ещё 2к6 урона силовым полем, Большое или меньше — сбито с ног", "cost": {"type": "reaction", "trigger": "off_strike"}}], "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "reaction", "trigger": "off_strike"}]}
     },
     "Двойственная рукопись": {
@@ -5546,7 +5546,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "duplicitous_manuscript", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "duplicitous_manuscript", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "duplicitous_manuscript", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Иллюзии", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Помеха разоблачению", "spend": {"resource": "duplicitous_manuscript", "amount": 1}, "text": "реакцией: видимое существо совершает с помехой проверку Интеллекта (Расследование), распознающую вашу иллюзию, или спасбросок от вашего заклинания иллюзии", "cost": {"type": "reaction", "trigger": "off_strike"}}]},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "duplicitous_manuscript", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "duplicitous_manuscript", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "duplicitous_manuscript", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Иллюзии", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Помеха разоблачению", "spend": {"resource": "duplicitous_manuscript", "amount": 1}, "text": "реакцией: видимое существо совершает с помехой проверку Интеллекта (Расследование), распознающую вашу иллюзию, или спасбросок от вашего заклинания иллюзии", "cost": {"type": "reaction", "trigger": "off_strike"}}], "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "reaction", "trigger": "off_strike"}]}
     },
     "Демономикон Иггвилв": {
@@ -5994,7 +5994,7 @@
        ]
       }
      ],
-     "build": {"requires": {"class": ["Бард"]}, "slot": "held"},
+     "build": {"requires": {"class": ["Бард"]}, "slot": "held", "focus": {"classes": ["Бард"]}},
      "source": "DMG",
      "tags": [
       "магический предмет",
@@ -6526,7 +6526,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "heart_weavers_primer", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "heart_weavers_primer", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "heart_weavers_primer", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Очарования", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Помеха спасброску", "spend": {"resource": "heart_weavers_primer", "amount": 1}, "text": "когда вы накладываете заклинание школы Очарования: выбранная цель совершает следующий спасбросок от него с помехой", "cost": {"type": "free"}}]},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "heart_weavers_primer", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "heart_weavers_primer", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "heart_weavers_primer", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Очарования", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Помеха спасброску", "spend": {"resource": "heart_weavers_primer", "amount": 1}, "text": "когда вы накладываете заклинание школы Очарования: выбранная цель совершает следующий спасбросок от него с помехой", "cost": {"type": "free"}}], "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "free"}]}
     },
     "Ковёр-самолёт": {
@@ -6609,7 +6609,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "planecallers_codex", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "planecallers_codex", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "planecallers_codex", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Вызова", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Преимущество призванному", "spend": {"resource": "planecallers_codex", "amount": 1}, "text": "когда вы накладываете заклинание школы Вызова, которое вызывает или создаёт одно существо: у него преимущество на броски атаки на 1 минуту", "cost": {"type": "free"}}]},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "planecallers_codex", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "planecallers_codex", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "planecallers_codex", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Вызова", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Преимущество призванному", "spend": {"resource": "planecallers_codex", "amount": 1}, "text": "когда вы накладываете заклинание школы Вызова, которое вызывает или создаёт одно существо: у него преимущество на броски атаки на 1 минуту", "cost": {"type": "free"}}], "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "free"}]}
     },
     "Колода иллюзий": {
@@ -6937,7 +6937,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Бард"]}, "spell_bonus": {"dc_bonus": 2, "classes": ["Бард"]}, "spells": {"spells": [{"spell": "Неудержимая пляска отто", "resource": {"id": "revelers_concertina", "restore": "dawn"}}]}}
+     "build": {"slot": "held", "requires": {"class": ["Бард"]}, "spell_bonus": {"dc_bonus": 2, "classes": ["Бард"]}, "spells": {"spells": [{"spell": "Неудержимая пляска отто", "resource": {"id": "revelers_concertina", "restore": "dawn"}}]}, "focus": {"as": "Музыкальные инструменты"}}
     },
     "Котёл перерождения": {
      "magic_category": "wondrous",
@@ -6953,7 +6953,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"requires": {"class": ["Друид", "Колдун"]}, "resource": {"id": "cauldron_of_rebirth", "total": 1, "label": "оживление, повтор через 7 дней", "unit": "исп."}}
+     "build": {"requires": {"class": ["Друид", "Колдун"]}, "resource": {"id": "cauldron_of_rebirth", "total": 1, "label": "оживление, повтор через 7 дней", "unit": "исп."}, "focus": {"any_class": true}, "slot": "held"}
     },
     "Кристаллическая хроника": {
      "magic_category": "wondrous",
@@ -6969,7 +6969,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "crystalline_chronicle", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "crystalline_chronicle", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "crystalline_chronicle", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Без компонентов", "spend": {"resource": "crystalline_chronicle", "amount": 1}, "text": "когда вы накладываете заклинание волшебника: без вербальных, соматических и материальных компонентов стоимостью до 100 зм", "cost": {"type": "free"}}], "spells": {"spells": [{"spell": "Волшебная рука", "if_unknown": true}, {"spell": "Расщепление разума", "if_unknown": true}, {"spell": "Сообщение", "if_unknown": true}]}},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "crystalline_chronicle", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "crystalline_chronicle", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "crystalline_chronicle", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Без компонентов", "spend": {"resource": "crystalline_chronicle", "amount": 1}, "text": "когда вы накладываете заклинание волшебника: без вербальных, соматических и материальных компонентов стоимостью до 100 зм", "cost": {"type": "free"}}], "spells": {"spells": [{"spell": "Волшебная рука", "if_unknown": true}, {"spell": "Расщепление разума", "if_unknown": true}, {"spell": "Сообщение", "if_unknown": true}]}, "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "free"}]}
     },
     "Крылатые сапоги": {
@@ -7120,7 +7120,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Бард"]}, "spells": {"spells": [{"spell": "Починка", "cost": {"type": "action"}}, {"spell": "Движение почвы", "resource": {"id": "lyre_of_building_move_earth", "restore": "dawn"}}, {"spell": "Изготовление", "resource": {"id": "lyre_of_building_fabricate", "restore": "dawn"}}, {"spell": "Призыв духа конструкта", "resource": {"id": "lyre_of_building_summon_construct", "restore": "dawn"}}, {"spell": "Создание прохода", "resource": {"id": "lyre_of_building_passwall", "restore": "dawn"}}]}}
+     "build": {"slot": "held", "requires": {"class": ["Бард"]}, "spells": {"spells": [{"spell": "Починка", "cost": {"type": "action"}}, {"spell": "Движение почвы", "resource": {"id": "lyre_of_building_move_earth", "restore": "dawn"}}, {"spell": "Изготовление", "resource": {"id": "lyre_of_building_fabricate", "restore": "dawn"}}, {"spell": "Призыв духа конструкта", "resource": {"id": "lyre_of_building_summon_construct", "restore": "dawn"}}, {"spell": "Создание прохода", "resource": {"id": "lyre_of_building_passwall", "restore": "dawn"}}]}, "focus": {"as": "Музыкальные инструменты"}}
     },
     "Любина тарокка душ": {
      "magic_category": "wondrous",
@@ -7242,7 +7242,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}}
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "focus": {"classes": ["Волшебник"]}}
     },
     "Магический гримуар, +1": {
      "base": "Магический гримуар",
@@ -7502,7 +7502,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "cloak", "requires": {"class": ["Друид", "Следопыт"]}},
+     "build": {"slot": "cloak", "requires": {"class": ["Друид", "Следопыт"]}, "focus": {"classes": ["Друид", "Следопыт"]}},
      "mech": {"cost": {"type": "bonus", "if": {"text": "вы в слабо заслонённой области: действие «Засада»"}}}
     },
     "Мантия сияющих цветов": {
@@ -7807,7 +7807,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "none", "requires": {"class": ["Чародей"]}},
+     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "focus": {"any_class": true}},
      "mech": {"cost": {"type": "free", "if": {"text": "заклинание с метамагией"}}, "deals": [{"dice": "3к6", "type": "psychic"}], "strike": {"save": ["cha"]}, "target_within": 30, "targets": {"count": 1, "kind": ["creature"]}, "includes": ["cond.frightened"], "until": {"event": "start_turn", "whose": "source"}}
     },
     "Осколок Страны Фей": {
@@ -7824,7 +7824,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "resource": {"id": "feywild_shard", "total": 1, "restore": "dawn", "label": "волна дикой магии, если нет происхождения «Дикая магия»", "unit": "исп."}},
+     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "resource": {"id": "feywild_shard", "total": 1, "restore": "dawn", "label": "волна дикой магии, если нет происхождения «Дикая магия»", "unit": "исп."}, "focus": {"any_class": true}},
      "mech": {"cost": {"type": "free", "if": {"text": "заклинание с метамагией"}}}
     },
     "Осколок Царства Теней": {
@@ -7841,7 +7841,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "options": [{"name": "Сила", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["str"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["str"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Ловкость", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["dex"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["dex"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Телосложение", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["con"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["con"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Интеллект", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["int"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["int"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Мудрость", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["wis"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["wis"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Харизма", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["cha"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["cha"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}]},
+     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "options": [{"name": "Сила", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["str"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["str"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Ловкость", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["dex"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["dex"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Телосложение", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["con"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["con"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Интеллект", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["int"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["int"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Мудрость", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["wis"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["wis"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}, {"name": "Харизма", "text": "до конца вашего следующего хода — помеха проверкам и спасброскам этой характеристики", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "check", "whose": "self", "effect": "disadvantage", "ability": ["cha"]}, {"roll": "save", "whose": "self", "effect": "disadvantage", "ability": ["cha"]}], "until": {"event": "end_turn", "whose": "source", "next": true}}}], "focus": {"any_class": true}},
      "mech": {"cost": {"type": "free", "if": {"text": "заклинание с метамагией; цель — из его целей"}}}
     },
     "Осколок эссенции Внешних Планов": {
@@ -7885,7 +7885,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "options": [{"name": "Законный", "text": "вы или существо, видимое в пределах 30 фт: кончается одно из состояний — испуган, оглохший, ослеплён, отравлен, очарован или ошеломлён"}, {"name": "Хаотичный", "text": "одно существо, получающее урон от заклинания: помеха броскам атаки и проверкам характеристик до начала вашего следующего хода", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "attack", "whose": "self", "effect": "disadvantage"}, {"roll": "check", "whose": "self", "effect": "disadvantage"}], "until": {"event": "start_turn", "whose": "source"}}}, {"name": "Добрый", "text": "вы или существо, видимое в пределах 30 фт: 3к6 временных хитов", "mech": {"hp_temp": {"dice": "3к6"}, "target_within": 30, "targets": {"count": 1, "kind": ["creature"]}}}, {"name": "Злой", "text": "одно существо, получающее урон от заклинания: ещё 3к6 урона некротической энергией", "mech": {"deals": [{"dice": "3к6", "type": "necrotic"}], "targets": {"count": 1, "kind": ["creature"]}}}]},
+     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "options": [{"name": "Законный", "text": "вы или существо, видимое в пределах 30 фт: кончается одно из состояний — испуган, оглохший, ослеплён, отравлен, очарован или ошеломлён"}, {"name": "Хаотичный", "text": "одно существо, получающее урон от заклинания: помеха броскам атаки и проверкам характеристик до начала вашего следующего хода", "mech": {"targets": {"count": 1, "kind": ["creature"]}, "rolls": [{"roll": "attack", "whose": "self", "effect": "disadvantage"}, {"roll": "check", "whose": "self", "effect": "disadvantage"}], "until": {"event": "start_turn", "whose": "source"}}}, {"name": "Добрый", "text": "вы или существо, видимое в пределах 30 фт: 3к6 временных хитов", "mech": {"hp_temp": {"dice": "3к6"}, "target_within": 30, "targets": {"count": 1, "kind": ["creature"]}}}, {"name": "Злой", "text": "одно существо, получающее урон от заклинания: ещё 3к6 урона некротической энергией", "mech": {"deals": [{"dice": "3к6", "type": "necrotic"}], "targets": {"count": 1, "kind": ["creature"]}}}], "focus": {"any_class": true}},
      "mech": {"cost": {"type": "free", "if": {"text": "заклинание с метамагией"}}}
     },
     "Осколок эссенции стихийных планов": {
@@ -7929,7 +7929,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "options": [{"name": "Воздух", "text": "взлететь на высоту до 60 фт, не провоцируя атаки"}, {"name": "Земля", "text": "сопротивление урону выбранного вида до начала вашего следующего хода"}, {"name": "Огонь", "text": "одна видимая цель заклинания загорается: 2к10 урона огнём в начале её следующего хода, потом пламя гаснет", "mech": {"deals": [{"dice": "2к10", "type": "fire", "if": {"text": "в начале следующего хода цели"}}], "targets": {"count": 1, "kind": ["creature"]}}}, {"name": "Вода", "text": "существа по вашему выбору в пределах 10 фт: 2к6 урона холодом и спасбросок Силы против Сл ваших заклинаний — при провале отброшено на 10 фт и сбито с ног", "mech": {"area": {"shape": "sphere", "feet": 10, "origin": "self", "except_self": true, "momentary": true}, "deals": [{"dice": "2к6", "type": "cold", "no_save": true}], "strike": {"save": ["str"]}, "in_area": {"applies": ["cond.prone"]}}}]},
+     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "options": [{"name": "Воздух", "text": "взлететь на высоту до 60 фт, не провоцируя атаки"}, {"name": "Земля", "text": "сопротивление урону выбранного вида до начала вашего следующего хода"}, {"name": "Огонь", "text": "одна видимая цель заклинания загорается: 2к10 урона огнём в начале её следующего хода, потом пламя гаснет", "mech": {"deals": [{"dice": "2к10", "type": "fire", "if": {"text": "в начале следующего хода цели"}}], "targets": {"count": 1, "kind": ["creature"]}}}, {"name": "Вода", "text": "существа по вашему выбору в пределах 10 фт: 2к6 урона холодом и спасбросок Силы против Сл ваших заклинаний — при провале отброшено на 10 фт и сбито с ног", "mech": {"area": {"shape": "sphere", "feet": 10, "origin": "self", "except_self": true, "momentary": true}, "deals": [{"dice": "2к6", "type": "cold", "no_save": true}], "strike": {"save": ["str"]}, "in_area": {"applies": ["cond.prone"]}}}], "focus": {"any_class": true}},
      "mech": {"cost": {"type": "free", "if": {"text": "заклинание с метамагией"}}}
     },
     "Очки детального зрения": {
@@ -8778,7 +8778,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "protective_verses", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "protective_verses", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "protective_verses", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Ограждения", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Временные хиты", "spend": {"resource": "protective_verses", "amount": 1}, "text": "когда вы накладываете заклинание школы Ограждения: существо, видимое в пределах 30 фт, получает 2к10 временных хитов", "cost": {"type": "free"}}], "spells": {"spells": [{"spell": "Волшебный замок", "at_will": true, "text": "только на саму книгу, касаясь обложки"}]}},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "protective_verses", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "protective_verses", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "protective_verses", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Ограждения", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Временные хиты", "spend": {"resource": "protective_verses", "amount": 1}, "text": "когда вы накладываете заклинание школы Ограждения: существо, видимое в пределах 30 фт, получает 2к10 временных хитов", "cost": {"type": "free"}}], "spells": {"spells": [{"spell": "Волшебный замок", "at_will": true, "text": "только на саму книгу, касаясь обложки"}]}, "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "free"}]}
     },
     "Свеча мольбы": {
@@ -8841,7 +8841,8 @@
       "чудесный предмет",
       "настройка"
      ],
-     "mech": {"cost": {"type": "action"}, "light": {"bright": 0, "dim": 30, "name": "свеча мольбы"}, "duration": {"amount": 4, "unit": "hour"}, "area": {"shape": "sphere", "feet": 30, "origin": "self"}, "in_area": {"rolls": [{"roll": "attack", "whose": "self", "effect": "advantage", "if": {"text": "мировоззрение совпадает с мировоззрением свечи"}}, {"roll": "save", "whose": "self", "effect": "advantage", "if": {"text": "мировоззрение совпадает с мировоззрением свечи"}}, {"roll": "check", "whose": "self", "effect": "advantage", "if": {"text": "мировоззрение совпадает с мировоззрением свечи"}}]}}
+     "mech": {"cost": {"type": "action"}, "light": {"bright": 0, "dim": 30, "name": "свеча мольбы"}, "duration": {"amount": 4, "unit": "hour"}, "area": {"shape": "sphere", "feet": 30, "origin": "self"}, "in_area": {"rolls": [{"roll": "attack", "whose": "self", "effect": "advantage", "if": {"text": "мировоззрение совпадает с мировоззрением свечи"}}, {"roll": "save", "whose": "self", "effect": "advantage", "if": {"text": "мировоззрение совпадает с мировоззрением свечи"}}, {"roll": "check", "whose": "self", "effect": "advantage", "if": {"text": "мировоззрение совпадает с мировоззрением свечи"}}]}},
+     "build": {"slot": "held"}
     },
     "Свирель канализации": {
      "magic_category": "wondrous",
@@ -8858,7 +8859,7 @@
       "настройка"
      ],
      "mech": {"cost": {"type": "bonus"}, "summons": {"count": 3, "up_to": true, "ids": ["mon.swarm-of-rats"]}},
-     "build": {"resource": {"id": "pipes_of_the_sewers", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "pipes_of_the_sewers", "when": "dawn", "amount": "1к3"}], "spend": {"resource": "pipes_of_the_sewers", "amount": 1, "max": 3}, "slot": "held"}
+     "build": {"resource": {"id": "pipes_of_the_sewers", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "pipes_of_the_sewers", "when": "dawn", "amount": "1к3"}], "spend": {"resource": "pipes_of_the_sewers", "amount": 1, "max": 3}, "slot": "held", "focus": {"as": "Музыкальные инструменты"}}
     },
     "Свирель ужаса": {
      "magic_category": "wondrous",
@@ -8873,7 +8874,7 @@
       "чудесный предмет"
      ],
      "mech": {"cost": {"type": "action"}, "area": {"shape": "sphere", "feet": 30, "origin": "self", "momentary": true}, "strike": {"save": ["wis"], "dc": 15}, "duration": {"amount": 1, "unit": "minute"}, "in_area": {"includes": ["cond.frightened"]}},
-     "build": {"resource": {"id": "pipes_of_haunting", "total": 3, "restore": "dawn"}, "regain": [{"resource": "pipes_of_haunting", "when": "dawn", "amount": "1к3"}], "slot": "held"}
+     "build": {"resource": {"id": "pipes_of_haunting", "total": 3, "restore": "dawn"}, "regain": [{"resource": "pipes_of_haunting", "when": "dawn", "amount": "1к3"}], "slot": "held", "focus": {"as": "Музыкальные инструменты"}}
     },
     "Седло кавалериста": {
      "magic_category": "wondrous",
@@ -9485,7 +9486,7 @@
      "rarity": ["legendary"],
      "attunement": "требуется настройка существом со злым мировоззрением",
      "text": "Этот предмет символизирует чистое зло. Существа, чьё мировоззрение и не доброе и не злое, получают урон некротической энергией 6к6, когда прикасаются к талисману. Доброе существо получает урон некротической энергией 8к6, когда прикасается к талисману. Все эти существа получают такой же урон каждый раз, когда оканчивают ход, держа или неся талисман.\n\nЕсли вы — злой жрец или паладин, вы можете использовать талисман как святой символ, и вы получаете бонус +2 к броскам атаки заклинаний, пока носите или держите его.\n\nУ талисмана есть 6 зарядов. Если вы носите или держите его, вы можете действием потратить 1 заряд и выбрать одно существо, которое видите находящимся на полу в пределах 120 футов от вас. Если у цели доброе мировоззрение, под ней откроется огненная расщелина. Цель должна преуспеть в спасброске Ловкости со Сл 20, иначе она упадёт в расщелину и уничтожится, не оставив после себя останков.\n\nРасщелина после этого закрывается, не оставляя следов. Когда вы тратите последний заряд, талисман растворяется дурно пахнущей слизью и уничтожается.",
-     "build": {"slot": "none", "spell_bonus": {"attack": 2, "classes": ["Жрец", "Паладин"]}, "requires": {"alignment": ["Законно-злой", "Нейтрально-злой", "Хаотично-злой"]}, "resource": {"id": "talisman_of_ultimate_evil", "total": 6, "unit": "зар."}},
+     "build": {"slot": "none", "spell_bonus": {"attack": 2, "classes": ["Жрец", "Паладин"]}, "requires": {"alignment": ["Законно-злой", "Нейтрально-злой", "Хаотично-злой"]}, "resource": {"id": "talisman_of_ultimate_evil", "total": 6, "unit": "зар."}, "focus": {"as": "Священный символ"}},
      "source": "DMG",
      "tags": [
       "магический предмет",
@@ -9519,7 +9520,7 @@
      "rarity": ["legendary"],
      "attunement": "требуется настройка существом с добрым мировоззрением",
      "text": "Этот талисман — могущественный символ добра. Существа, чьё мировоззрение и не доброе и не злое, получают урон излучением 6к6, когда прикасаются к талисману. Злое существо получает урон излучением 8к6, когда прикасается к талисману. Все эти существа получают такой же урон каждый раз, когда оканчивают ход, держа или неся талисман.\n\nЕсли вы — добрый жрец или паладин, вы можете использовать талисман как святой символ, и вы получаете бонус +2 к броскам атаки заклинаний, пока носите или держите его.\n\nУ талисмана есть 7 зарядов. Если вы носите или держите его, вы можете действием потратить 1 заряд и выбрать одно существо, которое видите находящимся на полу в пределах 120 футов от вас. Если у цели злое мировоззрение, под ней откроется огненная расщелина.\n\nЦель должна преуспеть в спасброске Ловкости со Сл 20, иначе она упадёт в расщелину и уничтожится, не оставив после себя останков. Расщелина после этого закрывается, не оставляя следов. Когда вы тратите последний заряд, талисман распадается искрами золотистого света и уничтожается.",
-     "build": {"slot": "none", "spell_bonus": {"attack": 2, "classes": ["Жрец", "Паладин"]}, "requires": {"alignment": ["Законно-добрый", "Нейтрально-добрый", "Хаотично-добрый"]}, "resource": {"id": "talisman_of_pure_good", "total": 7, "unit": "зар."}},
+     "build": {"slot": "none", "spell_bonus": {"attack": 2, "classes": ["Жрец", "Паладин"]}, "requires": {"alignment": ["Законно-добрый", "Нейтрально-добрый", "Хаотично-добрый"]}, "resource": {"id": "talisman_of_pure_good", "total": 7, "unit": "зар."}, "focus": {"as": "Священный символ"}},
      "source": "DMG",
      "tags": [
       "магический предмет",
@@ -10203,7 +10204,7 @@
      "rarity": ["legendary"],
      "attunement": "требуется настройка волшебником",
      "text": "У этого толстого тома с кожаным переплётом к обложке пришит язык. Всего существует пять таких томов, и никто не может сказать, какой из них оригинальный. Жуткое украшение на обложке первого тома когда-то было языком вероломного слуги лича-бога Векны, хранителя тайн. Языки на обложках четырёх копий принадлежали заклинателям, предавшим Векну. Первые несколько страниц каждого тома исписаны непонятными каракулями. Оставшиеся страницы девственно чисты.\n\nЕсли вы можете настроиться на этот том, вы можете использовать его в качестве магической фокусировки. Кроме того, держа этот том в руке, вы можете бонусным действием наложить заклинание, которое вы в него записали, не тратя ячейку заклинания и не используя ни вербальный, ни соматический компонент. Вы не можете повторно использовать это свойство тома до следующего рассвета.\n\nБудучи настроенным на эту книгу, вы можете оторвать язык с обложки. Если вы это сделаете, все заклинания, записанные в ней, мгновенно стираются.\n\nВекна следит за всеми, кто использует этот том. Он также записывает в книгу таинственные сообщения. Эти сообщения появляются в полночь и исчезают после прочтения.",
-     "build": {"requires": {"class": ["Волшебник"]}, "resource": {"id": "tome_of_the_stilled_tongue", "total": 1, "restore": "dawn"}},
+     "build": {"requires": {"class": ["Волшебник"]}, "resource": {"id": "tome_of_the_stilled_tongue", "total": 1, "restore": "dawn"}, "focus": {"as": "Магическая фокусировка"}},
      "source": "DMG",
      "tags": [
       "магический предмет",
@@ -10345,7 +10346,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Изобретатель"]}, "resource": {"id": "all_purpose_tool", "total": 1, "restore": "dawn", "label": "заговор", "unit": "исп."}}
+     "build": {"slot": "held", "requires": {"class": ["Изобретатель"]}, "resource": {"id": "all_purpose_tool", "total": 1, "restore": "dawn", "label": "заговор", "unit": "исп."}, "focus": {"as": "Инструменты ремесленников"}}
     },
     "Универсальный инструмент, +1": {
      "base": "Универсальный инструмент",
@@ -10448,7 +10449,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "resource": {"id": "bloodwell_vial", "total": 1, "restore": "dawn", "label": "чародейство", "unit": "исп."}}
+     "build": {"slot": "none", "requires": {"class": ["Чародей"]}, "resource": {"id": "bloodwell_vial", "total": 1, "restore": "dawn", "label": "чародейство", "unit": "исп."}, "focus": {"any_class": true}}
     },
     "Флакон с кровью, +1": {
      "base": "Флакон с кровью",
@@ -10515,7 +10516,7 @@
       "чудесный предмет",
       "настройка"
      ],
-     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "libram_of_souls_and_flesh", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "libram_of_souls_and_flesh", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "libram_of_souls_and_flesh", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Некромантии", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Облик нежити", "spend": {"resource": "libram_of_souls_and_flesh", "amount": 1}, "text": "действием на 10 минут: вы выглядите нежитью, нежить безразлична к вам, пока вы не нанесёте ей урон; конец — если вы наносите урон или заставляете совершить спасбросок", "cost": {"type": "action"}}]},
+     "build": {"slot": "held", "requires": {"class": ["Волшебник"]}, "resource": {"id": "libram_of_souls_and_flesh", "total": 3, "restore": "dawn", "unit": "зар."}, "regain": [{"resource": "libram_of_souls_and_flesh", "when": "dawn", "amount": "1к3"}], "options": [{"name": "Замена подготовленного заклинания", "spend": {"resource": "libram_of_souls_and_flesh", "amount": 1}, "text": "1 минута изучения: одно подготовленное заклинание волшебника — на другое из книги школы Некромантии", "cost": {"type": "time", "time": "1 минута"}}, {"name": "Облик нежити", "spend": {"resource": "libram_of_souls_and_flesh", "amount": 1}, "text": "действием на 10 минут: вы выглядите нежитью, нежить безразлична к вам, пока вы не нанесёте ей урон; конец — если вы наносите урон или заставляете совершить спасбросок", "cost": {"type": "action"}}], "focus": {"classes": ["Волшебник"]}},
      "mech": {"cost": [{"type": "time", "time": "1 минута"}, {"type": "action"}]}
     },
     "Фонарь обнаружения": {
@@ -10530,7 +10531,8 @@
       "необычный",
       "чудесный предмет"
      ],
-     "mech": {"light": {"bright": 30, "dim": 30, "name": "фонарь обнаружения"}}
+     "mech": {"light": {"bright": 30, "dim": 30, "name": "фонарь обнаружения"}},
+     "build": {"slot": "held"}
     },
     "Хрустальный шар": {
      "magic_category": "wondrous",

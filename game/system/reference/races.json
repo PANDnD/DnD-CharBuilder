@@ -1299,7 +1299,7 @@
      "title": "Свирепые атаки",
      "race": "Полуорк",
      "text": "Если вы совершили критическое попадание рукопашной атакой оружием, вы можете добавить к итоговому урону еще одну кость урона этого оружия.",
-     "mech": {"cost": {"type": "on_attack"}},
+     "mech": {"cost": {"type": "on_attack"}, "rolls": [{"roll": "damage", "whose": "self", "effect": "crit_extra", "mode": "melee", "if": {"from": ["item_weapon_attack"]}}]},
      "source": "PHB",
      "tags": ["раса", "особенность расы", "полуорк"]
     },

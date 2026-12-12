@@ -14,7 +14,7 @@ import copy
 from .build import build
 from .gearrow import needs_attunement
 from .slots import (_row, attuned_of, back_to_stack, base_name, counted_attuned, held_hands, refused_attuned,
-                    take_one, take_to_wear, over_attunement, place_of, worn_marked)
+                    take_one, take_to_wear, over_attunement, place_limit, place_of, worn_marked)
 from .stackcount import StackError, count_of, item_words, sheet_item, title_, with_count
 from .update import _mark_worn
 
@@ -171,8 +171,9 @@ def _slot_cells(refs, items, rows):
     """
     Ячейки окна по местам словаря `slot` в его порядке: место с пределом — всегда, без предела (наготове, без
     места) — когда есть вещь. `used` — надетых строк; у «в руках» — сумма рук (`slots.held_hands`: щит держит одну; у
-    листа, правленого руками, бывает больше предела), предел — рук. Что в ячейке надето и что подходит — строки `rows`
-    (`item_rows`) с её местом (`slot`) и отметкой `worn`.
+    листа, правленого руками, бывает больше предела), предел — рук; у прочих — `slots.place_limit` (на шее с
+    надетым священным символом — на одну больше). Что в ячейке надето и что подходит — строки `rows` (`item_rows`) с
+    её местом (`slot`) и отметкой `worn`.
     """
     slot = refs.dictionary()['slot']
     limits, out = slot.get('limits') or {}, []
@@ -181,7 +182,7 @@ def _slot_cells(refs, items, rows):
         if code not in limits and not mine:
             continue
         used = sum(n for _name, n in held_hands(refs, items)) if code == 'held' else sum(x['worn'] for x in mine)
-        out.append({'id': code, 'label': label, 'limit': limits.get(code), 'used': used})
+        out.append({'id': code, 'label': label, 'limit': place_limit(refs, items, code), 'used': used})
     return out
 
 
@@ -190,7 +191,8 @@ def item_rows(refs, items, result):
     Вещи окна «Экипировка» готовыми полями — по размеченному списку `items`, в его порядке, и его сборке `result`
     (`marked_build`): [{name, title — название без пометки места (`slots.base_name`: по нему страница находит
     вещь после правки), slot — место или None, worn, count, attunable — запись требует настройки, attuned, refused —
-    фраза книги, если герою не настроиться, unchecked — что не проверено}]. Вердикт настройки — сборки
+    фраза книги, если герою не настроиться, unchecked — что не проверено, attached — закреплённая на ней вещь
+    (`chargen.attach`: эмблема на щите) или None}]. Вердикт настройки — сборки
     (`result['attunement']`, по названию — ключу строки); у вещи без условия — `refused` None.
     """
     verdict = {x['name']: x for x in result['attunement']}
@@ -200,7 +202,7 @@ def item_rows(refs, items, result):
         rows.append({'name': x['name'], 'title': base_name(refs, x, items), 'slot': place_of(refs, x),
                      'worn': bool(x.get('worn')), 'count': sheet_item(x)[1], 'attunable': attunable(refs, x),
                      'attuned': bool(x.get('attuned')), 'refused': said.get('refused'),
-                     'unchecked': list(said.get('unchecked') or [])})
+                     'unchecked': list(said.get('unchecked') or []), 'attached': x.get('attached')})
     return rows
 
 

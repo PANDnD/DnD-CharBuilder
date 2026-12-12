@@ -228,6 +228,23 @@ def place_of(refs, x):
     return gear_field(refs, x, 'slot')
 
 
+def focus_for(refs, x, class_id):
+    """
+    Служит ли вещь листа `x` заклинательной фокусировкой заклинаний класса `class_id`: её `build.focus` (записи, основы
+    или группы — `gear_field`: «Магическая фокусировка» у жезла) называет класс (`classes`), любой класс
+    (`any_class`) или мирскую фокусировку, чьи классы берутся (`as`: посох 2024 — как «Мистический фокусирующий
+    предмет»). Носитель прикреплённой вещи (`attached`: щит с эмблемой, `chargen.attach`) — фокусировка, если она
+    фокусировка. Надета ли вещь на своё место, решает читатель (`place_of`).
+    """
+    for thing in (x, {'name': x['attached']} if x.get('attached') else None):
+        focus = (gear_field(refs, thing, 'focus') or {}) if thing else {}
+        if focus.get('as'):
+            focus = refs.build(focus['as']).get('focus') or {}
+        if focus.get('any_class') or class_id in (focus.get('classes') or ()):
+            return True
+    return False
+
+
 def gear_field(refs, x, field):
     """
     Поле `build` `field` вещи листа `x` или None: её записи; у магической вещи на основе (`item_base`: «Доспех, +1» на
@@ -277,10 +294,34 @@ def held_hands(refs, items, name=_row_name):
     return out
 
 
+def place_limit(refs, items, place):
+    """
+    Сколько вещей места `place` можно надеть разом листу `items`: предел `limits` словаря `slot`; сверх него — одна
+    надетая вещь групп `over_limit` этого места (`_in_groups`: на шее — священный символ и ещё одна вещь, слово игрока
+    12.12). Места без предела — None. Читатели — отказ `overflow` и ячейка окна «Экипировка» (`equip._slot_cells`).
+    """
+    slot = refs.dictionary().get('slot') or {}
+    limit, groups = (slot.get('limits') or {}).get(place), (slot.get('over_limit') or {}).get(place)
+    if limit is None or not groups:
+        return limit
+    return limit + int(any(x.get('worn') and place_of(refs, x) == place and _in_groups(refs, x, groups) for x in items))
+
+
+def _in_groups(refs, x, groups):
+    """Вещь листа `x` — из групп `groups`: её запись или основа — группа, вещь группы (`category`) или служит как она
+    (фокусировка `as`: «Амулет благочестия» — священный символ)."""
+    rid, _n = sheet_item(x)
+    for r in (rid, item_base(refs, rid, (x.get('ref') or {}).get('of'))):
+        if r and r in refs.records and (r in groups or refs.records[r].get('category') in groups
+                                        or (refs.build(r).get('focus') or {}).get('as') in groups):
+            return True
+    return False
+
+
 def overflow(refs, items, name=_row_name):
     """
-    [почему так не надеть] для надетых вещей листа: больше, чем `limits` их места (одна пара
-    обуви, один плащ, колец — 10), надетая вещь в нескольких штуках («Щит ×2» — надевается
+    [почему так не надеть] для надетых вещей листа: больше, чем предел их места (`place_limit`: одна пара
+    обуви, один плащ, колец — 10, на шее — и священный символ сверх одной вещи), надетая вещь в нескольких штуках («Щит ×2» — надевается
     один; так бывает только у листа, правленого руками: `dm char item --wear` отделяет одну сам,
     `take_to_wear`; боеприпасы наготове, `ammo`, — стопкой можно) и занято
     больше рук, чем две: предел `held` — сумма рук вещей в руках (`hands_needed`) и надетого щита.
@@ -300,9 +341,10 @@ def overflow(refs, items, name=_row_name):
         if item_place:
             by_place.setdefault(item_place, []).append(name(x))
     for item_place, names in by_place.items():
-        if item_place in limits and item_place != 'held' and len(names) > limits[item_place]:
+        limit = place_limit(refs, items, item_place)
+        if limit is not None and item_place != 'held' and len(names) > limit:
             out.append('надето больше, чем можно (%s — %d): %s'
-                       % (captions.get(item_place, item_place), limits[item_place], ', '.join(names)))
+                       % (captions.get(item_place, item_place), limit, ', '.join(names)))
     on_hand = held_hands(refs, items, name)
     if 'held' in limits and sum(n for _name, n in on_hand) > limits['held']:
         out.append('заняты больше рук, чем есть (%d): %s'
@@ -527,9 +569,9 @@ def linked_text(refs, x, about):
 def _stackable(x):
     """
     Может ли вещь лежать в стопке: не настроена, не привязана к умению, не копия изобретателя, без ссылки на чужой
-    счётчик зарядов (`counter`).
+    счётчик зарядов (`counter`), без прикреплённой вещи (`attached`: щит с эмблемой, `chargen.attach`).
     """
-    return not (x.get('attuned') or x.get('bound') or x.get('infusion') or x.get('counter'))
+    return not (x.get('attuned') or x.get('bound') or x.get('infusion') or x.get('counter') or x.get('attached'))
 
 
 def joins(refs, a, b, items=()):

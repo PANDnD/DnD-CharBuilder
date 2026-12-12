@@ -528,8 +528,16 @@ def _diff_features(s, o, n, before):
     # текст умения, правленый в листе (не тот, что дала сборка старого рецепта), — как в листе:
     # «Воинское звание» Горты — своя рота, а не книжный абзац
     made = {x['name']: x.get('text') for x in before['sheet'].get('features') or []}
-    edited = {x['name']: x['text'] for x in o.get('features') or []
-              if x['name'] in made and 'text' in x and not _same_text(x['text'], made[x['name']])}
+    # умение под прежней подписью сборки — по записи (`ref`): его правленый текст переходит к новой подписи
+    made_by_ref = {x['ref']['id']: x['name'] for x in before['sheet'].get('features') or []
+                   if (x.get('ref') or {}).get('id')}
+    old_names = {x['name'] for x in o.get('features') or []}
+    edited = {}
+    for x in o.get('features') or []:
+        name = x['name'] if x['name'] in made else made_by_ref.get((x.get('ref') or {}).get('id'))
+        if name and (name == x['name'] or name not in old_names) and 'text' in x \
+                and not _same_text(x['text'], made[name]):
+            edited[name] = x['text']
     features_ = [dict(x, star=_stem(x['name']) in star, **({'text': edited[x['name']]}
                                                            if x['name'] in edited else {}))
               for x in n.get('features') or []]
@@ -550,9 +558,11 @@ def _diff_features(s, o, n, before):
         if x['name'] not in name_set and _stem(x['name']) not in stems:
             changes.append('убрано умение: %s' % x['name'])
     # умения из игры — как были; пункты от вещей и заговоров-клинков (`from`) старого листа — нет:
-    # их даёт новый
+    # их даёт новый; и умение конструктора под прежней подписью — запись (`ref`) та же, что у умения нового листа
+    # (сборка поменяла скобки: «Свирепые атаки (полуорк)» → «… (+1 кость на крите)»)
+    new_refs = {(x.get('ref') or {}).get('id') for x in features_} - {None}
     features_ += [x for x in o.get('features') or [] if x['name'] not in own_before and x['name'] not in name_set
-               and not x.get('from')]
+               and not x.get('from') and (x.get('ref') or {}).get('id') not in new_refs]
     s['features'] = features_
     return changes
 
