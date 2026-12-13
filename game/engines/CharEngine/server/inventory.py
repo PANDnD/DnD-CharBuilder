@@ -24,9 +24,13 @@ from chargen.stackcount import (ItemsError, StackError, item_words, rows, stack_
 from . import editions
 
 
+SHOWN_ONLY = ("tables", "focusMark")   # поля строк листа только для показа: их сборка кладёт заново
+
+
 def bare(rows):
-    """Строки списка без таблиц записей: их сборка кладёт заново из справочника (`inventory.with_tables`)."""
-    return [{k: v for k, v in x.items() if k != "tables"} for x in rows]
+    """Строки списка без полей показа (`SHOWN_ONLY`): таблиц записей (`inventory.with_tables`) и метки фокусировки
+    (`sheet_spell_numbers._mark_foci`) — их сборка кладёт заново."""
+    return [{k: v for k, v in x.items() if k not in SHOWN_ONLY} for x in rows]
 
 
 def kit_of(result):
@@ -86,14 +90,15 @@ def tips(r, items):
     return out
 
 
-def page_rows(r, items, board_rows):
+def page_rows(r, items, board_rows, sheet_rows):
     """
     Строки списка `items` для показа страницей (`itemRows`), по порядку: `board_rows` (`equip.item_rows`: название,
-    место, «надето», счёт, настройка), сюжетная ли (`quest`, ★ листа) и подсказки (`tips`). Только показ: в список и в
-    лист они не идут.
+    место, «надето», счёт, настройка), сюжетная ли (`quest`, ★ листа), метка фокусировки (`focusMark` строки листа
+    `sheet_rows` — того же списка в том же порядке; нет — None) и подсказки (`tips`). Только показ: в список и в лист
+    они не идут.
     """
-    return [dict(row, quest=bool(x.get("quest")), **about)
-            for x, row, about in zip(items, board_rows, tips(r, items))]
+    return [dict(row, quest=bool(x.get("quest")), focusMark=y.get("focusMark"), **about)
+            for x, y, row, about in zip(items, sheet_rows, board_rows, tips(r, items))]
 
 
 def _remove(r, items, body):

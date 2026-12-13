@@ -128,6 +128,8 @@ class Sheet:
         self._sheet_items(s, val)
         bl['spells'] = self._sheet_spells(bl['spells'], modifier, pb, self.sheet_axis_level(), slots, blades,
                                              weapon_spells, rolls, s['equipment'])
+        # метка фокусировок в снаряжении — по строкам оружия вкладки (вещь оружия договора)
+        self._mark_foci(s['equipment'], bl['spells']['weapons'])
         self._sheet_spent(s, bl['spells'], superseded)
         self._regain_rows(s)
         self._sheet_header(bl['meta'])
@@ -495,8 +497,8 @@ class Sheet:
 
     def _sheet_spells(self, blank, modifier, pb, level, slots, blades, weapon_spells, rolls, equipment):
         """
-        Вкладка заклинаний (`spells`): заклинательство (строка «Материал» — по вещам листа `equipment` и строкам оружия:
-        `castparts`), строки оружия, заклинания по уровням,
+        Вкладка заклинаний (`spells`): заклинательство (фокусировка — по вещам листа `equipment` и строкам оружия),
+        строки оружия, заклинания по уровням,
         владение снаряжением, легенда бланка (`blank` — блок `spells` бланка), сколько можно
         подготовить; без заклинаний — только оружие и владения. Пометки атаки (`rolls`) — у
         каждой строки оружия (пометки проверок с владением — у инструментов списка `tools`, `tool_rows`). `level` — уровень героя

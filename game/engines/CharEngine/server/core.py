@@ -707,10 +707,7 @@ def build_sheet(body: dict = Body(...), levelup: bool = False):
                     # компетентность плута — навыки и воровские инструменты одним выбором
                     o["group"] = {"skills": "Навыки", "tools": "Инструменты", "expertise": "Навыки",
                                   "expertise_tools": "Инструменты"}[ref]
-    result["items"] = inventory.bare(result["sheet"]["sheet"].get("equipment") or [])
-    rows = equip.item_rows(r, result["items"], result)
-    result["equip"] = equip.board(r, result["items"], result, rows)
-    result["itemRows"] = inventory.page_rows(r, result["items"], rows)
+    _item_fields(r, result)
     result["unprepared"] = unprepared_by_class((result["sheet"].get("spells") or {}).get("levels"))
     result["proficiencies"] = {k: [{"id": x, "title": r.title(x), "tip": info.tip(r, x)} for x in ids]
                              for k, ids in result["proficiencies"].items()}
@@ -722,6 +719,19 @@ def build_sheet(body: dict = Body(...), levelup: bool = False):
     return {**{k: v for k, v in result.items() if k not in ("kit", "attunement")},
             "errors": [e.record() for e in result["errors"]],
             "recipe": recipe, "classes_line": classes_line(r, recipe)}
+
+
+def _item_fields(r, result):
+    """
+    Вещи ответа сборки `result`: `items` — список героя (строки листа без полей показа, `inventory.bare`), `equip` —
+    окно «Экипировка» (`equip.board`), `itemRows` — строки показа (`inventory.page_rows`: с меткой фокусировки
+    строк листа).
+    """
+    sheet_rows = result["sheet"]["sheet"].get("equipment") or []
+    result["items"] = inventory.bare(sheet_rows)
+    rows = equip.item_rows(r, result["items"], result)
+    result["equip"] = equip.board(r, result["items"], result, rows)
+    result["itemRows"] = inventory.page_rows(r, result["items"], rows, sheet_rows)
 
 
 @app.post("/api/level")

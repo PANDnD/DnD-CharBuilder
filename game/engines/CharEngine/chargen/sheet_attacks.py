@@ -345,7 +345,7 @@ class Attacks:
         focus = list(dict.fromkeys(c for _rid, wb in wpn.bonuses for c in (wb.get('focus') or {}).get('classes') or ()))
         if focus:
             # оружие — заклинательная фокусировка этих классов (`weapon_bonus.focus`: оружие договора) — машинной
-            # пометкой: строка «Материал» листа по ней и отметке `held` знает фокусировку в руке (`castparts.parts`)
+            # пометкой: бой по ней и отметке `held` знает фокусировку в руке (`castparts.parts`)
             line['focus'] = focus
         if wpn.unarmed:
             # безоружный удар и природное оружие — машинной пометкой: бой по ней знает, что это не оружие-предмет

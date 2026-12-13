@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
 """
 Лист героя, вкладка «Заклинания»: числа заклинательства — модификатор, СЛ, атака, строки чисел
-классов и вещей, источники чисел.
+классов и вещей, источники чисел; фокусировки классов — плитка «Фокусировка» и метка тех же вещей в снаряжении
+(`_mark_foci`: одно правило `castparts.focus_rows`).
 """
 from .common import signed, at_level
 from .abilities import ability_captions
-from .castparts import material_replaced, material_words, parts
+from .castparts import focus_names, focus_rows
 from .refs import RefError
 from .sheet_html import name_html, to_html
 from .sheet_spells import CLASS_ROW, CLASS_ROW_ID, SPELL_DC, spell_mod
-from .spellprops import MATERIAL_LETTER
 
 
 def best_ability(abilities, mods):
@@ -87,12 +87,12 @@ class SpellNumbers:
 
     def _spellcasting_rows(self, modifier, pb, equipment, weapons):
         """
-        Строки «Заклинательство»: у заклинателя — характеристика, СЛ, атака, фокусировка, у волшебника — сколько в
-        книге; у особенности с заклинаниями (`build.spells`) не от характеристики класса — своя строка: «Дьявольское
-        наследие (тифлинг) — ХАР +3, СЛ 13, атака +5» (`_not_from_class`); чем сейчас заменить материал — строки
-        «Материал» по вещам листа `equipment` и строкам оружия `weapons` (`_material_rows`). Порядок — по видам (слово
+        Строки «Заклинательство»: у заклинателя — характеристика, СЛ, атака, фокусировка (по вещам листа `equipment` и
+        строкам оружия `weapons`: `_focus_row`), у волшебника — сколько в книге; у особенности с заклинаниями (`build.spells`) не от характеристики класса — своя строка: «Дьявольское
+        наследие (тифлинг) — ХАР +3, СЛ 13, атака +5» (`_not_from_class`). Порядок — по видам (слово
         игрока 20.11): сперва все строки чисел (классов по порядку взятия, особенностей, вещей), потом все фокусировки,
-        потом «Материал», потом книга.
+        потом книга. Чем заменить материальный компонент, лист не пишет (слово игрока 13.12): это проверяет бой
+        (`castparts`).
         Числа для боя — полями той строки, что называет характеристику источника (`_number_fields`);
         `of` строки — источники, чьи числа в ней: у строки «Характеристика» класса — все без своей строки
         (`_not_from_class`), у строки особенности — её записи (особенностей с одинаковыми числами строка одна, подписи
@@ -104,9 +104,9 @@ class SpellNumbers:
         lines, focus_rows, prepare_rows = [], [], []
         classes = self._caster_classes()
         for cls, _rid, sc in classes:
-            numbers, focus_row, prepare_row = self._class_rows(cls, len(classes) > 1, sc, modifier, pb, captions)
+            numbers, prepare_row = self._class_rows(cls, len(classes) > 1, sc, modifier, pb, captions)
             lines += numbers
-            focus_rows += focus_row
+            focus_rows += self._focus_row(cls, len(classes) > 1, sc, equipment, weapons)
             prepare_rows += prepare_row
         # Особенности со своей характеристикой — одной строкой на одинаковые числа (характеристика, СЛ, атака и окно
         # бонусов): умения класса без его заклинательства — «Монах — МДР +3, СЛ 13, атака +5»; вид и черта с теми же
@@ -130,8 +130,7 @@ class SpellNumbers:
                 continue
             before[same] = line
             lines.append(line)
-        lines += (self._item_number_rows(modifier, pb, captions) + focus_rows
-                  + self._material_rows(classes, equipment, weapons) + prepare_rows)
+        lines += self._item_number_rows(modifier, pb, captions) + focus_rows + prepare_rows
         self._mark_same([line for line in lines if 'classTitle' in line], 'v', 'hint')
         sources = [s for s in self._spell_sources() if not self._own_number_row(s)]
         for line in lines:
@@ -142,8 +141,8 @@ class SpellNumbers:
     def _class_rows(self, class_, several, sc, modifier, pb, captions):
         """
         Строки «Заклинательства» класса героя `class_` с заклинательством `sc` (PHB, гл. 6, мультикласс: у каждого класса
-        своя характеристика, СЛ и атака) по видам: (строки чисел, фокусировка, строки подготовки). Заклинатель один (`several`
-        ложно) — «Характеристика» (`CLASS_ROW`), «СЛ спасброска», «Атака заклинанием», фокусировка, у волшебника — сколько
+        своя характеристика, СЛ и атака) по видам: (строки чисел, строки подготовки). Заклинатель один (`several`
+        ложно) — «Характеристика» (`CLASS_ROW`), «СЛ спасброска», «Атака заклинанием», у волшебника — сколько
         в книге. Двое и больше — строка класса «Жрец — МДР +3, СЛ 13, атака +5» (как у умения без заклинательства) и его
         «Фокусировка (Жрец)», «В книге (Волшебник)»; у каждой — `classTitle`, подпись класса, и ключ показа `same`
         (`_mark_same`): строки разных классов с одним ключом стол показывает одной («Колдун/Паладин»). Сколько заговоров
@@ -165,9 +164,7 @@ class SpellNumbers:
                     **self._spell_row_window(dc, attack, class_)}]
         whose, hint = self._whose(class_, several), self._hint(class_, several)
         out[0].update(whose)
-        # Фокусировки у следопыта нет — нет и строки. Кто готовит — «Подготовлено X / Y» стол считает сам
-        # (`spells.prepare`); у волшебника — сколько в книге.
-        focus_row = [dict({'k': 'Фокусировка' + hint, 'v': to_html(sc['focus'])}, **whose)] if sc.get('focus') else []
+        # Кто готовит — «Подготовлено X / Y» стол считает сам (`spells.prepare`); у волшебника — сколько в книге.
         # строки подготовки: сколько в книге (волшебник) и сколько подготовленных сменить после Долгого отдыха
         # (`prepare_change` 2024: паладин, следопыт — одно; меняет в игре `dm char prepare`)
         prepare_row = [dict({'k': 'В книге' + hint, 'v': str(len(self.spellbook))}, **whose)] \
@@ -175,7 +172,23 @@ class SpellNumbers:
         if sc.get('prepare_change'):
             prepare_row.append(dict({'k': 'Смена подготовленных' + hint,
                                      'v': '%d после Долгого отдыха' % sc['prepare_change']}, **whose))
-        return out, focus_row, prepare_row
+        return out, prepare_row
+
+    def _focus_row(self, class_, several, sc, equipment, weapons):
+        """
+        Строка «Фокусировка» класса героя `class_` с заклинательством `sc` (у нескольких заклинателей — «Фокусировка
+        (Жрец)» с подписью класса): первая фокусировка класса в инвентаре — вещах листа `equipment` и вещи оружия
+        договора из строк `weapons` (`castparts.focus_names`: та, что выбрана набором при создании), остальные — окном
+        (`hint`), без отметок «надето» (слово игрока 13.12). В инвентаре нет — вид фокусировки заклинательства
+        («символ религии»). Фокусировки в заклинательстве нет (следопыт 2014) — строки нет.
+        """
+        if not sc.get('focus'):
+            return []
+        names = [name_html(n) for n in focus_names(self.refs, equipment, weapons, class_, sc)]
+        row = {'k': 'Фокусировка' + self._hint(class_, several), 'v': names[0] if names else to_html(sc['focus'])}
+        if names[1:]:
+            row['hint'] = ['ещё в инвентаре:'] + names[1:]
+        return [dict(row, **self._whose(class_, several))]
 
     def _whose(self, class_, several):
         """Подпись класса строки заклинательства (`classTitle`) — у нескольких заклинателей, у одного — нет."""
@@ -185,36 +198,23 @@ class SpellNumbers:
         """Хвост названия строки — класс в скобках («Фокусировка (Жрец)») у нескольких заклинателей, у одного — ''."""
         return ' (%s)' % self.refs.title(class_) if several else ''
 
-    def _material_rows(self, classes, equipment, weapons):
+    def _mark_foci(self, equipment, weapons):
         """
-        Строки «Материал»: чем сейчас заменить материальный компонент без стоимости (`castparts`: фокусировка класса на
-        своём месте, мешочек при свободной руке) по вещам листа `equipment` и строкам оружия `weapons`. У каждого класса-заклинателя `classes` (`_caster_classes`) — «Материал», у нескольких —
-        «Материал (Жрец)»; класс без фокусировки в заклинательстве (`focus`: следопыт, мистический рыцарь 2014) — только
-        мешочек; правила фокусировки класса — его заклинательство `sc` (изобретатель — только в руках). У заклинаний
-        прочих источников — раса, черта, умение класса без заклинательства — тоже только мешочек (фокусировку даёт
-        заклинательство класса; слово игрока 12.12): строка на класс источника («Материал (Монах)»; без
-        класса — с источниками: «Материал (Дьявольское наследие (тифлинг))»), только если у известного от него
-        (`known_ones`; всегда подготовленные и способы — только у заклинателей и известных) есть материал, который
-        заменяется (`castparts.material_replaced`) и способ не снимает (`no_components`: «М»); вещи (их способы без
-        компонентов) строки не дают.
+        Метка строк снаряжения листа `equipment`, что служат фокусировкой классу-заклинателю героя (`focus_rows`, вещь
+        оружия договора — по строкам оружия `weapons`), — поле показа `focusMark` (слово игрока 13.12): «фокусировка»;
+        у двух и больше классов с фокусировкой — с классами: «фокусировка: Жрец». Фокусировка чужого класса (символ
+        религии волшебника) — без метки. Прежняя метка снимается: строки приходят из прошлого листа; обновление листа
+        (`update._diff_header`) берёт метки этой сборки.
         """
-        several = len(classes) > 1
-        out = [dict(self._whose(cls, several), k='Материал' + self._hint(cls, several),
-                    v=material_words(parts(self.refs, equipment, weapons, cls if sc.get('focus') else None, sc)))
-               for cls, _rid, sc in classes]
-        casters, others = {cls for cls, _rid, _sc in classes}, {}
-        for x, given in self.known_ones.items():
-            for origin in [v['from'] for v in given]:
-                cls = self.record_class(origin)
-                if cls in casters or origin in self.item_spells or not material_replaced(self.refs, self.refs.records[x]) \
-                        or MATERIAL_LETTER in (self._source_way(x, origin).get('no_components') or ()):
-                    continue
-                others.setdefault(cls, []).append(origin)
-        for cls, origins in others.items():
-            whose = self.refs.title(cls) if cls else ', '.join(dict.fromkeys(self._spell_whose(r) for r in origins))
-            out.append({'k': 'Материал (%s)' % whose,
-                        'v': material_words(parts(self.refs, equipment, weapons, None))})
-        return out
+        classes = [(cls, sc) for cls, _rid, sc in self._caster_classes() if sc.get('focus')]
+        whose = {}
+        for cls, sc in classes:
+            for x in focus_rows(self.refs, equipment, weapons, cls, sc):
+                whose.setdefault(id(x), []).append(self.refs.title(cls))
+        for x in equipment:
+            x.pop('focusMark', None)
+            if id(x) in whose:
+                x['focusMark'] = 'фокусировка' + (': ' + ', '.join(whose[id(x)]) if len(classes) > 1 else '')
 
     def _caster_classes(self):
         """[(класс, запись, `spellcasting`)] заклинательств классов героя по порядку взятия (`spellcasting`)."""

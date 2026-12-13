@@ -265,7 +265,7 @@ def update(old, old_recipe, recipe, refs, from_items=False, items=None, old_refs
 def _diff_header(out, old, before, new_sheet, gear_items, gear_lines, refs):
     """
     Подзаголовок — из нового листа; имя и монеты — из нового, если игра их не меняла (в листе — как в собранном из
-    старого рецепта); снаряжение — вещи листа (`_gear`) с таблицами из записи; сборки конструктора (`BUILDER`) нет.
+    старого рецепта); снаряжение — вещи листа (`_gear`) с таблицами из записи и меткой фокусировки сборки; сборки конструктора (`BUILDER`) нет.
     → строки изменений.
     """
     s, o, n = out['sheet'], old['sheet'], new_sheet['sheet']
@@ -285,6 +285,12 @@ def _diff_header(out, old, before, new_sheet, gear_items, gear_lines, refs):
     # таблицы вещей — из записи: в игре они не правятся; в `changes` не идёт, это не изменение рецепта
     if s.get('equipment'):
         s['equipment'] = [with_tables(x, refs) for x in s['equipment']]
+    # метка фокусировки (`focusMark`) — сборки нового рецепта по этим же вещам (`_gear`: тот же список в том же порядке,
+    # `sheet_spell_numbers._mark_foci`): прежняя в строках листа или страницы могла устареть или её нет
+    for x, built in zip(s.get('equipment') or [], new_sheet['sheet'].get('equipment') or []):
+        x.pop('focusMark', None)
+        if built.get('focusMark'):
+            x['focusMark'] = built['focusMark']
     # лист до кодов монет (ДР6) и до названий сравнивается без `id` и `name`: иначе неигранные монеты не сошлись бы со
     # сборкой и остались бы без кода, а монеты нового рецепта не пришли бы в лист
     if _coins_uncoded(o.get('coins')) == _coins_uncoded(before['sheet'].get('coins')) and o.get('coins') != n['coins']:

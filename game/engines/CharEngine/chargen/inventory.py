@@ -9,7 +9,7 @@
 листа, собранного из рецепта без вещей листа.
 """
 from .attach import add_item, attach_lines, detached, settle
-from .castparts import parts_named
+from .castparts import foci_named
 from .gearrow import is_weapon
 from .slots import (attack_groups, item_base, item_resources, item_spell_build,
                     own_part, record_of, stack_key, take_away, place_of)
@@ -38,13 +38,13 @@ def named_in_sheet(refs, items):
     и запас при находке (`ref.stock` строк: сменился — «всего» другое);
     вещь с заклинаниями
     (`slots.item_spell_build` — то же правило, по которому лист делает её источником заклинаний и заводит строки ресурсов
-    её заклинаний по копиям) — так же; фокусировки, мешочки с компонентами и носители закреплённого — их читает строка
-    «Материал» (`castparts.parts_named`). Без сборки листа: по нему
+    её заклинаний по копиям) — так же; фокусировки и носители закреплённого — их читают плитка «Фокусировка» и метка
+    строк снаряжения (`castparts.foci_named`). Без сборки листа: по нему
     `dm char item` решает, пересчитывать ли лист — набор поменялся (новая вещь оружия или со строками ресурса, вещь
     ушла, сменилось название, надетое сменило название, появилась или ушла запасная копия, сменилось число штук вещи
     со строками ресурса или заклинаниями) — пересчёт; отделить из стопки со своим описанием или звездой — набор тот же.
     """
-    out = {title_(x) for x in items if x.get('worn')} | parts_named(refs, items)
+    out = {title_(x) for x in items if x.get('worn')} | foci_named(refs, items)
     for g in attack_groups(refs, items):
         rid, ref = sheet_item(g['rows'][0])[0], g['rows'][0].get('ref') or {}
         if any(is_weapon(refs.records.get(b) or {}) for b in (rid, item_base(refs, rid, ref.get('of'))) if b):
