@@ -8,11 +8,12 @@
 Вещи — строки листа (`equipment`: `name`, `ref`, `worn`, `attuned`, `quest`, `text`, `infusion`); набор — `equipment`
 листа, собранного из рецепта без вещей листа.
 """
-from .attach import add_item, attach_lines, detached, settle
+from .attach import add_item, attach_lines, attach_place, detached, settle
 from .castparts import foci_named
 from .gearrow import is_weapon
-from .slots import (attack_groups, item_base, item_resources, item_spell_build,
-                    own_part, record_of, stack_key, take_away, place_of)
+from .itemrecord import item_record
+from .slots import (attack_groups, item_resources, item_spell_build,
+                    own_part, record_of, stack_key, take_away, take_to_wear, place_of, has_room)
 from .stackcount import item_words, sheet_item, title_, with_count
 
 
@@ -30,7 +31,7 @@ def record_ref(refs, x):
 
 def named_in_sheet(refs, items):
     """
-    Что из списка вещей лист называет своими числами: оружие (запись вещи или её основа — `slots.item_base` —
+    Что из списка вещей лист называет своими числами: оружие (запись вещи или её основа — `itemrecord.item_record` —
     оружие, `is_weapon`) — его вещь для строки атаки (`slots.attack_groups`): имя строки атаки, название первой
     строки снаряжения (`item` строки) и есть ли копия вне рук («Второй рукой»); надетое — название строки (окно КД и
     надетое); вещь со строками ресурса (`slots.item_resources` — то же правило, по которому лист заводит её строки:
@@ -46,8 +47,8 @@ def named_in_sheet(refs, items):
     """
     out = {title_(x) for x in items if x.get('worn')} | foci_named(refs, items)
     for g in attack_groups(refs, items):
-        rid, ref = sheet_item(g['rows'][0])[0], g['rows'][0].get('ref') or {}
-        if any(is_weapon(refs.records.get(b) or {}) for b in (rid, item_base(refs, rid, ref.get('of'))) if b):
+        rid = sheet_item(g['rows'][0])[0]
+        if any(is_weapon(r.record) for r in item_record(refs, g['rows'][0])):
             out |= {('attack', g['name']), g['first'], ('spare', g['name'], g['spare'] > 0)}
         count = sum(sheet_item(x)[1] for x in g['rows'])
         if item_resources(refs, rid):
@@ -142,13 +143,19 @@ def _take(refs, items, rows, k):
 def _give(refs, items, row, k):
     """
     `k` штук вещи строки нового набора `row` в список `items` правилом стопки и прикреплений (`attach.add_item`).
-    Надетая в наборе (доспех, щит) ложится надетой, только если её место (`slots.place_of`) в списке свободно. → новый
-    список.
+    Надетая в наборе (доспех, щит, одежда, амулет) ложится надетой одной штукой своей строкой (`slots.take_to_wear`,
+    остальные — стопкой), только если её месту (`slots.place_of`) в списке хватает места (`slots.has_room`);
+    прикрепляемая (эмблема) — отметкой как есть, носитель ей ищет `attach.add_item`. → новый список.
     """
     place = place_of(refs, row)
-    worn = bool(row.get('worn')) and not any(x.get('worn') and place_of(refs, x) == place for x in items)
+    wear = bool(row.get('worn')) and has_room(refs, items, row, place)
     row = list_row(row)
-    return add_item(refs, items, dict(with_count(row, title_(row), k), worn=worn))[0]
+    added = add_item(refs, items, dict(with_count(row, title_(row), k), worn=wear and bool(attach_place(refs, row))))
+    if not wear or attach_place(refs, row):
+        return added.items
+    out, got = take_to_wear(refs, added.items, added.name)
+    next(x for x in out if x['name'] == got)['worn'] = True
+    return out
 
 
 def list_row(x):

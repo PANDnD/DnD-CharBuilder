@@ -65,17 +65,17 @@ class WeaponFilter:
         # равная своей характеристика умения — тоже годится («Проклятый воитель»: ХАР вместо ЛОВ при равных)
         return ab_mod, None, {a for a in usable + from_features if modifier[a] == ab_mod}
 
-    def _feature_abilities(self, base_id, properties, magic, from_feature, unarmed, magic_item):
+    def _feature_abilities(self, base_id, category, properties, magic, from_feature, unarmed, magic_item):
         """
         [(характеристики, умение)] — `attack_ability_add` умений героя, под чей фильтр `weapons`
         подходит строка оружия (`_row_fits`): Харизма «Проклятого воителя», Интеллект
         «Боевой готовности».
         """
         return [(x['abilities'], rid) for rid, x in self.granted.get('attack_ability_add') or []
-                if self._row_fits(base_id, properties, magic, from_feature, x.get('weapons'), unarmed,
+                if self._row_fits(base_id, category, properties, magic, from_feature, x.get('weapons'), unarmed,
                                          magic_item)]
 
-    def _row_fits(self, base_id, properties, magic, from_feature, row_filter, unarmed, magic_item):
+    def _row_fits(self, base_id, category, properties, magic, from_feature, row_filter, unarmed, magic_item):
         """
         Строка оружия под фильтром (форма `weapon_filter`): признаки строки — `magic` (`magic_fits`: `true` — магическое
         оружие, правка предмета действует, `_magic`; оружие договора «магическое для преодоления сопротивления» — нет;
@@ -83,7 +83,8 @@ class WeaponFilter:
         этого умения: его строка `attack_row` или привязанная вещь — `feature` строки), `chosen` (вид оружия, выбранный
         выбором этой записи, `chosen_weapons`), `unarmed` (безоружный удар: запись строки с `build.unarmed` —
         `unarmed`; природное оружие расы, «Руки астрального тела»), — потом `ids`, `properties`, `except`
-        (`weapon_fits`; строка умения-оружия — и по своей категории `category`). Признаки читает только она:
+        (`weapon_fits`; и по группе строки `category`: строки умения-оружия, своей вещи — её основа не запись
+        снаряжения). Признаки читает только она:
         `attack_ability_add`, `weapon_bonus`, `attacks`, `weapon_mode` («Дубинка»), `magic_attacks`.
         """
         row_filter = row_filter or {}
@@ -95,9 +96,9 @@ class WeaponFilter:
             return False
         if row_filter.get('chosen') and base_id not in self._chosen_weapons(row_filter['chosen']):
             return False
-        return weapon_fits(self.refs, base_id, row_filter, properties, from_feature.get('category'))
+        return weapon_fits(self.refs, base_id, row_filter, properties, category)
 
-    def _row_bonuses(self, base_id, properties, magic, from_feature, modifier, unarmed, magic_item):
+    def _row_bonuses(self, base_id, category, properties, magic, from_feature, modifier, unarmed, magic_item):
         """
         [(источник, `weapon_bonus`)] умений и предметов, под чей фильтр `weapons` подходит строка
         оружия (`_row_fits`: «Наручи стрельбы из лука» — длинный и короткий лук, «Лук
@@ -106,7 +107,7 @@ class WeaponFilter:
         """
         out = []
         for rid, wb in self.bonuses:
-            if not self._row_fits(base_id, properties, magic, from_feature, wb.get('weapons'), unarmed,
+            if not self._row_fits(base_id, category, properties, magic, from_feature, wb.get('weapons'), unarmed,
                                          magic_item):
                 continue
             if (wb.get('extra') or {}).get('ability'):

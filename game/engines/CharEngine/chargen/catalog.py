@@ -23,6 +23,7 @@ from .build import assembled
 from .common import capital
 from .gearrow import is_weapon, table_cell
 from .itemref import base_options, default_name, held_spell_level, spell_options, stock_roll
+from .ownfields import own_options
 from .refs import COINS
 from .slots import GEAR_FILES, TOOLS_FILE, found_resources, kind_label, kit_contents, magic_build, place_of
 
@@ -255,7 +256,8 @@ def texts(refs, books):
     `lines` — {id строки: {what, price, weight}} — столбцы таблицы окна: что за вещь словами (`info.line`, у предмета на
     одной основе — с её строкой), цена и вес книги; чего у записи нет — пусто. `coins` — монеты курса записи «Монеты»
     [{id, label — подпись строчными, name, copper, in_change}]: монета цены своей вещи (`server/inventory._own_words`)
-    и монеты окна «Монеты» (деление суммы). `purse` — остальное окна «Монеты» (`_purse`).
+    и монеты окна «Монеты» (деление суммы). `purse` — остальное окна «Монеты» (`_purse`). `own` — варианты полей окна
+    «Своя вещь» (`ownfields.own_options`: группы, виды урона, свойства, боеприпасы, приёмы, места, фокусировки).
     """
     rows = entries(refs, books)
     ids = [rid for x in rows for rid in (x['id'], *x['variants'])]
@@ -264,7 +266,7 @@ def texts(refs, books):
                                 **{k: table_cell(refs.records[x['id']], k) for k in ('price', 'weight')}} for x in rows},
             'coins': [{'id': c['id'], 'label': c['label'].lower(), 'name': c['name'], 'copper': c['copper'],
                        'in_change': c.get('in_change', True)} for c in refs.field(refs.by_code(COINS), 'coins')],
-            'purse': _purse(refs),
+            'purse': _purse(refs), 'own': own_options(refs),
             'names': {k: v for x in rows for k, v in _names(refs, x).items()},
             'spells': {rid: spell_options(refs, rid, books) for rid in ids if held_spell_level(refs, rid) is not None}}
 
@@ -334,7 +336,7 @@ def fits(builder, rid, variants=()):
     magic, bases = _magic(refs, rid, variants), _bases_of(refs, rid, variants)
     strength = builder._values()['str']
     why = {b: _no_proficiency(builder, b, magic) for b in bases}
-    weak = {b: builder.strength_note(b, magic, strength)[0] for b in bases}
+    weak = {b: builder.strength_note(refs.records.get(b) or {}, magic, strength)[0] for b in bases}
     if len(bases) == 1:
         out['hide'] = out['hide'] or why[bases[0]]
         out['marks'] += [weak[bases[0]]] if weak[bases[0]] else []

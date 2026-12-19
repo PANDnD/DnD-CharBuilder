@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Места на теле (`build.slot`): чья запись у вещи листа, куда она надевается и не надето ли
+Места на теле (`build.slot`; запись вещи листа — `itemrecord`): куда вещь надевается и не надето ли
 больше положенного. Одна проверка на всех: сборка листа (ошибкой) и `dm char item --wear`
 (отказом); пределы — данными у `slot` в словаре сборки (`limits`), справочников достаточно,
 рецепт не нужен.
@@ -11,10 +11,12 @@
 копий, исходный не трогают. Форма вещи листа та же: пометка места и номер — часть названия.
 """
 import copy
+import json
 import re
 
 from .common import word
-from .gearrow import gear_row, hands_of, item_text, magic_item_text
+from .gearrow import gear_row, item_text, magic_item_text
+from .itemrecord import RECORD, gear_field, hands_needed, item_base, item_record, magic_row
 from .refbuild import numbered_base, resources_made
 from .sheet_html import to_html
 from .stackcount import TAIL, StackError, count_of, item_words, sheet_item, tail_words, title_, typed_count, with_count
@@ -74,16 +76,6 @@ def over_attunement(items, limit):
     ids = [sheet_item(x)[0] for x in nn]
     out += ['на две копии «%s» не настроиться' % rid for rid in sorted({x for x in ids if ids.count(x) > 1})]
     return out
-
-
-def item_base(refs, rid, of=None):
-    """
-    Основа магической вещи `rid` — запись снаряжения, по которой она считается: `of` (`ref.of` вещи листа: «Доспех, +1»
-    на латах), без него — основа, записанная в предмете (`base_item`: «Эльфийская кольчуга» — кольчужная рубаха, «Щит,
-    +1» — щит); нет — None. Разойтись им не даёт `itemref.item_ref`: у предмета с `base_item` другой `of` — отказ.
-    Одна на место и руки вещи, описание по записи, сборку и подсказки окна.
-    """
-    return of or refs.build(rid).get('base_item')
 
 
 def item_charges(refs, rid):
@@ -224,14 +216,24 @@ def item_spell_build(refs, rid):
 
 
 def place_of(refs, x):
-    """Место на теле вещи листа или None — не носится: поле `slot` вещи (`gear_field`)."""
+    """Место на теле вещи листа или None — не носится: поле `slot` вещи (`itemrecord.gear_field`)."""
     return gear_field(refs, x, 'slot')
+
+
+def dons_itself(place, magic):
+    """
+    Вещь места `place` (`magic` — магический предмет) новый герой надевает сам, если место свободно: мирская — с
+    местом (одежда, амулет символа набора — слово игрока 12.12.2026), кроме боеприпасов (наготове их кладёт слово
+    игрока); магическая — и без места. Доспех и щит выбирает КД сборки, в руки вещь сама не идёт. Читатели — сборка
+    нового героя (`items._wear_copies`) и разметка списка страницы без отметок (`equip.marked`).
+    """
+    return place not in ('armor', 'shield', 'held') and (magic or place not in (None, 'ammo'))
 
 
 def focus_for(refs, x, class_id):
     """
     Служит ли вещь листа `x` заклинательной фокусировкой заклинаний класса `class_id`: её `build.focus` (записи, основы
-    или группы — `gear_field`: «Магическая фокусировка» у жезла) называет класс (`classes`), любой класс
+    или группы — `itemrecord.gear_field`: «Магическая фокусировка» у жезла) называет класс (`classes`), любой класс
     (`any_class`) или мирскую фокусировку, чьи классы берутся (`as`: посох 2024 — как «Мистический фокусирующий
     предмет»). Носитель прикреплённой вещи (`attached`: щит с эмблемой, `chargen.attach`) — фокусировка, если она
     фокусировка. Надета ли вещь на своё место, решает читатель (`place_of`).
@@ -245,36 +247,6 @@ def focus_for(refs, x, class_id):
     return False
 
 
-def gear_field(refs, x, field):
-    """
-    Поле `build` `field` вещи листа `x` или None: её записи; у магической вещи на основе (`item_base`: «Доспех, +1» на
-    латах, «Эльфийская кольчуга» — кольчужная рубаха) — основы; у доспеха из справочника снаряжения — его категории
-    («Средний доспех»). Место на теле (`slot`, `place_of`), время надевания и снятия доспеха (`donning`, `doffing` —
-    `dm char item`).
-    """
-    rid, _n = sheet_item(x)
-    for r in (rid, item_base(refs, rid, (x.get('ref') or {}).get('of'))):
-        if not r or r not in refs.records:
-            continue
-        value = refs.build(r).get(field) or refs.build(refs.records[r].get('category') or '').get(field)
-        if value:
-            return value
-    return None
-
-
-def hands_needed(refs, x):
-    """
-    Сколько рук занимает вещь листа в руках: наибольшее `hands` свойств её записи (у магической
-    — основы: «Двуручное» — 2), без такого — одна.
-    """
-    rid, _n = sheet_item(x)
-    for r in (rid, item_base(refs, rid, (x.get('ref') or {}).get('of'))):
-        properties = ((refs.build(r).get('weapon') or {}).get('properties') or []) if r else []
-        if properties:
-            return hands_of(properties, refs.records.get)
-    return 1
-
-
 def _row_name(x):
     """Строка листа словами для отказа: с числом, пометкой места и номером (`stackcount.item_words`)."""
     return item_words(x)
@@ -283,7 +255,8 @@ def _row_name(x):
 def held_hands(refs, items, name=_row_name):
     """
     [(название строки — `name(строка)`, рук)] надетого в руках и щита — в одну штуку (надетая стопка — свой отказ
-    `overflow`, в сумму не идёт, чтобы не говорить о ней дважды): в руках — руки вещи (`hands_needed`), щит — одна.
+    `overflow`, в сумму не идёт, чтобы не говорить о ней дважды): в руках — руки вещи (`itemrecord.hands_needed`), щит —
+    одна.
     Сумма — занятые руки: предел `held` (`overflow`) и ячейка «в руках» окна «Экипировка».
     """
     out = []
@@ -294,34 +267,62 @@ def held_hands(refs, items, name=_row_name):
     return out
 
 
+def limited(refs, x, place):
+    """
+    Вещь листа `x` места `place` идёт в его предел: в месте для всех вещей (`counts_all` словаря `slot`: доспех, щит,
+    руки, одежда, кольца) — любая, в прочих — только магическая (`itemrecord.magic_row`): предел мест DMG — правило
+    магических предметов (слово игрока 15.12.2026). Читатели — `place_limit`, `overflow`, `used` ячейки окна
+    «Экипировка» и самонадевание (`items._wear_copies`, `equip._dressed`).
+    """
+    return place in ((refs.dictionary().get('slot') or {}).get('counts_all') or ()) or magic_row(refs, x)
+
+
+def worn_limited(refs, items, place):
+    """Надетые вещи листа `items` места `place`, что идут в его предел (`limited`)."""
+    return [x for x in items if x.get('worn') and place_of(refs, x) == place and limited(refs, x, place)]
+
+
 def place_limit(refs, items, place):
     """
-    Сколько вещей места `place` можно надеть разом листу `items`: предел `limits` словаря `slot`; сверх него — одна
-    надетая вещь групп `over_limit` этого места (`_in_groups`: на шее — священный символ и ещё одна вещь, слово игрока
-    12.12). Места без предела — None. Читатели — отказ `overflow` и ячейка окна «Экипировка» (`equip._slot_cells`).
+    Сколько вещей места `place`, что идут в предел (`limited`), можно надеть разом листу `items`: предел `limits`
+    словаря `slot`; сверх него — одна надетая такая вещь групп `over_limit` этого места (`_in_groups`: на шее —
+    священный символ и ещё одна вещь, слово игрока 12.12). Места без предела — None. Читатели — отказ `overflow` и
+    ячейка окна «Экипировка» (`equip._slot_cells`).
     """
     slot = refs.dictionary().get('slot') or {}
     limit, groups = (slot.get('limits') or {}).get(place), (slot.get('over_limit') or {}).get(place)
     if limit is None or not groups:
         return limit
-    return limit + int(any(x.get('worn') and place_of(refs, x) == place and _in_groups(refs, x, groups) for x in items))
+    return limit + int(any(_in_groups(refs, x, groups) for x in worn_limited(refs, items, place)))
+
+
+def has_room(refs, items, x, place):
+    """
+    Вещь листа `x` места `place` можно надеть сверх надетого в `items`: в руках — сумма рук с ней не больше предела
+    (`held_hands`, `hands_needed`); иначе вещь не идёт в предел (`limited`), у места предела нет или надетых в пределе
+    (`worn_limited`) меньше `place_limit`. Одно правило у вещей, что надеваются сами: новый герой
+    (`items._wear_copies`), список страницы без отметок (`equip._dressed`), вещь нового набора (`inventory._give`).
+    """
+    limit = place_limit(refs, items, place)
+    if limit is None:
+        return True
+    if place == 'held':
+        return sum(n for _name, n in held_hands(refs, items)) + hands_needed(refs, x) <= limit
+    return not limited(refs, x, place) or len(worn_limited(refs, items, place)) < limit
 
 
 def _in_groups(refs, x, groups):
-    """Вещь листа `x` — из групп `groups`: её запись или основа — группа, вещь группы (`category`) или служит как она
-    (фокусировка `as`: «Амулет благочестия» — священный символ)."""
-    rid, _n = sheet_item(x)
-    for r in (rid, item_base(refs, rid, (x.get('ref') or {}).get('of'))):
-        if r and r in refs.records and (r in groups or refs.records[r].get('category') in groups
-                                        or (refs.build(r).get('focus') or {}).get('as') in groups):
-            return True
-    return False
+    """Вещь листа `x` — из групп `groups`: её запись или основа (`itemrecord.item_record`) — группа, вещь группы
+    (`category`) или служит как она (фокусировка `as`: «Амулет благочестия» — священный символ)."""
+    return any(r.id in groups or r.record.get('category') in groups or (r.build().get('focus') or {}).get('as') in groups
+               for r in item_record(refs, x))
 
 
 def overflow(refs, items, name=_row_name):
     """
     [почему так не надеть] для надетых вещей листа: больше, чем предел их места (`place_limit`: одна пара
-    обуви, один плащ, колец — 10, на шее — и священный символ сверх одной вещи), надетая вещь в нескольких штуках («Щит ×2» — надевается
+    обуви, один плащ, колец — 10, на шее — и священный символ сверх одной вещи; в месте не для всех вещей считаются
+    только магические — `limited`), надетая вещь в нескольких штуках («Щит ×2» — надевается
     один; так бывает только у листа, правленого руками: `dm char item --wear` отделяет одну сам,
     `take_to_wear`; боеприпасы наготове, `ammo`, — стопкой можно) и занято
     больше рук, чем две: предел `held` — сумма рук вещей в руках (`hands_needed`) и надетого щита.
@@ -330,6 +331,7 @@ def overflow(refs, items, name=_row_name):
     """
     dictionary_ = refs.dictionary().get('slot') or {}
     limits, captions = dictionary_.get('limits') or {}, dictionary_.get('values') or {}
+    every = dictionary_.get('counts_all') or ()
     out, by_place = [], {}
     for x in items:
         if not x.get('worn'):
@@ -338,13 +340,14 @@ def overflow(refs, items, name=_row_name):
         if count > 1 and item_place != 'ammo':
             out.append('«%s» %s — %s одна: сними и надень снова — `--wear` отделит её из стопки'
                        % (name(x), *(('в руках', 'берётся') if item_place == 'held' else ('надета', 'надевается'))))
-        if item_place:
+        if item_place and limited(refs, x, item_place):
             by_place.setdefault(item_place, []).append(name(x))
     for item_place, names in by_place.items():
         limit = place_limit(refs, items, item_place)
         if limit is not None and item_place != 'held' and len(names) > limit:
-            out.append('надето больше, чем можно (%s — %d): %s'
-                       % (captions.get(item_place, item_place), limit, ', '.join(names)))
+            out.append('надето больше, чем можно (%s%s — %d): %s'
+                       % (captions.get(item_place, item_place), '' if item_place in every else ', магических', limit,
+                          ', '.join(names)))
     on_hand = held_hands(refs, items, name)
     if 'held' in limits and sum(n for _name, n in on_hand) > limits['held']:
         out.append('заняты больше рук, чем есть (%d): %s'
@@ -356,7 +359,7 @@ def record_text(refs, rid, of=None):
     """
     Описание вещи листа по её записи — одно на лист конструктора, `dm char item --add/--ref` и правило
     стопки: магического предмета — `magic_item_text`, снаряжения — `item_text`; записи нет — пусто. Магический
-    предмет на основе (`item_base`: `of` — `ref.of` вещи, без него `base_item` записи) — сперва строка основы, если у неё есть
+    предмет на основе (`itemrecord.item_base`: `of` — `ref.of` вещи, без него `base_item` записи) — сперва строка основы, если у неё есть
     строка таблицы (оружие, доспех, щит; у боеприпасов — нет): «Боевой молот: 1к8 дробящий, …, 2 фнт. Оружие
     (любое), редкое. …» — без неё в листе не видно, что это за вещь. Описание — разметкой листа (`sheet_html.to_html`):
     так оно ложится в лист, и сверки «описание из записи или мастера» сравнивают разметку с разметкой.
@@ -459,13 +462,13 @@ def stack_key(refs, x, items=()):
     """
     Что делает две вещи листа одной вещью: название без пометки (`base_name`) и запись — по
     ссылке, без неё название (как `sheet_item`), с основой (`ref.of`), запасом, заданным при находке
-    (`ref.stock`: два «Вора девяти жизней» с 7 и 3 зарядами — не одна стопка), и заклинанием внутри (`ref.spell`:
-    свитки разных заклинаний под одним своим названием). «Кинжал» и «Кинжал +1» — разные. Номер — по соседям в
-    `items` (`_parts`).
+    (`ref.stock`: два «Вора девяти жизней» с 7 и 3 зарядами — не одна стопка), заклинанием внутри (`ref.spell`:
+    свитки разных заклинаний под одним своим названием) и своей записью (`itemrecord.RECORD`: «Топор деда» с другим
+    уроном — другая вещь). «Кинжал» и «Кинжал +1» — разные. Номер — по соседям в `items` (`_parts`).
     """
     base, ref = base_name(refs, x, items), x.get('ref') or {}
     return (base, ref.get('id') or base, ref.get('of'), tuple(sorted((ref.get('stock') or {}).items())),
-            ref.get('spell'))
+            ref.get('spell'), json.dumps(x[RECORD], ensure_ascii=False, sort_keys=True) if RECORD in x else None)
 
 
 def attack_key(refs, x, items=()):
@@ -555,6 +558,18 @@ def own_text(refs, x):
     return text[:-len(about) - 1] if about and text.endswith('\n' + about) else text
 
 
+def with_own_text(refs, x, own):
+    """
+    Описание вещи листа `x` с новым своим `own` (разметка; окно «Изменить» показывает и правит только своё — `own_text`):
+    текст записи, что стоял за своим или был всем описанием (стартовый, `--add --ref`), остаётся за новым своим; пустое
+    своё — один текст записи. Без текста записи в описании — только `own`.
+    """
+    text, about = str(x.get('text') or ''), record_text(refs, *stack_key(refs, x)[1:3])
+    if about and (text == about or text.endswith('\n' + about)):
+        return '%s\n%s' % (own, about) if own else about
+    return own
+
+
 def linked_text(refs, x, about):
     """
     Описание вещи листа `x`, которую связывают с новой записью (описание записи — `about`): пустое и текст прежней
@@ -566,12 +581,18 @@ def linked_text(refs, x, about):
     return '%s\n%s' % (own, about) if own != text and about else None
 
 
+# своё у экземпляра, что держит вещь вне стопки: настроена, привязана к умению, копия изобретателя, ссылка на чужой
+# счётчик зарядов, прикреплённая вещь (`_stackable`; такие же у `itemedit.add_like` его не берут)
+INSTANCE_STATE = ('attuned', 'bound', 'infusion', 'counter', 'attached')
+
+
 def _stackable(x):
     """
-    Может ли вещь лежать в стопке: не настроена, не привязана к умению, не копия изобретателя, без ссылки на чужой
-    счётчик зарядов (`counter`), без прикреплённой вещи (`attached`: щит с эмблемой, `chargen.attach`).
+    Может ли вещь лежать в стопке: нет своего у экземпляра (`INSTANCE_STATE`: настроена, привязана к умению, копия
+    изобретателя, ссылка на чужой счётчик зарядов `counter`, прикреплённая вещь `attached` — щит с эмблемой,
+    `chargen.attach`).
     """
-    return not (x.get('attuned') or x.get('bound') or x.get('infusion') or x.get('counter') or x.get('attached'))
+    return not any(x.get(k) for k in INSTANCE_STATE)
 
 
 def joins(refs, a, b, items=()):
@@ -636,11 +657,20 @@ def renamed(refs, x, new):
     out = with_count(copy.deepcopy(x), new, count_of(x))
     rid = record_of(refs, x)
     if rid and new != title_(x):
-        out['ref'] = {'id': rid}
-        out.pop('tables', None)
-        if refs.tables(rid):
-            out['tables'] = refs.tables(rid)
+        link_by_name(refs, out, rid)
     return out
+
+
+def link_by_name(refs, x, rid):
+    """
+    Вещи листа `x` (правится на месте), которую сборка узнавала по названию (`record_of` → `rid`), — ссылка на эту
+    запись с таблицами записи: название больше не держит запись (`renamed`) или к вещи легла добавка — она только у вещи
+    со ссылкой (`itemedit._record`).
+    """
+    x['ref'] = {'id': rid}
+    x.pop('tables', None)
+    if refs.tables(rid):
+        x['tables'] = refs.tables(rid)
 
 
 def _hands(refs, items, skip=None):

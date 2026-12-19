@@ -14,7 +14,8 @@
 import copy
 from collections import namedtuple
 
-from .slots import add_to_stack, base_name, gear_field, own_part, place_of, record_text, take_away, take_one
+from .itemrecord import gear_field
+from .slots import add_to_stack, base_name, own_part, place_of, record_text, take_away, take_one
 from .stackcount import count_of, sheet_item, with_count
 
 # Что сделало добавление вещи (`add_item`): вещи, название её строки (вся прикреплена — последний носитель),

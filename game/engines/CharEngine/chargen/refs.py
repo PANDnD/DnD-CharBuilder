@@ -831,13 +831,14 @@ class Refs:
                     out.append(x)
         return out
 
-    def proficiency_ids(self, rid):
+    def proficiency_ids(self, rid, rec=None):
         """
         Id, владение любым из которых — владение вещью `rid`: она сама и её категория
-        (`category` записи: «Длинный меч» — и «Воинским рукопашным оружием»). Одно правило для
-        листа (`_is_proficient`), требований (`_was_proficient`) и выбора оружия.
+        (`category` записи: «Длинный меч» — и «Воинским рукопашным оружием»). `rec` — запись вещи, когда её нет в
+        справочниках (своя вещь листа, `itemrecord.counted_record`: владение — по группе); без неё — запись `rid`.
+        Одно правило для листа (`_is_proficient`), требований (`_was_proficient`) и выбора оружия.
         """
-        cat = (self.records.get(rid) or {}).get('category')
+        cat = (rec if rec is not None else self.records.get(rid) or {}).get('category')
         return [rid, cat] if cat else [rid]
 
     def where(self, ref, fields=None):

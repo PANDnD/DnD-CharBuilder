@@ -13,8 +13,9 @@ import copy
 
 from .build import build
 from .gearrow import needs_attunement
-from .slots import (_row, attuned_of, back_to_stack, base_name, counted_attuned, held_hands, refused_attuned,
-                    take_one, take_to_wear, over_attunement, place_limit, place_of, worn_marked)
+from .slots import (_row, attuned_of, back_to_stack, base_name, counted_attuned, dons_itself, has_room, held_hands,
+                    refused_attuned, take_one, take_to_wear, over_attunement, place_limit, place_of, worn_limited,
+                    worn_marked)
 from .stackcount import StackError, count_of, item_words, sheet_item, title_, with_count
 from .update import _mark_worn
 
@@ -105,13 +106,33 @@ def _apply_attune(refs, items, name, on, before):
 APPLY_OPS = {'wear': _apply_wear, 'attune': _apply_attune}
 
 
-def marked(items, result):
+def marked(refs, items, result):
     """
-    Вещи с отметками «надето»: у списка без них ни у одной вещи (лист до отметок, новый герой) — те, что надела сборка
-    `result` (`build()['worn']`: лучший доспех и щит), тем же правилом, что обновление листа (`update._mark_worn`:
-    строку «Щит» с `count` 2 надетой не отметить); с отметками — как есть.
+    Вещи с отметками «надето»: у списка страницы без них ни у одной вещи — как у нового героя: доспех и щит, что
+    надела сборка `result` (`build()['worn']`: лучший доспех и щит), тем же правилом, что обновление листа
+    (`update._mark_worn`: строку «Щит» с `count` 2 надетой не отметить), и мирские вещи мест (`_dressed`); с
+    отметками — как есть.
     """
-    return items if worn_marked(items) else _mark_worn(items, result['worn'])[0]
+    return items if worn_marked(items) else _dressed(refs, _mark_worn(items, result['worn'])[0])
+
+
+def _dressed(refs, items):
+    """
+    Мирские вещи снаряжения, что новый герой надевает сам (`slots.dons_itself`: одежда, амулет), — надеты по порядку
+    списка, каждая строка раз, пока место свободно (`slots.has_room`); из
+    стопки — одна своей строкой (`slots.take_to_wear`), остальные лежат. Магические — нет: у нового героя это копии
+    изобретателя с настройкой, на странице их надевает слово игрока.
+    """
+    out = items
+    for name in [x['name'] for x in items]:
+        x = _row(out, name)
+        place = place_of(refs, x)
+        if (x.get('worn') or refs.file.get(sheet_item(x)[0]) != 'equipment' or not dons_itself(place, False)
+                or not has_room(refs, out, x, place)):
+            continue
+        out, got = take_to_wear(refs, out, name)
+        _row(out, got)['worn'] = True
+    return out
 
 
 def marked_build(recipe, refs, items, prepare_all=False):
@@ -123,7 +144,7 @@ def marked_build(recipe, refs, items, prepare_all=False):
     result = build(recipe, refs, items=items, prepare_all=prepare_all)
     if worn_marked(items):
         return items, result
-    items = marked(items, result)
+    items = marked(refs, items, result)
     return items, build(recipe, refs, items=items, prepare_all=prepare_all)
 
 
@@ -170,10 +191,11 @@ def apply(recipe, refs, items, op, name, on):
 def _slot_cells(refs, items, rows):
     """
     Ячейки окна по местам словаря `slot` в его порядке: место с пределом — всегда, без предела (наготове, без
-    места) — когда есть вещь. `used` — надетых строк; у «в руках» — сумма рук (`slots.held_hands`: щит держит одну; у
-    листа, правленого руками, бывает больше предела), предел — рук; у прочих — `slots.place_limit` (на шее с
-    надетым священным символом — на одну больше). Что в ячейке надето и что подходит — строки `rows` (`item_rows`) с
-    её местом (`slot`) и отметкой `worn`.
+    места) — когда есть вещь. `used` — надетых строк, у места с пределом — что идут в предел (`slots.worn_limited`: в
+    месте не для всех вещей — магических); у «в руках» — сумма рук (`slots.held_hands`: щит держит одну; у листа, правленого руками,
+    бывает больше предела), предел — рук; у прочих — `slots.place_limit` (на шее с надетым священным символом — на
+    одну больше). Что в ячейке надето и что подходит — строки `rows` (`item_rows`) с её местом (`slot`) и отметкой
+    `worn`.
     """
     slot = refs.dictionary()['slot']
     limits, out = slot.get('limits') or {}, []
@@ -181,7 +203,8 @@ def _slot_cells(refs, items, rows):
         mine = [x for x in rows if x['slot'] == code]
         if code not in limits and not mine:
             continue
-        used = sum(n for _name, n in held_hands(refs, items)) if code == 'held' else sum(x['worn'] for x in mine)
+        used = (sum(n for _name, n in held_hands(refs, items)) if code == 'held'
+                else len(worn_limited(refs, items, code)) if code in limits else sum(x['worn'] for x in mine))
         out.append({'id': code, 'label': label, 'limit': place_limit(refs, items, code), 'used': used})
     return out
 

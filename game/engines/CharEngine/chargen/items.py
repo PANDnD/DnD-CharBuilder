@@ -13,11 +13,13 @@
 """
 from .faults import Fault
 from .gearrow import inactive_reason, magic_works, needs_attunement
+from .itemrecord import entry_row, item_base
 from .ownedline import line_marks
+from .ownform import good_added, good_own, own_faults
 from .refbuild import numbered_ids, part_resource, resource_title
-from .slots import (GEAR_FILES, attack_groups, attunement_limit, base_name, counted_attuned, found_resources, item_base,
+from .slots import (GEAR_FILES, attack_groups, attunement_limit, base_name, counted_attuned, found_resources,
                     item_charges, item_part_resources, item_spell_build, magic_build,
-                    refused_attuned, stock_flag, overflow, over_attunement, place_of, attuned_of)
+                    refused_attuned, stock_flag, overflow, over_attunement, place_of, attuned_of, dons_itself, has_room)
 from .stackcount import sheet_item, title_
 
 # Место ошибки вещей (надето или настроено больше положенного, условие настройки) — список вещей героя.
@@ -39,7 +41,7 @@ GEAR_BUILD_READ = {
                         'refs._base_texts (и текст основы — refs.record_texts: gearrow.magic_item_text, показ записи), '
                         'shown._base_keys (показ записи: сборка с основой и текст основы)',
         'if': 'gearrow.inactive_reason (признак item: ITEM_CHECKED; его зовёт items._active)',
-        'base_item': 'slots.item_base (основа вещи листа)',
+        'base_item': 'itemrecord.item_base (основа вещи листа)',
         'base_armors': 'itemref (основа вещи: dm char item --of)',
         'magic_weapon': 'sheet_attacks, sheet_unarmed, gearrow.weapon_magic (правка строки атаки; кости при попадании — '
                         'пункт `on_attack` sheet_on_hit, их цена — «Кто тратит» и бой через spending.hit_prices; '
@@ -115,11 +117,11 @@ GEAR_BUILD_READ = {
         'contents': 'slots.kit_contents (набор — вещами в лист; через него — info.item и info.contents, плашки варианта)',
         'slot': 'slots.place_of (место на теле)',
         'focus': 'slots.focus_for (заклинательная фокусировка: для заклинаний каких классов)',
-        'attach': 'slots.gear_field; attach.attach_place (крепится на вещь листа: эмблема — на щит)',
-        'pouch': 'slots.gear_field; castparts.pouch_of (мешочек с компонентами: материал заклинания)',
-        'donning': 'slots.gear_field; engine/dmlib/commands/armortime.py (время надевания доспеха: отказ в бою, '
+        'attach': 'itemrecord.gear_field; attach.attach_place (крепится на вещь листа: эмблема — на щит)',
+        'pouch': 'itemrecord.gear_field; castparts.pouch_of (мешочек с компонентами: материал заклинания)',
+        'donning': 'itemrecord.gear_field; engine/dmlib/commands/armortime.py (время надевания доспеха: отказ в бою, '
                    'строка вне боя — `armor_time`)',
-        'doffing': 'slots.gear_field; engine/dmlib/commands/armortime.py (время снятия доспеха — `armor_time`)',
+        'doffing': 'itemrecord.gear_field; engine/dmlib/commands/armortime.py (время снятия доспеха — `armor_time`)',
     },
 }
 # Строки раздела, к которым сборка берёт пометки вещи (`build.marks` с `field`, `_magic_items_in_play`): язык, который дала
@@ -158,15 +160,20 @@ class MagicItems:
         вещь привязана: оружие договора; `counter` — ссылка на чужой счётчик зарядов; `stock` — запас, заданный мастером
         при находке, `ref.stock`), которые знает справочник
         снаряжения или магических предметов, — с отметками листа; у магической — основа (`of`:
-        `slots.item_base`: ссылка листа или `base_item` записи, «Эльфийская кольчуга» — кольчужная рубаха); `sheet_row` — сама
+        `itemrecord.item_base`: ссылка листа или `base_item` записи, «Эльфийская кольчуга» — кольчужная рубаха); `sheet_row` — сама
         строка листа (`row` вещи — строка атаки умения, `sheet_attacks`); `item`, `first`, `spare` — её
-        вещь для строки атаки (`slots.attack_groups`: стопка, отделённый и надетый экземпляр — одна вещь). Прочие
-        (найденные, без записи) в расчёт не идут — их строки атаки обновление листа оставляет.
+        вещь для строки атаки (`slots.attack_groups`: стопка, отделённый и надетый экземпляр — одна вещь). Своя вещь
+        с годной своей записью (`ownform.good_own`) — как снаряжение (`ref`
+        'equipment') под id-названием, запись — `own` (её читает `itemrecord.counted_record`); у готовой — годная
+        добавка к записи (`added`, `ownform.good_added`: место, что задал игрок, — `itemrecord.entry_row`). Прочие
+        (найденные, без записи; своя с негодной записью — ошибка `_own_faults`) в расчёт не идут — их строки атаки
+        обновление листа оставляет.
         """
         out, groups = [], {id(x): g for g in attack_groups(self.refs, gear_items) for x in g['rows']}
         for x in gear_items:
             rid, n = sheet_item(x)
-            file_ = self.refs.file.get(rid)
+            own = good_own(self.refs, x)
+            file_ = 'equipment' if own is not None else self.refs.file.get(rid)
             if file_ not in GEAR_FILES:
                 continue
             # название листа (ключ строки, без числа): им названы окна КД («Кольчуга отца») и надетое; строка атаки — вещью (`item`)
@@ -176,15 +183,10 @@ class MagicItems:
                         'spare': g['spare'], 'count': n, 'stock': (x.get('ref') or {}).get('stock'),
                         'worn': x.get('worn'), 'attuned': x.get('attuned'), 'bound': x.get('bound') or [],
                         'counter': x.get('counter'),
-                        'of': item_base(self.refs, rid, (x.get('ref') or {}).get('of'))})
+                        **({'own': own, 'of': None} if own is not None else
+                           {'of': item_base(self.refs, rid, (x.get('ref') or {}).get('of')),
+                            'added': good_added(self.refs, x)})})
         return out
-
-    def _base_item(self, v):
-        """
-        Запись снаряжения, по которой считается вещь: сама она или основа магической (`of`
-        вещи листа, у стартовой — `base_item` записи).
-        """
-        return v['id'] if v['ref'] == 'equipment' else item_base(self.refs, v['id'], v.get('of'))
 
     def _active(self, v):
         """
@@ -202,8 +204,8 @@ class MagicItems:
         return inactive_reason(self.refs.records.get(v['id']) or {}, self.refs.build(v['id']), v)
 
     def _place_of(self, v):
-        """Место вещи сборки на теле (`slots.place_of` по записи и основе) или None."""
-        return place_of(self.refs, {'name': v['id'], 'ref': {'id': v['id'], 'of': v.get('of')}})
+        """Место вещи сборки на теле (`slots.place_of` по её строке — `itemrecord.entry_row`) или None."""
+        return place_of(self.refs, entry_row(v))
 
     def _armor_or_shield(self, v):
         """Место вещи — доспех или щит: её КД считает `_ac` (бонус магической — к своему варианту)."""
@@ -213,7 +215,7 @@ class MagicItems:
         """
         Вещи героя — в сборке до листа: снаряжение листа или стартовое, копии изобретателя у
         нового героя, действие магических предметов. Надето больше, чем можно (два доспеха,
-        «Щит ×2»), и лишняя настройка — ошибки: лист с ними не сохранить.
+        «Щит ×2»), лишняя настройка и негодная своя запись вещи — ошибки: лист с ними не сохранить.
         """
         self.combat_items = self.gear_items if self.on_hand is None else self._from_sheet(self.on_hand)
         if self.on_hand is None:
@@ -222,6 +224,7 @@ class MagicItems:
         self._magic_items_in_play()
         self._item_spell_sources()
         self._worn_faults()
+        self._own_faults()
 
     def _item_spell_sources(self):
         """
@@ -462,21 +465,22 @@ class MagicItems:
         Новый герой: магические предметы стартовых вещей («Копия магического предмета»
         изобретателя) надеваются, если место на теле свободно, и настраиваются, если требуют, в
         пределах настройки и не вторая копия того же предмета (DMG). Мирская вещь места — тоже надевается на свободное
-        место: амулет символа набора — на шею (слово игрока 12.12.2026); боеприпасы — нет (наготове их кладёт слово
-        игрока). Доспех и щит выбирает `_ac`; в руки (палочка, посох, фокусировка) вещь сама не идёт — руки заняты
+        место: амулет символа набора — на шею, первая одежда набора; что надевается само — `slots.dons_itself`. Доспех и
+        щит выбирает `_ac`; в руки (палочка, посох, фокусировка) вещь сама не идёт — руки заняты
         щитом или оружием, это слово игрока. Из стопки («Амулет» набора класса и предыстории) надевается одна — своей
         строкой, остальные лежат стопкой (`_worn_one`). У листа из игры — никогда: надеть и настроиться — слово игрока
         (`dm char item`).
         """
-        limits = (self.refs.dictionary().get('slot') or {}).get('limits') or {}
-        occupied, attuned_list, limit = {}, [], self._attunement()['total']
+        attuned_list, limit = [], self._attunement()['total']
         for v in list(self.combat_items):
             item_place = self._place_of(v)
-            if item_place in ('armor', 'shield', 'held') or (v['ref'] != 'magic-items' and item_place in (None, 'ammo')):
+            if not dons_itself(item_place, v['ref'] == 'magic-items'):
                 continue
-            v['worn'] = bool(item_place) and (item_place not in limits or occupied.get(item_place, 0) < limits[item_place])
+            # место свободно — тем же правилом, что у списка страницы (`slots.has_room`: мирская в месте не для всех
+            # вещей предела не занимает)
+            worn_rows = [dict(entry_row(y), worn=True) for y in self.combat_items if y.get('worn')]
+            v['worn'] = bool(item_place) and has_room(self.refs, worn_rows, entry_row(v), item_place)
             if v['worn']:
-                occupied[item_place] = occupied.get(item_place, 0) + 1
                 self._worn_one(v)
             if needs_attunement(self.refs.records.get(v['id']) or {}):
                 v['attuned'] = len(attuned_list) < limit and v['id'] not in attuned_list \
@@ -574,6 +578,11 @@ class MagicItems:
         same = overflow(self.refs, rows, lambda x: base_name(self.refs, x, rows)) if texts else []
         self.put_faults(Fault(text, ITEMS_PATH, where='', same=plain) for text, plain in zip(texts, same))
         self.put_faults(Fault(text, ITEMS_PATH, where='') for text in self._over_attunement())
+
+    def _own_faults(self):
+        """Негодные свои записи вещей листа (`ownform.own_faults`) — ошибками сборки: такая вещь в расчёт не идёт
+        (`_from_sheet`), лист с ней не сохранить."""
+        self.put_faults(Fault(text, ITEMS_PATH, where='') for x in self.on_hand or [] for text in own_faults(self.refs, x))
 
     def _over_attunement(self):
         """[почему так не настроиться] — `slots.over_attunement` с пределом героя."""

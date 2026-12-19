@@ -3,7 +3,7 @@
 Страница держит список и рецепт, от которого он пошёл (`was`), и шлёт их со сборкой; что со списком, когда рецепт
 сменил набор, решает ядро по долям набора обоих рецептов (`chargen.inventory.follow_kit`: правило долей на странице
 конструктора — пересчёт листа движком и повышение по набору вещи не меняют). Правки списка — операциями таблицы
-`ITEM_OPS`, каждая — функция ядра (`chargen.slots`, `chargen.itemref`, `chargen.equip`). Подсказки строк — из
+`ITEM_OPS`, каждая — функция ядра (`chargen.slots`, `chargen.itemref`, `chargen.equip`, `chargen.itemedit`). Подсказки строк — из
 записей (`info.item`).
 Страница ничего не считает: число «×N» строки и подсказки — отсюда.
 """
@@ -17,7 +17,12 @@ from chargen.recipeform import recipe_field
 from chargen.refs import COINS
 from chargen.sheet_html import from_html, name_fault, to_html
 from chargen.attach import add_item
-from chargen.slots import item_base, own_text, take_away
+from chargen.homebrewgear import row_parts
+from chargen.itemedit import edit_row, set_count
+from chargen.itemrecord import ADDED, added_record, item_base, own_record
+from chargen.ownfields import FLAGS, OWN_FIELDS, own_record_from
+from chargen.ownform import addable_fields, good_added, good_own
+from chargen.slots import own_name, own_text, take_away, with_own_text
 from chargen.stackcount import (ItemsError, StackError, item_words, rows, stack_count, tail_words, typed_count,
                                  with_count)
 
@@ -63,10 +68,13 @@ def follow(r, items, was, recipe, result):
 
 def tips(r, items):
     """
-    Подсказки строк списка [{short, line, tip}] по порядку: запись (`record_ref`) — плашка и подсказка `info.item`;
+    Подсказки строк списка [{short, line, tip}] по порядку: своя вещь с годной своей записью (`ownform.good_own`) —
+    плашка, строка и подсказка по ней (`info.item`, `info.line` с `rec`), своё описание первым абзацем; у плашки своей
+    вещи и готовой с годной добавкой (`ownform.good_added`) — фокусировка «как …» (`info.focus_words`); запись
+    (`record_ref`) — плашка и подсказка `info.item`;
     своё описание (не текст записи, `slots.own_text`) — первым абзацем, подсказка записи — после (своя вещь со
     ссылкой на запись); без записи — своё описание. Вещь на основе (`ref.of`: «Доспех моряка» на кольчуге; без него —
-    основа в записи — `slots.item_base`: «Щит, +1») — плашка
+    основа в записи — `itemrecord.item_base`: «Щит, +1») — плашка
     основы (урон, КД), за ней плашка записи («КД 16 · КД +1»), и подсказка основы последним абзацем: «Основа —
     Кольчуга: …»; основа доспеха без недостатков (`armor_no_drawbacks`: «Мифрильный доспех») — без требования Силы и
     помехи Скрытности (`info.item`). Заклинание в свитке или татуировке (`ref.spell`) — абзацем перед подсказкой
@@ -76,6 +84,14 @@ def tips(r, items):
     """
     out = []
     for x in items:
+        own = good_own(r, x)
+        if own is not None:
+            # своя вещь (годная своя запись строки) — плашка и строка по своей записи; описание — своё
+            about = info.item(r, x["name"], rec=own)
+            out.append({"short": " · ".join(s for s in (about["short"], info.focus_words(own)) if s),
+                        "line": info.line(r, x["name"], rec=own),
+                        "tip": "\n\n".join(t for t in (from_html(own_text(r, x)), about["tip"]) if t)})
+            continue
         ref = record_ref(r, x)
         about = info.item(r, ref["id"]) if ref and ref["id"] in r.records else {"short": "", "tip": ""}
         of = ref and item_base(r, ref["id"], ref.get("of"))
@@ -84,7 +100,8 @@ def tips(r, items):
         spell = (x.get("ref") or {}).get("spell")
         parts = (from_html(own_text(r, x)), spell and "Заклинание — %s: %s" % (spell, info.brief(r, spell, None)),
                  about["tip"], base["tip"] and "Основа — %s: %s" % (of, base["tip"]))
-        out.append({"short": " · ".join(s for s in (base["short"], about["short"]) if s),
+        out.append({"short": " · ".join(s for s in (base["short"], about["short"], info.focus_words(good_added(r, x)))
+                                        if s),
                     "line": info.line(r, ref["id"], of) if ref else "",
                     "tip": "\n\n".join(t for t in parts if t)})
     return out
@@ -94,11 +111,40 @@ def page_rows(r, items, board_rows, sheet_rows):
     """
     Строки списка `items` для показа страницей (`itemRows`), по порядку: `board_rows` (`equip.item_rows`: название,
     место, «надето», счёт, настройка), сюжетная ли (`quest`, ★ листа), метка фокусировки (`focusMark` строки листа
-    `sheet_rows` — того же списка в том же порядке; нет — None) и подсказки (`tips`). Только показ: в список и в лист
-    они не идут.
+    `sheet_rows` — того же списка в том же порядке; нет — None), подсказки (`tips`) и поля окна «Изменить»
+    (`edit_form`). Только показ: в список и в лист они не идут.
     """
-    return [dict(row, quest=bool(x.get("quest")), focusMark=y.get("focusMark"), **about)
+    return [dict(row, quest=bool(x.get("quest")), focusMark=y.get("focusMark"), edit=edit_form(r, x), **about)
             for x, y, row, about in zip(items, sheet_rows, board_rows, tips(r, items))]
+
+
+def kept_forms(r, kept):
+    """
+    Вещи кампании окна «Добавить вещь» (`kept` — записи «Вещи» хоумбрю {id: запись}, `homebrewgear.kept_items`) полями
+    окна «Своя вещь»: [{name — id записи, text — описание текстом, record — своя запись без описания}] по порядку
+    записей; запись, негодная своей вещью справочникам `r` (`ownform.good_own`: группа другой редакции, поля), — мимо.
+    Поля механики окно ставит по `record` (`ownbody.mechOf`), как у окна «Изменить» (`edit_form`).
+    """
+    out = []
+    for rid, rec in kept.items():
+        own, text = row_parts(rec) if isinstance(rec, dict) else (None, None)
+        if own is not None and good_own(r, {"name": rid, "record": own}) is not None:
+            out.append({"name": rid, "text": from_html(text or ""), "record": own})
+    return out
+
+
+def edit_form(r, x):
+    """
+    Поля окна «Изменить» строки `x`: `title` — своё название (`slots.own_name`: без пометки места, номер оставлен),
+    `text` — своё описание текстом (`slots.own_text`, без текста записи), `ready` — вещь по записи (`record_ref`),
+    `addable` — что готовой вещи можно добавить (`ownform.addable_fields`: место, фокусировка, которых у записи нет),
+    `record` — своя запись читаемой формы (`itemrecord.own_record`) или добавка готовой (`itemrecord.added_record`),
+    нет — {}. Поля механики окно ставит по `record` (`ownbody.mechOf`).
+    """
+    ready = bool(record_ref(r, x))
+    return {"title": own_name(r, x), "text": from_html(own_text(r, x)), "ready": ready,
+            "addable": addable_fields(r, x) if ready else [],
+            "record": (added_record(x) if ready else own_record(x)) or {}}
 
 
 def _remove(r, items, body):
@@ -145,6 +191,9 @@ def _add(r, items, body):
     `itemref.new_items` (набор снаряжения — его вещами), в список — правилом стопки и прикреплений `attach.add_item`:
     такая же складывается в число строки (`count`), эмблема ложится на щит. Описание — `text` (`_own_words`: у своей вещи — с ценой `price`/`coin` и весом `weight`), без него
     — записи; `about` (галка «добавить основное», без поля — да) — за своим ещё и описание записи; `quest` — сюжетная (★).
+    Поля своей вещи (`ownfields.OWN_FIELDS`: группа, урон, КД, место, фокусировка, «магическая»…) — своя запись строки
+    (`ownfields.own_record_from`, тот же разбор, что у `dm char item --add`); у вещи по записи — только место и
+    фокусировка (добавка).
     `added` — что положено, названием со счётом видом модели (`stackcount.item_words`: «Свиток заклинания (Полёт) [2 шт.]»). Своя вещь без
     записи — ещё `hint`: близкие записи (`itemref.nearest_records`, «Стрелы» — «Стрелы (20)»), пусто — нет таких.
     """
@@ -162,7 +211,8 @@ def _add(r, items, body):
     books = (recipe_field(_recipe(body, "заклинание вещи"), "books") or []) if body.get("spell") else None
     rows, _about, _kit = new_items(r, name, body.get("ref"), body.get("of"), text=_own_words(r, body),
                                    quest=bool(body.get("quest")), stock=body.get("stock"), spell=body.get("spell"),
-                                   books=books, about_too=body.get("about") is not False, count=count)
+                                   books=books, about_too=body.get("about") is not False, count=count,
+                                   record=own_record_from(r, body, body.get("ref")))
     for row in rows:
         items = add_item(r, items, row)[0]
     out = {"items": items, "added": item_words(with_count({}, name, count))}
@@ -196,7 +246,55 @@ def _attune(r, items, body):
     return {"items": equip.apply(_recipe(body), r, items, "attune", body.get("name"), bool(body.get("on")))}
 
 
-ITEM_OPS = {"remove": _remove, "add": _add, "wear": _wear, "attune": _attune}
+def _edit(r, items, body):
+    """
+    Изменить вещь `name` (окно «Изменить» у строки) — вся строка, число не меняется (изменение вещи и числа раздельно,
+    слово игрока 18.12.2026): `title` — название (то же, что `edit_form`, — не трогать), `text` — своё описание
+    текстом (то же — не трогать; текст записи за ним остаётся — `slots.with_own_text`), `quest` — ★, поля своей вещи формой целиком (`_form_fields`). Правка — та же, что
+    `dm char item "<вещь>" --rename/--text/--quest/--<поле>` (`itemedit.edit_row`). → {items, name — строка вещи после
+    правки, note — снята ли надетая: место или руки сменились}.
+    """
+    name = body.get("name")
+    x = next((y for y in items if y.get("name") == name), None)
+    if x is None:
+        raise ItemsError("в снаряжении нет: %s" % name)
+    title, text, was = (str(body.get("title") or "").strip(), str(body.get("text") or "").strip(),
+                        edit_form(r, x))
+    if not title:
+        raise ItemsError("назови вещь")
+    if name_fault(title):
+        raise ItemsError(name_fault(title) + ", пояснение — в описании")
+    # своё описание — за ним остаётся текст записи (`slots.with_own_text`): окно его не показывает и не правит
+    new_text = None if text == was["text"].strip() else with_own_text(r, x, to_html(text))
+    items, got, before, _moved = edit_row(r, items, name, None if title == was["title"] else title, None,
+                                          text=new_text, quest=bool(body.get("quest")), fields=_form_fields(r, x, body))
+    out = {"items": items, "name": got}
+    if before.get("worn"):
+        out["note"] = "«%s» снята: место на теле или руки сменились — надеть заново в «Экипировке»" % title
+    return out
+
+
+def _form_fields(r, x, body):
+    """
+    Поля своей вещи из формы окна «Изменить» строки `x` для `ownfields.edited_record`: окно шлёт названное
+    (`ownbody.mechBody`), не присланное — снято (пусто, отметка «нет»); у вещи по записи — только добавка
+    (`itemrecord.ADDED`).
+    """
+    keys = ADDED if record_ref(r, x) else OWN_FIELDS
+    return {k: body.get(k, False if k in FLAGS else "") for k in keys}
+
+
+def _count(r, items, body):
+    """Число штук строки `name` — `count` (поле числа списка, «−» и «+»; разбор — `stackcount.stack_count`):
+    `itemedit.set_count`; без числа — отказ: «нет значения — одна» правила `stack_count` здесь сделало бы строку из
+    одной штуки. → {items, name — строка, где вещь}."""
+    if body.get("count") is None:
+        raise ItemsError("число строки — полем count")
+    items, name = set_count(r, items, body.get("name"), stack_count(body.get("count")))
+    return {"items": items, "name": name}
+
+
+ITEM_OPS = {"remove": _remove, "add": _add, "count": _count, "wear": _wear, "attune": _attune, "edit": _edit}
 
 
 def edit(r, body):

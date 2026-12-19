@@ -24,7 +24,8 @@
 from collections import namedtuple
 
 from .attach import attach_place
-from .slots import focus_for, gear_field, held_hands, place_limit, place_of, worn_marked
+from .itemrecord import gear_field
+from .slots import focus_for, held_hands, place_limit, place_of, worn_marked
 from .spellprops import MATERIAL_LETTER, SOMATIC_LETTER
 from .stackcount import title_
 

@@ -8,6 +8,7 @@
 """
 from .common import signed
 from .ifform import unchecked
+from .itemrecord import counted_id, counted_record, entry_row
 from .refs import SIZES, RefError
 from .sheet_html import name_html, to_html
 from .slots import TOOLS_FILE, held_hands, record_text, sheet_item, worn_marked
@@ -87,12 +88,11 @@ class Gear:
                 shell = options[-1] if rid == no_armor else shell
         for v in self.combat_items:
             # магический доспех и щит — по основе (`of`), с бонусом предмета, если он действует
-            base_id = self._base_item(v)
-            rec = refs.records.get(base_id) or {}
+            base_id, rec = counted_id(refs, v), counted_record(refs, v) or {}
             ac = (rec.get('build') or {}).get('ac') or {}
             magic = refs.build(v['id']) if v['ref'] == 'magic-items' else {}
             plus = (magic.get('ac') or {}).get('bonus', 0) if self._active(v) else 0
-            is_proficient = self.proficient_armor(base_id, magic)
+            is_proficient = self.proficient_armor(base_id, magic, rec)
             # КД даёт доспех (основа) или щит (бонус); категория («Тяжёлый доспех») — нет
             if not ('base' in ac or 'bonus' in ac) or not (is_proficient or (by_worn_marks and v.get('worn'))):
                 continue
@@ -110,7 +110,7 @@ class Gear:
                 # КД не даёт, а недостатки носящего — есть (PHB, гл. 5: помеха и Сила — «носящему»); надетых
                 # два (ошибка сборки) — первый, как у доспеха с КД
                 no_ac = no_ac or (v, rec.get('category'), shell)
-                oo, penalty, disadvantage = self._armor_drawbacks(base_id, magic, val['str'], oo)
+                oo, penalty, disadvantage = self._armor_drawbacks(rec, magic, val['str'], oo)
                 dropped = self._armored_bonuses(rec.get('category'))
                 oo.insert(0, 'Надет доспех «%s», но КД не даёт (%s)%s.' % (
                     name_html(v['name']), refs.title(no_armor).lower(),
@@ -124,7 +124,7 @@ class Gear:
                     dex = min(dex, limit)
                 options.append((ac['base'] + plus + dex, True, name_html(v['name']).lower(), True,
                                  rec.get('category'), v))
-                oo, penalty, disadvantage = self._armor_drawbacks(base_id, magic, val['str'], oo)
+                oo, penalty, disadvantage = self._armor_drawbacks(rec, magic, val['str'], oo)
             item_notes[v['name'].lower()] = (oo, penalty, disadvantage, is_proficient)
         return options, shields, item_notes, no_ac
 
@@ -150,19 +150,19 @@ class Gear:
         already_on = {rid for rid, _ac in self._ac_bonuses(False, worn_state)}
         return [self.refs.title(rid) for rid, _ac in self._ac_bonuses(True, worn_state) if rid not in already_on]
 
-    def _armor_drawbacks(self, base_id, magic, strength, oo):
+    def _armor_drawbacks(self, rec, magic, strength, oo):
         """
-        Недостатки ношения доспеха `base_id` (запись снаряжения; `magic` — `build` магического предмета на ней) при Силе
+        Недостатки ношения доспеха с записью `rec` (снаряжения или своей вещи; `magic` — `build` магического предмета на
+        ней) при Силе
         `strength` — к строкам окна `oo` (там уже «Нет владения», если его нет) → (строки, штраф скорости, есть ли помеха
         Скрытности): помеха Скрытности первой строкой (её снимают категория `armor_no_stealth` — «Мастер средних
         доспехов» — и флаг `armor_no_drawbacks`: «Мифрильный доспех»), нехватка Силы со штрафом (`strength_note`)
         последней. Одно правило для доспеха с КД и для надетого без выгоды (`ac.no_armor`).
         """
-        rec = self.refs.records.get(base_id) or {}
         no_drawbacks = magic.get('armor_no_drawbacks')
         disadvantage = (bool((rec.get('build') or {}).get('stealth')) and not no_drawbacks
                   and rec.get('category') not in self.no_disadvantage)
-        too_weak, penalty = self.strength_note(base_id, magic, strength)
+        too_weak, penalty = self.strength_note(rec, magic, strength)
         return (['Скрытность с помехой.'] if disadvantage else []) + oo + ([too_weak] if too_weak else []), penalty, disadvantage
 
     def _ac(self, modifier, val):
@@ -303,8 +303,7 @@ class Gear:
         («Психический клинок», `build.attack_row.free_hand`) — строка и её бонусный режим; хват универсального оружия
         (`hands` строки, `sheet_attacks`).
         """
-        rows = [v.get('sheet_row') or {'name': v['id'], 'ref': {'id': v['id'], 'of': v.get('of')}, 'worn': v.get('worn')}
-                for v in self.combat_items]
+        rows = [v.get('sheet_row') or dict(entry_row(v), worn=v.get('worn')) for v in self.combat_items]
         rows += [x for x in self.on_hand or [] if self.refs.file.get(sheet_item(x)[0]) == TOOLS_FILE]
         return max(sum(n for _name, n in held_hands(self.refs, rows)), int(bool(self.worn_state['shield'])))
 
@@ -362,28 +361,30 @@ class Gear:
         heavy = self.refs.build(worn_state['armor']).get('armor_kind') == 'heavy'
         return heavy == (value == 'heavy')
 
-    def _is_proficient(self, kind, rid):
-        return any(x in self.proficiencies[kind] for x in self.refs.proficiency_ids(rid))
+    def _is_proficient(self, kind, rid, rec=None):
+        """Владеет ли герой вещью `rid` вида `kind` — ею или её группой (`Refs.proficiency_ids`; `rec` — запись вещи
+        вне справочников: своя вещь листа)."""
+        return any(x in self.proficiencies[kind] for x in self.refs.proficiency_ids(rid, rec))
 
-    def proficient_armor(self, base_id, magic):
-        """Владеет ли герой доспехом или щитом `base_id` (запись снаряжения); `magic` — `build` магического предмета
-        на ней (флаг `proficient`: владение не нужно) или пусто. Одно правило для КД листа и окна «Добавить вещь»."""
-        return self._is_proficient('armor', base_id) or bool(magic.get('proficient'))
+    def proficient_armor(self, base_id, magic, rec=None):
+        """Владеет ли герой доспехом или щитом `base_id` (запись снаряжения; `rec` — запись своей вещи: владение по её
+        группе); `magic` — `build` магического предмета на ней (флаг `proficient`: владение не нужно) или пусто. Одно
+        правило для КД листа и окна «Добавить вещь»."""
+        return self._is_proficient('armor', base_id, rec) or bool(magic.get('proficient'))
 
-    def strength_note(self, base_id, magic, strength):
+    def strength_note(self, rec, magic, strength):
         """
-        Нехватка Силы для доспеха `base_id` (`strength` записи) при Силе `strength` → (строка окна КД или None, штраф
-        скорости). Флаг магического доспеха `armor_no_drawbacks` (`magic` — `build` предмета) снимает требование.
-        Штраф — `build.heavy_armor_speed` группы доспеха (`category` основы: «Тяжёлый доспех»; нет ключа — `RefError`),
-        у умений героя с тем же ключом — наименьший из их (`heavy_armor_given`; 0 — строка остаётся, скорость не
-        снижается). Одно правило для КД листа и окна «Добавить вещь».
+        Нехватка Силы для доспеха с записью `rec` (её `build.strength`; своя вещь — своя запись) при Силе `strength` →
+        (строка окна КД или None, штраф скорости). Флаг магического доспеха `armor_no_drawbacks` (`magic` — `build`
+        предмета) снимает требование. Штраф — `build.heavy_armor_speed` группы доспеха (`category` записи: «Тяжёлый
+        доспех»; нет ключа — `RefError`), у умений героя с тем же ключом — наименьший из их (`heavy_armor_given`; 0 —
+        строка остаётся, скорость не снижается). Одно правило для КД листа и окна «Добавить вещь».
         """
-        need = self.refs.build(base_id).get('strength')
+        need = (rec.get('build') or {}).get('strength')
         if not need or magic.get('armor_no_drawbacks') or strength >= need:
             return None, 0
         feature = self.heavy_armor_given
-        penalty = feature[1] if feature else self.refs.field(self.refs.records[base_id].get('category'),
-                                                           'build.heavy_armor_speed')
+        penalty = feature[1] if feature else self.refs.field(rec.get('category'), 'build.heavy_armor_speed')
         if feature and not penalty:
             return 'Сила ниже %d, но скорость не снижается (%s).' % (need, self.refs.title(feature[0]).lower()), 0
         return 'Сила ниже %d — скорость %s.' % (need, self.refs.measure('−%d' % penalty, 'speed', ['walk'])), penalty

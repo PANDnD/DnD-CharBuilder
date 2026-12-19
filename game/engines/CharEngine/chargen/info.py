@@ -88,14 +88,17 @@ def price(rec):
     return ", ".join(x for x in (table_cell(rec, "price"), table_cell(rec, "weight")) if x).rstrip(".")
 
 
-def line(r, rid, of=None):
+def line(r, rid, of=None, rec=None):
     """
     Строка вещи `rid` словами — столбец окна «Добавить вещь» и строка под названием окна «Экипировка»: снаряжение —
     строка таблицы книги (`_row_line`: «1к8 рубящий · универсальное (1к10)»), магический предмет —
     его КД, если даёт (плашка `item`), вид, редкость и настройка (`gearrow.magic_words`), на основе `of` — строка основы
     впереди («КД 18 · Сил 15 · Скрытность: помеха · КД +1 · Доспех (латный), очень редкий, требуется настройка»),
-    инструмент — группа; прочее — пусто.
+    инструмент — группа; прочее — пусто. `rec` — своя запись вещи листа (`itemrecord.own_record`, годная): строка
+    таблицы по ней, как у снаряжения.
     """
+    if rec is not None:
+        return _row_line(r, rec)
     rec = r.records.get(rid) or {}
     if r.file.get(rid) == "magic-items":
         bare = bool(r.build(rid).get("armor_no_drawbacks"))
@@ -104,20 +107,29 @@ def line(r, rid, of=None):
     return rec.get("category") or "" if r.file.get(rid) == "tools" else _row_line(r, rec)
 
 
+def focus_words(rec):
+    """
+    Фокусировка «как …» своей записи вещи листа или добавки к записи готовой (`build.focus.as`) словами плашки окна:
+    «фокусировка как Священный символ»; нет — пусто. Своё кольцо без чисел иначе было бы без плашки.
+    """
+    like = (((rec or {}).get("build") or {}).get("focus") or {}).get("as")
+    return "фокусировка как %s" % like if like else ""
+
+
 def _row_line(r, rec, no_drawbacks=False):
     """Строка таблицы книги по записи `rec` через « · », свойства — со строчной: они не первые (`gearrow.row_parts`)."""
     return " · ".join(v[:1].lower() + v[1:] if k == "properties" else v
                       for k, v in row_parts(rec, r.records.get, no_drawbacks).items())
 
 
-def item(r, rid, no_drawbacks=False):
+def item(r, rid, no_drawbacks=False, rec=None):
     """{short, tip} вещи: оружие, доспех, набор, прочее снаряжение, инструмент или магический предмет.
     `no_drawbacks` — доспех как основа вещи без его недостатков (`armor_no_drawbacks`: «Мифрильный доспех»): без
     требования Силы и помехи Скрытности. Числа — из сборки с основой (`Refs.build`: «Мантия архимага (белая)» — КД
-    и бонус к заклинаниям «Мантии архимага»). Текст подсказки — целиком: и в списках страницы, и в окне «Добавить
-    вещь» (`catalog.texts`)."""
-    rec = r.records.get(rid) or {}
-    b = r.build(rid)
+    и бонус к заклинаниям «Мантии архимага»). `rec` — своя запись вещи листа (`itemrecord.own_record`, годная): числа —
+    её сборка. Текст подсказки — целиком: и в списках страницы, и в окне «Добавить вещь» (`catalog.texts`)."""
+    b = (rec.get("build") or {}) if rec is not None else r.build(rid)
+    rec = rec if rec is not None else r.records.get(rid) or {}
     cost = price(rec)
     # плашка `short` и подсказка — свой вид из чисел `build`; требование Силы и Скрытность
     # доспеха — строкой таблицы книги (`gearrow`)

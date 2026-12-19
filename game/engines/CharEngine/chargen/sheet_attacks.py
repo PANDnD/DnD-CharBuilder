@@ -53,7 +53,8 @@ from .abilities import row_abilities
 from .common import signed, at_level, attacks_word
 from .damage import damage_kind, part, damage
 from .gearrow import hands_of, magic_item_of, merged_weapon, property_flag, reach_feet, weapon_kinds, weapon_magic
-from .slots import hands_needed as hands_count
+from .itemrecord import counted_id, counted_record, entry_row, hands_needed
+from .ownform import own_magic
 from .refs import CRIT_RULE, REACH_RULE
 from .sheet_html import name_html, to_html
 from .spellprops import ATTACK_PROPS, prop_row
@@ -139,13 +140,14 @@ BONUS = 'bonus'
 MODES = frozenset({TWO_HANDS, THROW, AMMO, BONUS, OFFHAND})
 
 
-_Weapon = namedtuple('_Weapon', 'v magic w properties base_id ab_mod ability abilities from_feature is_proficient ranged '
-                                'one_handed two_handed monk_weapon thrown improvised unarmed bonuses d name '
-                                'origin')
+_Weapon = namedtuple('_Weapon', 'v magic w properties base_id category ab_mod ability abilities from_feature '
+                                'is_proficient ranged one_handed two_handed monk_weapon thrown improvised unarmed '
+                                'bonuses d name origin')
 _Weapon.__doc__ = """
 Контекст строки оружия (`Attacks._weapon_context`): `v` — вещь листа; `magic` — правка магического
 оружия или None; `w` — `build.weapon` вещи с правкой; `properties` — её свойства; `base_id` — id записи
-основы; `ab_mod` — модификатор атаки; `ability` — пометка «ХАР («Проклятый воитель»)», если `ab_mod` — от
+основы (у своей вещи — её название); `category` — группа строки для фильтров оружия: строки умения, иначе записи
+основы (`_row_fits`); `ab_mod` — модификатор атаки; `ability` — пометка «ХАР («Проклятый воитель»)», если `ab_mod` — от
 характеристики умения (`attack_ability_add`), иначе None; `abilities` — коды годных строке характеристик с
 модификатором `ab_mod` (бить можно любой: ничья ЛОВ и ХАР у «Проклятого воителя»); `from_feature` — строка умения (`row`) или
 {}; `is_proficient` — владение; `ranged`, `one_handed` (рукопашное не двуручное, и в руках нет второго оружия:
@@ -214,7 +216,7 @@ class Attacks:
     def _attack_sources(self):
         """
         [(вещь, запись снаряжения)] — то, у чего есть строка атаки (`build.weapon`): оружие
-        снаряжения героя (магическое — запись его основы, `_base_item`; без основы — строки нет),
+        снаряжения героя (магическое — запись его основы, `itemrecord.counted_record`; без основы — строки нет),
         потом записи, которыми владеют все (безоружный удар; природное оружие расы — своей
         строкой перед ним, отметка `природное`), и импровизированное оружие у владеющего им
         («Драчун», `improvised`). Магический предмет, которого без
@@ -245,7 +247,7 @@ class Attacks:
             from_features.append({'id': x, 'ref': 'equipment', 'name': '%s (%s)' % (row['name'], refs.title(x).lower()),
                               'row': dict(row, source=rid, feature=rid)})
         combat_items = [dict(v, row=item_feature[v['name']]) if v['name'] in item_feature else v for v in items]
-        return [(v, refs.records[self._base_item(v)]) for v in combat_items + from_features + common_ids if self._gives_attack(v)]
+        return [(v, counted_record(refs, v)) for v in combat_items + from_features + common_ids if self._gives_attack(v)]
 
     def _attack_items(self):
         """
@@ -272,7 +274,7 @@ class Attacks:
         которого без настройки нет («Солнечный клинок» — рукоять: `note` у `magic_weapon`),
         ненастроенным — нет.
         """
-        rec = self.refs.records.get(self._base_item(v))
+        rec = counted_record(self.refs, v)
         if not ((rec or {}).get('build') or {}).get('weapon'):
             return False
         return not (magic_item_of(v) and self._magic(v, rec) is None
@@ -288,7 +290,7 @@ class Attacks:
             weapon_edit = self.refs.build(v['id']).get('magic_weapon') if magic_item_of(v) else None
             if weapon_edit is None or not self._active(v) or self._place_of(v) != 'ammo':
                 continue
-            if base_id is None or self._base_item(v) == base_id:
+            if base_id is None or counted_id(self.refs, v) == base_id:
                 out.append((v, weapon_edit))
         return out
 
@@ -297,8 +299,11 @@ class Attacks:
         `build.magic_weapon` вещи, если она бьёт как магическое оружие (`{}` — без прибавок), или
         None: не магическая или требует настройки и не настроена — тогда это оружие основы.
         Безоружный удар — правка действующего предмета с `unarmed` («Демонический доспех»:
-        надет и настроен); природное оружие она не трогает.
+        надет и настроен); природное оружие она не трогает. Своя вещь — по отметке «магическая» своей записи
+        (`ownform.own_magic`: {} — магическое без прибавок).
         """
+        if v.get('own'):
+            return own_magic(v['own'])
         if rec['build'].get('unarmed'):
             if v.get('natural'):
                 return None
@@ -383,7 +388,7 @@ class Attacks:
         _attack_count, _origin, conditional = self._attacks_per_action()
         return [{'k': 'Атак за действие', 'v': '%d («%s»)' % (n, self.refs.title(rid))}
                 for n, rid, row_filter in conditional
-                if self._row_fits(wpn.base_id, wpn.properties, wpn.magic, wpn.from_feature, row_filter,
+                if self._row_fits(wpn.base_id, wpn.category, wpn.properties, wpn.magic, wpn.from_feature, row_filter,
                                          wpn.unarmed, magic_item_of(wpn.v))]
 
     def _weapon_context(self, v, rec, modifier):
@@ -400,19 +405,23 @@ class Attacks:
         properties = w.get('properties') or []
         weapon = bool(rec.get('category'))
         cat = refs.build(rec['category']) if weapon else {}
-        base_id = self._base_item(v)
+        base_id = counted_id(refs, v)
         martial_art = self._martial_art(base_id, rec, w)
         from_feature = v.get('row') or {}
+        # группа строки для фильтров оружия: строки умения-оружия (её основа — умение), иначе записи основы
+        category = from_feature.get('category') or rec.get('category')
         is_proficient = self.proficient_weapon(rec, base_id, magic, from_feature)
         ranged, thrown = weapon_kinds(cat, w, refs.records.get)
         d, name, origin = self._weapon_dice(v, rec, w, martial_art)
         unarmed = bool(rec['build'].get('unarmed'))
         gear_item = magic_item_of(v)
-        feature_abils = self._feature_abilities(base_id, properties, magic, from_feature, unarmed, gear_item) if weapon else []
+        feature_abils = self._feature_abilities(base_id, category, properties, magic, from_feature, unarmed,
+                                                gear_item) if weapon else []
         ab_mod, ability, abilities = self._attack_modifier(cat, properties, martial_art, modifier,
                                                                   from_feature.get('abilities'), feature_abils)
         return _Weapon(
-            v=v, magic=magic, w=w, properties=properties, base_id=base_id, ab_mod=ab_mod, ability=ability,
+            v=v, magic=magic, w=w, properties=properties, base_id=base_id, category=category, ab_mod=ab_mod,
+            ability=ability,
             abilities=abilities,
             from_feature=from_feature, is_proficient=is_proficient, ranged=ranged,
             # «Дуэлянт» («не используете другого оружия»): в руках два оружия — у всех строк без него
@@ -423,19 +432,21 @@ class Attacks:
             thrown=thrown,
             improvised=bool(rec['build'].get('improvised')),
             unarmed=unarmed,
-            bonuses=self._row_bonuses(base_id, properties, magic, from_feature, modifier, unarmed, gear_item) if weapon else [],
+            bonuses=self._row_bonuses(base_id, category, properties, magic, from_feature, modifier, unarmed,
+                                      gear_item) if weapon else [],
             d=d, name=name, origin=origin)
 
     def proficient_weapon(self, rec, base_id, magic, from_feature=None):
         """
         Владеет ли герой оружием строки: запись `rec` (основа `base_id`) владения не требует (`proficient`: безоружный
         удар), строка умения его даёт или её категория (`category` — у класса «Простое рукопашное оружие»; по id
-        умения владения нет), владение основой, или магическое (`magic` — `magic_weapon`) идёт за одно из
+        умения владения нет), владение основой или группой её записи (`_is_proficient` с `rec`: у своей вещи — группой
+        своей записи), или магическое (`magic` — `magic_weapon`) идёт за одно из
         `proficient_as`. Одно правило для строки атаки и окна «Добавить вещь».
         """
         from_feature = from_feature or {}
         return bool(rec['build'].get('proficient') or from_feature.get('proficient')
-                    or self._is_proficient('weapons', base_id)
+                    or self._is_proficient('weapons', base_id, rec)
                     or (from_feature.get('category') and self._is_proficient('weapons', from_feature['category']))
                     or any(self._is_proficient('weapons', x) for x in (magic or {}).get('proficient_as') or []))
 
@@ -547,16 +558,16 @@ class Attacks:
     def _offhand_ok(self, v):
         """
         Вещь годится для атаки второй рукой: рукопашное оружие (по категории основы) в одну руку
-        (`slots.hands_needed`), со свойством `dual_wield` («Лёгкое»; у магического — и свойства предмета),
+        (`itemrecord.hands_needed`), со свойством `dual_wield` («Лёгкое»; у магического — и свойства предмета),
         а с умением `offhand: one_handed` («Использование двух оружий») — любое одноручное. У редакции с
         `Edition.light_any_weapon` (2024) «Лёгкое» — любое оружие, и дальнобойное («Ручной арбалет»); «любое
         одноручное» умения — по-прежнему рукопашное.
         """
-        rec = self.refs.records.get(self._base_item(v)) or {}
+        rec = counted_record(self.refs, v) or {}
         melee = self._is_melee(v)
         if not (melee or (rec.get('category') and self.refs.edition_rules.light_any_weapon)):
             return False
-        if hands_count(self.refs, {'name': v['id'], 'ref': {'id': v['id'], 'of': v.get('of')}}) > 1:
+        if hands_needed(self.refs, entry_row(v)) > 1:
             return False
         properties = merged_weapon(rec, self._magic(v, rec)).get('properties') or []
         light = bool(property_flag(properties, 'dual_wield', self.refs.records.get))
@@ -564,7 +575,7 @@ class Attacks:
 
     def _is_melee(self, v):
         """Вещь — рукопашное оружие: у записи основы есть категория оружия, и она не дальнобойная."""
-        rec = self.refs.records.get(self._base_item(v)) or {}
+        rec = counted_record(self.refs, v) or {}
         return bool(rec.get('category')) and not self.refs.build(rec['category']).get('ranged')
 
     def _extra_attacks(self, more, attack_damage=None):

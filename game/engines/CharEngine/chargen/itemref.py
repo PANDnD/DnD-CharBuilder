@@ -5,17 +5,20 @@
 предмета списком (`base_options`), название новой вещи по записи, основе и заклинанию (`default_name`), новая строка
 снаряжения (`new_item`), новые строки по записи — с набором снаряжения вещами (`new_items`), запас, заданный
 мастером при находке (`item_stock`: `ref.stock`), заклинание, записанное в свиток или татуировку (`item_spell`:
-`ref.spell`; какие можно — `spell_options`).
-Её зовут `dm char item --ref "<запись>" [--of "<основа>"] [--stock N] [--spell "<заклинание>"]`: движок переводит
-отказ `ItemRefError` в свой.
+`ref.spell`; какие можно — `spell_options`), своя запись новой вещи (`record`: разбор полей — `ownfields`, годность —
+`ownform.own_faults`).
+Её зовут `dm char item --ref "<запись>" [--of "<основа>"] [--stock N] [--spell "<заклинание>"]` (смена записи
+внесённой — `relinked_ref`) и `--add` с полями своей вещи: движок переводит отказ `ItemRefError` в свой.
 Описание вещи по записи — `slots.record_text`.
 """
 import re
 
 from .dice import RollError, roll_bounds
 from .gearrow import is_weapon
+from .itemrecord import RECORD
 from .items import weapon_fits
 from .common import named_numbers, key
+from .ownform import own_faults
 from .slots import (GEAR_FILES, TOOLS_FILE, base_name, found_resources, item_spell_build, kit_contents, magic_build,
                     kind_label, record_text, stock_flag, place_of)
 from .stackcount import item_words, typed_count, with_count
@@ -142,13 +145,14 @@ def default_name(refs, rid, of=None, spell=None):
 
 
 def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None, about_too=False,
-             count=1):
+             count=1, record=None):
     """
     Новая строка снаряжения листа: название `name` (ключ строки, без числа) из `count` штук (`stackcount.with_count`;
     хвост числа во вводе разбирает вызывающий — `stackcount.typed_count`), ссылка на запись `rid` с основой `of`,
     запасом при находке `stock` и заклинанием внутри `spell` (книги `books` — `item_spell`) (`item_ref`; отказ —
     `ItemRefError`), описание — `text` или, без него, текст записи; `about_too` — своё, за ним с новой строки
-    текст записи (галка окна «Добавить вещь»); сюжетная — `quest`. Ссылка
+    текст записи (галка окна «Добавить вещь»); сюжетная — `quest`; своя запись — `record` (поле `itemrecord.RECORD`:
+    у вещи без ссылки — своя, со ссылкой — добавка; негодная — отказ причинами `ownform.own_faults`). Ссылка
     стоит до сложения: она в ключе стопки (`slots.stack_key`). Инструмент (`tools.json`, основы нет) — ссылкой на
     свою запись, как его кладёт стартовый набор. → (строка, описание записи — пусто без `rid`). Её зовёт `new_items`
     — одна на `dm char item --add` и окно «Добавить вещь» конструктора.
@@ -165,7 +169,11 @@ def new_item(refs, name, rid=None, of=None, text=None, quest=False, stock=None, 
         ref, about, tables = item_ref(refs, rid, of, stock, spell, books) if rid else (None, '', [])
     words = '%s\n%s' % (text, about) if text and about and about_too else text or about
     row = with_count(dict({'text': words}, **({'quest': True} if quest else {}),
-                          **({'ref': ref} if ref else {}), **({'tables': tables} if tables else {})), name, count)
+                          **({'ref': ref} if ref else {}), **({'tables': tables} if tables else {}),
+                          **({RECORD: record} if record is not None else {})), name, count)
+    faults = own_faults(refs, row)
+    if faults:
+        raise ItemRefError('; '.join(faults))
     return row, about
 
 
@@ -175,13 +183,13 @@ def kit_command(rid):
 
 
 def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None, spell=None, books=None, about_too=False,
-              count=1):
+              count=1, record=None):
     """
     Новые строки снаряжения по `new_item` → (строки, описание записи, набор ли); `name` — без числа, сколько — `count`.
     Набор снаряжения (`rid` — запись с
     `build.contents`, `slots.kit_contents`) — не вещь: его вещи, каждая своей строкой со своей записью, числом из
     состава, умноженным на `count` («Набор путешественника» ×2 — 20 факелов); описание — пусто. Отказы набору:
-    основа, свой текст, «сюжетная», запас и заклинание (они у вещи, а не у пачки вещей); название не набора («Рюкзак» со ссылкой на набор
+    основа, свой текст, «сюжетная», запас, заклинание и своя запись `record` (они у вещи, а не у пачки вещей); название не набора («Рюкзак» со ссылкой на набор
     положил бы весь набор молча); название набора без ссылки (своя вещь под ним снова стала бы набором строкой).
     Прочее — одна строка `new_item`. Одна на `dm char item --add` и окно «Добавить вещь» конструктора; тексты отказов
     — с флагами движка, страница переводит их `page_text`.
@@ -192,13 +200,14 @@ def new_items(refs, name, rid=None, of=None, text=None, quest=False, stock=None,
         raise ItemRefError('«%s» — набор снаряжения, а не вещь: своими вещами он ложится по ссылке на запись (%s)'
                            % (stem, kit_command(stem)))
     if not parts:
-        row, about = new_item(refs, name, rid, of, text, quest, stock, spell, books, about_too, count)
+        row, about = new_item(refs, name, rid, of, text, quest, stock, spell, books, about_too, count, record)
         return [row], about, False
     # основа — первой: с ней окно «Добавить вещь» зовёт набор по записи и основе (`default_name`), не его названием
     # названо ли — явно у каждого: `0 in (None, False, '')` истинно (0 == False), запас 0 потерялся бы молча
     extra = [w for w, named in (('`--of`', of not in (None, '')), ('`--text`', text not in (None, '')),
                                 ('`--quest`', quest is True), ('`--stock`', stock_named(stock)),
-                                ('`--spell`', spell not in (None, ''))) if named]
+                                ('`--spell`', spell not in (None, '')), ('поля своей вещи', record is not None))
+             if named]
     if extra:
         raise ItemRefError('«%s» — набор снаряжения: %s — у вещи, а не у набора; положи набор без них (%s) и правь '
                            'его вещи' % (rid, ', '.join(extra), kit_command(rid)))
@@ -226,6 +235,22 @@ def _bases(refs, bases, fits):
     candidates = refs.expand('equipment', bases['ids']) if bases.get('ids') else \
         [x for x in refs.records if refs.file[x] == 'equipment']
     return [x for x in candidates if fits(x) and weapon_fits(refs, x, bases)]
+
+
+def relinked_ref(refs, x, rid, of, stock=None, spell=None):
+    """
+    Ссылка внесённой вещи листа `x` на запись `rid` (`dm char item "<вещь>" --ref`): `item_ref` всех книг; у строки
+    со своей записью или добавкой (`itemrecord.RECORD`) — ещё и годность строки с новой ссылкой (`ownform.own_faults`:
+    своя запись со ссылкой — только добавка того, чего у новой записи нет), иначе отказ `ItemRefError` с путём: убрать
+    и положить заново. Без сторожа лист листа без рецепта сохранился бы с негодной записью молча.
+    """
+    ref, about, tables = item_ref(refs, rid, of, stock, spell)
+    faults = own_faults(refs, dict(x, ref=ref))
+    if faults:
+        raise ItemRefError('%s. Механика строки с записью «%s» не сходится — убери вещь (`--remove`) и положи заново: '
+                           '`--add … --ref`, место и фокусировку, которых у записи нет, — `--slot`, `--focus`'
+                           % ('; '.join(faults), rid))
+    return ref, about, tables
 
 
 def item_ref(refs, rid, of, stock=None, spell=None, books=None):

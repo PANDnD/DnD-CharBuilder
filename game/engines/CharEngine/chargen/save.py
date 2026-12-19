@@ -22,6 +22,7 @@ import json
 import os
 import re
 
+from .homebrewgear import SNAPSHOT_PATH
 from .recipe import classes_of
 from .recipeform import recipe_field
 from .refs import BLOCKS
@@ -176,7 +177,8 @@ def _with_builder(meta, builder):
 def read_folder(path):
     """
     Снимок папки диска `path`: рецепт и блоки листа на верхнем уровне и в `sheet/`, тексты как есть, с концами строк;
-    `dirs` — подпапки верхнего уровня, кроме `sheet` (её файлы уже в `files`), значения None — не прочитаны. Папки нет —
+    хоумбрю кампании (`homebrewgear.SNAPSHOT_PATH`: у самой папки, у папки `sheet` — над ней), если есть; `dirs` —
+    подпапки верхнего уровня, кроме `sheet` (её файлы уже в `files`), значения None — не прочитаны. Папки нет —
     пустой снимок: её создаст запись.
     """
     path = os.path.abspath(path)
@@ -189,6 +191,11 @@ def read_folder(path):
             if os.path.isfile(p):
                 with io.open(p, encoding='utf-8', newline='') as fh:
                     files[_at(d, f)] = fh.read()
+    # хоумбрю кампании — у папки кампании или над папкой `sheet`: вещи кампании окна «Добавить вещь»
+    kept = os.path.join(os.path.dirname(path) if base == NESTED else path, *SNAPSHOT_PATH.split('/'))
+    if os.path.isfile(kept):
+        with io.open(kept, encoding='utf-8', errors='replace') as fh:   # не UTF-8 — разбор его не узнает (`kept_items`)
+            files[SNAPSHOT_PATH] = fh.read()
     dirs = []
     if os.path.isdir(path):
         with os.scandir(path) as entries:

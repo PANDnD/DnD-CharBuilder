@@ -168,7 +168,7 @@ class WeaponMarks:
         if magical:
             props.append(prop_row(MAGIC, magical, ATTACK_PROPS))
         props += [self._spell_mark(wpn, modifier, pb, src, wm, extra_) for _x, src, wm in spells
-                  if self._row_fits(wpn.base_id, wpn.properties, wpn.magic, wpn.from_feature, wm['weapons'],
+                  if self._row_fits(wpn.base_id, wpn.category, wpn.properties, wpn.magic, wpn.from_feature, wm['weapons'],
                                            wpn.unarmed, magic_item_of(wpn.v))]
         if wpn.from_feature.get('bound'):
             # привязанная вещь — оружие умения: «Оружие договора: да»
@@ -200,10 +200,14 @@ class WeaponMarks:
         Свойство мастерства строки оружия (2024) — id записи раздела `weapon_mastery` или None: строки умения со своим
         (`attack_row.mastery`: «Психический клинок» — Отвлекающее, вне счёта Оружейного мастерства) — всегда; оружия
         (`build.weapon.mastery`, у магического — основы) — если вид основы герой выбрал выбором мастерства
-        (`Granted.mastered`).
+        (`Granted.mastered`); своего (`build.weapon.mastery_as` своей записи: «как Длинный меч», слово игрока
+        17.12.2026) — приём названного вида, если его выбрал герой.
         """
         if wpn.from_feature.get('mastery'):
             return wpn.from_feature['mastery']
+        like = wpn.w.get('mastery_as')
+        if like:
+            return (self.refs.build(like).get('weapon') or {}).get('mastery') if like in self.mastered else None
         return wpn.w.get('mastery') if wpn.base_id in self.mastered else None
 
     def _weapon_spells(self):
@@ -254,7 +258,7 @@ class WeaponMarks:
         if wpn.from_feature.get('magic'):
             return to_html(wpn.from_feature['magic'])
         return next((to_html(x['note']) for _rid, x in self.granted.get('magic_attacks') or []
-                     if self._row_fits(wpn.base_id, wpn.properties, wpn.magic, wpn.from_feature, x['weapons'],
+                     if self._row_fits(wpn.base_id, wpn.category, wpn.properties, wpn.magic, wpn.from_feature, x['weapons'],
                                               wpn.unarmed, magic_item_of(wpn.v))), None)
 
     def _crit_threshold(self):

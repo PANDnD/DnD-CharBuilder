@@ -5,11 +5,12 @@
 берут боевые искусства и что немонашеского в руках. Эти методы зовут через `self` строки оружия (`Attacks`:
 `_weapon_context`, `_attack_sources`, `_magic`, `_feature_item`), окно строки (`sheet_hints`) и КД (`sheet_gear`).
 Сами они берут через `self`: из `Attacks` — `_held_weapons`, `_magic`; из `sheet_gear` — `_held_items`, `_worn_met`, `worn_state`;
-из `items.MagicItems` — `_active`, `_base_item`, `combat_items`; из `sheet.Sheet` — `_die`; из `given` — `_granted`; поля сборки
-`искусства`, `безоружный`, `unarmed_empty`, `природное`.
+из `items.MagicItems` — `_active`, `combat_items`; из `sheet.Sheet` — `_die`; из `given` — `_granted`; поля сборки
+`искусства`, `безоружный`, `unarmed_empty`, `природное`. Запись основы вещи — `itemrecord.counted_record`.
 """
 from .dice import average
 from .gearrow import merged_weapon
+from .itemrecord import counted_id, counted_record
 from .items import weapon_fits
 
 
@@ -112,7 +113,7 @@ class Unarmed:
             return []
         out = []
         for v in self._held_weapons():
-            rec = self.refs.records[self._base_item(v)]
-            if not self._is_monk_weapon(self._base_item(v), rec, merged_weapon(rec, self._magic(v, rec))):
+            rec = counted_record(self.refs, v)
+            if not self._is_monk_weapon(counted_id(self.refs, v), rec, merged_weapon(rec, self._magic(v, rec))):
                 out.append(v['name'])
         return out

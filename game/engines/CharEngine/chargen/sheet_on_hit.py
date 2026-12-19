@@ -9,6 +9,7 @@ from . import spending
 from .damage import spell_line, part
 from .gearrow import merged_weapon
 from .ifform import unchecked
+from .itemrecord import counted_id
 from .slots import item_charges, place_marks, split_mark
 from .abilities import save_words
 
@@ -50,7 +51,7 @@ class OnHit:
             out.append(self._on_attack_item(v, magic['on_hit'], w.get('damage', {}).get('type')))
         # магические боеприпасы наготове («Стрела убийства») — если есть чем ими стрелять (шаг 8.1ж)
         for v, weapon_edit in self._ammo():
-            if weapon_edit.get('on_hit') and self._base_item(v) in firing:
+            if weapon_edit.get('on_hit') and counted_id(self.refs, v) in firing:
                 out.append(self._on_attack_item(v, weapon_edit['on_hit'], None))
         # заговоры-клинки: урон по условию — только у клинка со строкой (шаг 8.2б-3)
         out += [self._blade_item(x, bb) for x, _src, bb, _wpn in blades
